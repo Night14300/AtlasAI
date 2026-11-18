@@ -1,0 +1,35 @@
+const { chromium } = require("playwright");
+(async () => {
+  const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 800 } });
+  const p = await ctx.newPage();
+  const says = []; p.on("request", r => { if (r.url().includes("/api/voice/say")) says.push(JSON.parse(r.postData() || "{}").text); });
+  const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto("http://localhost:3116/"); await p.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true);
+  await p.click("#voiceBtn"); await p.waitForTimeout(1500);
+  console.log("panel open:", await p.isVisible("#voicePanel"), "| status:", await p.textContent("#voiceStatus"));
+  console.log("voice select:", await p.inputValue("#voiceSel"), "| Say disabled:", await p.isDisabled("#voiceSay"));
+  await p.click("#voiceSay"); await p.waitForTimeout(1500);
+  console.log("say clicks -> requests:", says.length, JSON.stringify(says.map(s => s.slice(0, 40))));
+  console.log("time note:", await p.textContent("#voiceTime"), "| error:", await p.evaluate(() => window.AtlasVoice.error));
+  await p.selectOption("#voiceSel", "am_adam"); await p.waitForTimeout(1500);
+  const st = await p.evaluate(() => fetch("/api/voice/status").then(r => r.json()));
+  console.log("saved voice on server:", st.voice);
+  says.length = 0;
+  await p.check("#voiceSpeak"); await p.waitForTimeout(800);
+  console.log("toggle on -> first spoken:", JSON.stringify(says));
+  await p.click("#voiceBtn"); says.length = 0;
+  await p.fill("#msg", "hi"); await p.click("#send"); await p.waitForTimeout(2500);
+  console.log("reply spoken sentences:", JSON.stringify(says));
+  await p.click("#voiceBtn"); await p.uncheck("#voiceSpeak"); await p.click("#voiceBtn"); says.length = 0;
+  await p.fill("#msg", "hi again"); await p.click("#send"); await p.waitForTimeout(2000);
+  console.log("after off, spoken:", says.length, "(expect 0)");
+  console.log("page errors:", errs.length ? errs : "none");
+  // phone page renders its voice row (local)
+  const m = await ctx.newPage(); const merr = []; m.on("pageerror", e => merr.push(e.message));
+  await m.goto("http://localhost:3116/m/"); await m.waitForTimeout(1200); await m.click("#gear"); await m.waitForTimeout(600);
+  console.log("phone row:", await m.textContent("#voiceNote"), "| btn:", await m.textContent("#voiceBtn"), "| errors:", merr.length ? merr : "none");
+  await m.click("#voiceBtn"); await m.waitForTimeout(1200);
+  console.log("phone after tap:", await m.textContent("#voiceNote"), "| btn:", await m.textContent("#voiceBtn"));
+  await b.close();
+})();

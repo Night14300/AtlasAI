@@ -1,0 +1,22 @@
+const { chromium } = require("playwright");
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const errs = []; p.on("pageerror", e => errs.push(e.message)); p.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
+  await p.goto("http://127.0.0.1:3121/"); await p.waitForTimeout(1500);
+  const ok = (n, c, x) => console.log((c ? "PASS " : "FAIL ") + n + (x ? " | " + x : ""));
+  await p.click("#notesBtn"); await p.waitForTimeout(500);
+  ok("panel opens", await p.isVisible("#notesPanel"));
+  await p.fill("#ntTitle", "Ideas/Robot arm"); await p.fill("#ntText", "- servo\n- gripper"); await p.click("#ntSave"); await p.waitForTimeout(600);
+  ok("saved message", /Saved/.test(await p.textContent("#ntMsg")));
+  ok("listed", /Ideas\/Robot arm/.test(await p.textContent("#ntList")), (await p.textContent("#ntNote")));
+  await p.click("#ntNew"); ok("new clears", (await p.inputValue("#ntText")) === "");
+  await p.click("#ntList .mbtn"); await p.waitForTimeout(500);
+  ok("open loads text", (await p.inputValue("#ntText")).includes("gripper"));
+  await p.click("#ntDel"); ok("first delete click only warns", /again/.test(await p.textContent("#ntMsg")));
+  await p.click("#ntDel"); await p.waitForTimeout(600);
+  ok("second click deletes", /trash/.test(await p.textContent("#ntMsg")) && !/Robot arm/.test(await p.textContent("#ntList")));
+  await p.click("#ntNew"); await p.fill("#ntTitle", "Shopping"); await p.fill("#ntText", "- [ ] milk\n- [ ] eggs"); await p.click("#ntSave"); await p.waitForTimeout(500);
+  await p.screenshot({ path: "ui_notes.png" });
+  ok("no page errors", errs.length === 0, errs.join(" | "));
+  await b.close();
+})();

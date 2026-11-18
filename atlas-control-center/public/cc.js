@@ -1,0 +1,518 @@
+/* Control center page logic. The server owns the conversation; this page shows it and sends to it. */
+(function () {
+  "use strict";
+  var A = window.AtlasClient, H = window.AtlasHolo;
+  function $(id) { return document.getElementById(id); }
+  var logEl = $("log"), msgEl = $("msg"), sendBtn = $("send"), composer = $("composer"), modelSel = $("model"),
+      connEl = $("conn"), connText = $("connText"), pingsEl = $("pings"),
+      statesBtn = $("statesBtn"), phoneBtn = $("phoneBtn"), statesPanel = $("controls"), phonePanel = $("phonePanel");
+
+  A.drive(H);
+
+  // The header can wrap onto two rows on a narrow window, so the panels start wherever it ends.
+  var headEl = document.querySelector(".chathead");
+  function syncHead() { if (headEl && headEl.parentNode) headEl.parentNode.style.setProperty("--headH", (headEl.offsetHeight + 8) + "px"); }
+  syncHead(); window.addEventListener("resize", syncHead);
+  if (window.ResizeObserver && headEl) new ResizeObserver(syncHead).observe(headEl);
+
+  /* ---------- chat log ---------- */
+  function scrollDown() { logEl.scrollTop = logEl.scrollHeight; }
+  function setText(node, text) {
+    var near = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
+    node.textContent = text;
+    if (near) scrollDown();
+  }
+  function addMsg(m) {
+    var kind = m.role === "user" ? "user" : m.role === "assistant" ? "atlas" : "sys";
+    var wrap = document.createElement("div"); wrap.className = "msg " + kind;
+    if (kind !== "sys") { var who = document.createElement("div"); who.className = "who"; who.textContent = kind === "user" ? "You" : "Atlas"; wrap.appendChild(who); }
+    var t = document.createElement("div"); t.className = "txt"; t.textContent = m.text; wrap.appendChild(t);
+    if (m.files && m.files.length) { window.AtlasAttach.render(m.files, wrap); if (!m.text) t.hidden = true; }
+    if (m.pages && m.pages.length) window.AtlasPages.render(m.pages, wrap);
+    if (m.role === "assistant" && m.id && m.text) A.rateBar(wrap, m);
+    logEl.appendChild(wrap); scrollDown();
+    return t;
+  }
+  function addSys(text) { return addMsg({ role: "event", text: text }); }
+  var streams = {};
+  A.on("history", function (list) { logEl.innerHTML = ""; streams = {}; list.forEach(addMsg); scrollDown(); });
+  A.on("message", addMsg);
+  A.on("delta", function (d) { var n = streams[d.id] || (streams[d.id] = addMsg({ role: "assistant", text: "" })); setText(n, d.text); });
+  A.on("done", function (d) {
+    var n = streams[d.id];
+    if (n) { setText(n, d.message.text); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message);
+  });
+  A.on("failed", function (d) {
+    var n = streams[d.id];
+    if (n) { n.parentNode.remove(); delete streams[d.id]; }
+    addSys(d.message);
+  });
+  A.on("cleared", function () { logEl.innerHTML = ""; streams = {}; });
+
+  /* ---------- status, model, send button ---------- */
+  function refresh() {
+    var on = A.link && A.online;
+    connEl.dataset.on = on ? "1" : "0";
+    connText.textContent = !A.link ? (A.link === null ? "Connecting" : "Offline") : A.online ? "Connected" : "Ollama offline";
+    sendBtn.textContent = A.busy ? "Stop" : "Send";
+    sendBtn.disabled = !A.busy && !on;
+    if (A.models.length) {
+      modelSel.innerHTML = "";
+      A.models.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n + (A.modelInfo && A.modelInfo[n] && A.modelInfo[n].vision ? " (sees images)" : ""); modelSel.appendChild(o); });
+      modelSel.value = A.model;
+    } else if (A.online) {
+      modelSel.innerHTML = '<option value="">No models installed</option>';
+    }
+  }
+  ["state", "link", "start", "done", "failed"].forEach(function (e) { A.on(e, refresh); });
+  A.on("state", function () {
+    var rc = $("roleChat"), rk = $("roleCalls"), rb = $("roleBuilds");
+    if (rc) { rc.textContent = A.model || "-"; rk.textContent = A.callModel || A.model || "-"; rb.textContent = A.buildModel || A.model || "-"; }
+    if (A.online && !A.models.length && !refresh.warned) { refresh.warned = true; addSys("No models installed yet. In a terminal, run: ollama pull " + (A.defaultModel || "llama3.1:8b")); }
+  });
+  modelSel.addEventListener("change", function () { A.setModel(modelSel.value).catch(function (e) { addSys(e.message); }); });
+
+  /* ---------- composer ---------- */
+  var att = window.AtlasAttach.mount({ button: $("attach"), input: $("fileIn"), tray: $("tray"), onError: function (m) { addSys(m); } });
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0; }
+  document.addEventListener("dragover", function (e) { if (hasFiles(e)) { e.preventDefault(); document.body.classList.add("dropping"); } });
+  document.addEventListener("dragleave", function (e) { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+  document.addEventListener("drop", function (e) { if (hasFiles(e)) { e.preventDefault(); document.body.classList.remove("dropping"); att.add(e.dataTransfer.files); } });
+  msgEl.addEventListener("paste", function (e) {
+    var fs = e.clipboardData && e.clipboardData.files;
+    if (fs && fs.length) { e.preventDefault(); att.add(fs); }
+  });
+  function autoGrow() { msgEl.style.height = "auto"; msgEl.style.height = Math.min(112, msgEl.scrollHeight) + "px"; }
+  composer.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (A.busy) { A.stop(); return; }
+    var t = msgEl.value.trim();
+    if (att.busy()) { addSys("Wait for the upload to finish."); return; }
+    var ids = att.ids();
+    if (!t && !ids.length) return;
+    msgEl.value = ""; autoGrow(); A.typing(false);
+    A.send(t, { attachments: ids }).then(function () { att.clear(); }).catch(function (err) { addSys(err.message); msgEl.value = t; autoGrow(); });
+  });
+  var coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  msgEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse) {
+      e.preventDefault();
+      if (composer.requestSubmit) composer.requestSubmit(); else sendBtn.click();
+    }
+  });
+  msgEl.addEventListener("input", function () { autoGrow(); A.typing(!!msgEl.value.trim()); });
+  msgEl.addEventListener("blur", function () { A.typing(false); });
+  $("clear").addEventListener("click", function () { A.clear(); });
+
+  /* ---------- pings ---------- */
+  function renderPings() {
+    pingsEl.innerHTML = "";
+    A.pings.filter(function (p) { return p.status === "open"; }).forEach(function (p) {
+      var card = document.createElement("div"); card.className = "ping";
+      var q = document.createElement("div"); q.className = "q"; q.textContent = p.text; card.appendChild(q);
+      if (p.detail) { var dt = document.createElement("pre"); dt.className = "detail"; dt.textContent = p.detail; card.appendChild(dt); }
+      var opts = document.createElement("div"); opts.className = "opts";
+      p.options.forEach(function (o) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = o;
+        b.addEventListener("click", function () { opts.querySelectorAll("button").forEach(function (x) { x.disabled = true; }); A.answer(p.id, o).catch(function (e) { addSys(e.message); renderPings(); }); });
+        opts.appendChild(b);
+      });
+      card.appendChild(opts); pingsEl.appendChild(card);
+    });
+  }
+  ["pings", "ping", "pingupdate"].forEach(function (e) { A.on(e, renderPings); });
+
+  /* ---------- weather ---------- */
+  function renderWx(v) {
+    if (document.activeElement !== $("wxPlace")) $("wxPlace").value = v.settings.place;
+    $("wxUnits").value = v.settings.units; $("wxProv").value = v.settings.provider; $("wxAlerts").checked = v.settings.alerts !== false;
+    $("wxText").textContent = v.text || (v.error ? "" : "Loading...");
+    $("wxStatus").textContent = v.error ? v.error : (v.settings.provider === "google" && !v.googleKey ? "Google weather needs \"googleWeatherKey\" in config.json." : "");
+    $("wxShow").disabled = !v.data;
+  }
+  function loadWx() { return A.api("/api/weather").then(renderWx).catch(function () { $("wxStatus").textContent = "Couldn't load the weather."; }); }
+  function wxSave(patch) { $("wxStatus").textContent = ""; return A.api("/api/weather", { body: Object.assign({ action: "settings" }, patch) }).then(renderWx).catch(function (e) { $("wxStatus").textContent = e.message; }); }
+  $("wxSet").addEventListener("click", function () { var p = $("wxPlace").value.trim(); if (p) wxSave({ place: p }); });
+  $("wxPlace").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("wxSet").click(); } });
+  $("wxUnits").addEventListener("change", function () { wxSave({ units: $("wxUnits").value }); });
+  $("wxProv").addEventListener("change", function () { wxSave({ provider: $("wxProv").value }); });
+  $("wxAlerts").addEventListener("change", function () { wxSave({ alerts: $("wxAlerts").checked }); });
+  $("wxShow").addEventListener("click", function () { A.api("/api/weather", { body: { action: "show" } }).then(function (v) { renderWx(v); $("wxStatus").textContent = "Posted in the chat."; }).catch(function (e) { $("wxStatus").textContent = e.message; }); });
+
+  /* ---------- morning summary ---------- */
+  function renderMorning(o) {
+    $("mnOn").checked = !!o.settings.on; if (document.activeElement !== $("mnTime")) $("mnTime").value = o.settings.time;
+    var c = o.connected, names = [c.calendar && "Calendar", c.todoist && "Todoist", c.gmail && "Gmail"].filter(Boolean);
+    $("mnStatus").textContent = names.length ? "Reads: " + names.join(", ") + "." + (o.latest ? " Last summary: " + new Date(o.latest.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "." : "") : "Nothing to read yet. Connect Google (Calendar, Gmail) or Todoist in the Notes tab first.";
+    $("mnNow").disabled = !names.length;
+    $("mnLatest").textContent = o.latest ? o.latest.text : "No summary yet. Press Summarize now.";
+  }
+  function loadMorning() { return A.api("/api/morning").then(renderMorning).catch(function () { $("mnStatus").textContent = "Couldn't load the morning summary."; }); }
+  function mnSave() { return A.api("/api/morning", { body: { action: "settings", on: $("mnOn").checked, time: $("mnTime").value } }).then(renderMorning).catch(function (e) { $("mnStatus").textContent = e.message; }); }
+  $("mnOn").addEventListener("change", mnSave); $("mnTime").addEventListener("change", mnSave);
+  $("mnNow").addEventListener("click", function () {
+    $("mnNow").disabled = true; $("mnStatus").textContent = "Gathering...";
+    A.api("/api/morning", { body: { action: "generate" } }).then(renderMorning).catch(function (e) { $("mnStatus").textContent = e.message; $("mnNow").disabled = false; });
+  });
+  A.on("morning", function (o) { if (!morningPanel.hidden) renderMorning(o); });
+
+  /* ---------- work sessions ---------- */
+  var wkTimer = null;
+  function wkWhen(ts) { return new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
+  function renderWork(o) {
+    var cur = o.current;
+    $("wkStart").hidden = !!cur; $("wkStop").hidden = !cur; $("wkGoal").disabled = !!cur; $("wkMin").disabled = !!cur;
+    $("wkStatus").textContent = cur ? A.sessionStatusText(cur) + (cur.untrusted ? " · read-only now (it read untrusted content)" : "") : "";
+    var box = $("wkNotes"); box.textContent = "";
+    if (!cur) { var n = document.createElement("p"); n.className = "note"; n.textContent = "No session running."; box.appendChild(n); }
+    else (cur.notes || []).slice().reverse().forEach(function (x) { var d = document.createElement("div"); d.className = "wkN " + x.kind; var b = document.createElement("b"); b.textContent = x.kind; d.appendChild(b); d.appendChild(document.createTextNode(x.text)); box.appendChild(d); });
+    var past = $("wkPast"); past.textContent = "";
+    if (!o.past.length) { var e = document.createElement("p"); e.className = "note"; e.textContent = "Finished sessions appear here with their reports."; past.appendChild(e); }
+    o.past.forEach(function (p) {
+      var d = document.createElement("div"); d.className = "wkP";
+      var w = document.createElement("div"); w.className = "when"; w.textContent = wkWhen(p.startedAt) + " · " + A.sessionStatusText(p) + " · " + p.turns + " turns";
+      var g = document.createElement("div"); g.textContent = p.goal;
+      var rp = document.createElement("pre"); rp.textContent = p.report || "";
+      var row = document.createElement("div"); row.className = "row";
+      var c = document.createElement("button"); c.type = "button"; c.className = "ghost"; c.textContent = "Continue this";
+      c.disabled = !!cur; c.addEventListener("click", function () { wkPost({ action: "start", continueId: p.id, minutes: Number($("wkMin").value) || 30 }); });
+      row.appendChild(c); d.appendChild(w); d.appendChild(g); if (p.report) d.appendChild(rp); d.appendChild(row); past.appendChild(d);
+    });
+    clearInterval(wkTimer); if (cur) wkTimer = setInterval(function () { if (!workPanel.hidden) $("wkStatus").textContent = A.sessionStatusText(cur) + (cur.untrusted ? " · read-only now (it read untrusted content)" : ""); }, 20000);
+  }
+  function loadWork() { return A.api("/api/session").then(function (o) { if (!$("wkGoal").value && !o.current) $("wkMin").value = o.defaultMinutes; renderWork(o); }).catch(function () { $("wkStatus").textContent = "Couldn't load sessions."; }); }
+  function wkPost(body) { return A.api("/api/session", { body: body }).then(renderWork).catch(function (e) { $("wkStatus").textContent = e.message; }); }
+  $("wkStart").addEventListener("click", function () { var g = $("wkGoal").value.trim(); if (g.length < 5) { $("wkStatus").textContent = "Describe the goal first."; return; } wkPost({ action: "start", goal: g, minutes: Number($("wkMin").value) || 30 }).then(function () { $("wkGoal").value = ""; }); });
+  $("wkStop").addEventListener("click", function () { wkPost({ action: "stop" }); });
+  A.on("session", function () { if (!workPanel.hidden) loadWork(); });
+
+  /* ---------- personality ---------- */
+  var persDirty = false;
+  function persWhen(ts) { return ts ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never"; }
+  function renderPers(v) {
+    $("persOn").checked = !!v.enabled;
+    $("persFound").textContent = v.foundation || "(persona.txt is empty, so Atlas uses a short built-in default.)";
+    if (!persDirty || document.activeElement !== $("persGrown")) $("persGrown").value = v.grown || "";
+    $("persCount").textContent = ($("persGrown").value.length) + " / " + v.max + " characters";
+    $("persStatus").textContent = (v.reflecting ? "Atlas is reflecting right now... " : "") + (v.enabled ? "Growing." : "Paused: Atlas keeps what it has but adds nothing.") +
+      " Last reflection: " + persWhen(v.lastReflectTs) + ". " + v.pendingMessages + " message" + (v.pendingMessages === 1 ? "" : "s") + " since then." + (v.lastSummary ? " Latest: " + v.lastSummary : "");
+    $("persReflect").disabled = !!v.reflecting;
+    var h = $("persHist"); h.textContent = "";
+    if (!v.history.length) { var n = document.createElement("p"); n.className = "note"; n.textContent = "No changes yet. Atlas reflects when it goes to rest mode, every 24 messages, or when you press Reflect now."; h.appendChild(n); }
+    v.history.forEach(function (x) {
+      var d = document.createElement("div"); d.className = "persH";
+      var w = document.createElement("div"); w.className = "when"; w.textContent = persWhen(x.ts) + " · " + ({ note: "Atlas noted", rest: "Reflection at rest", auto: "Reflection", manual: "Reflect now", you: "You", revert: "Revert", reset: "Reset" }[x.source] || x.source);
+      var t = document.createElement("div"); t.textContent = x.reason || "Changed.";
+      var r = document.createElement("div"); r.className = "row";
+      var u = document.createElement("button"); u.type = "button"; u.className = "ghost"; u.textContent = "Undo this change";
+      u.addEventListener("click", function () { persPost({ action: "undo", index: x.index }); });
+      var b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = "Go back to this version";
+      b.addEventListener("click", function () { persPost({ action: "revert", index: x.index }); });
+      r.appendChild(u); r.appendChild(b); d.appendChild(w); d.appendChild(t); d.appendChild(r); h.appendChild(d);
+    });
+  }
+  function loadTraining() { A.api("/api/training").then(function (c) { $("trStat").textContent = c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning."; }).catch(function () {}); }
+  A.on("rated", loadTraining);
+  function loadPers() { loadTraining(); return A.api("/api/personality").then(function (v) { persDirty = false; renderPers(v); }).catch(function () { $("persStatus").textContent = "Couldn't load the personality."; }); }
+  function persPost(body) {
+    $("persMsg").textContent = body.action === "reflect" ? "Reflecting..." : "";
+    return A.api("/api/personality", { body: body }).then(function (v) { persDirty = false; renderPers(v); $("persMsg").textContent = v.message || ""; })
+      .catch(function (e) { $("persMsg").textContent = e.message; });
+  }
+  $("persOn").addEventListener("change", function () { persPost({ action: "toggle", on: $("persOn").checked }); });
+  $("persReflect").addEventListener("click", function () { persPost({ action: "reflect" }); });
+  $("persSave").addEventListener("click", function () { persPost({ action: "save", text: $("persGrown").value }); });
+  $("persGrown").addEventListener("input", function () { persDirty = true; });
+  var persResetArmed = 0;
+  $("persReset").addEventListener("click", function () {
+    if (Date.now() - persResetArmed > 5000) { persResetArmed = Date.now(); $("persMsg").textContent = "Press Reset again within 5 seconds to wipe it (you can still undo from History)."; return; }
+    persResetArmed = 0; persPost({ action: "reset" });
+  });
+  A.on("personality", function (d) { if (!persPanel.hidden) loadPers(); });
+
+  /* ---------- panels ---------- */
+  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel");
+  var panels = [
+    { panel: statesPanel, btn: statesBtn, label: "States" },
+    { panel: phonePanel, btn: phoneBtn, label: "Phone" },
+    { panel: voicePanel, btn: voiceBtn, label: "Voice" },
+    { panel: modelsPanel, btn: modelsBtn, label: "Models" },
+    { panel: notesPanel, btn: notesBtn, label: "Notes" },
+    { panel: persPanel, btn: persBtn, label: "Personality" },
+    { panel: workPanel, btn: workBtn, label: "Work" },
+    { panel: morningPanel, btn: morningBtn, label: "Morning" },
+    { panel: weatherPanel, btn: weatherBtn, label: "Weather" }
+  ];
+  function toggle(which) {
+    var show = which.panel.hidden;
+    panels.forEach(function (x) { x.panel.hidden = true; x.btn.setAttribute("aria-expanded", "false"); x.btn.textContent = x.label; });
+    if (show) { which.panel.hidden = false; which.btn.setAttribute("aria-expanded", "true"); }
+    return show;
+  }
+  statesBtn.addEventListener("click", function () { toggle(panels[0]); });
+  phoneBtn.addEventListener("click", function () { if (toggle(panels[1])) { loadDevices(); loadUrl(); loadCall(); } });
+  voiceBtn.addEventListener("click", function () { if (toggle(panels[2])) V.refresh(); });
+  modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
+  weatherBtn.addEventListener("click", function () { if (toggle(panels[8])) loadWx(); });
+  morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
+  workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
+  persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
+  notesBtn.addEventListener("click", function () { if (toggle(panels[4])) { loadNotes(); loadTodoist(); loadGoogle(); } });
+
+  /* ---------- notes ---------- */
+  var ntOpen = null;
+  function loadGoogle() {
+    A.api("/api/google/status").then(function (s) {
+      var t = !s.configured ? "Google: not set up. Add googleClientId and googleClientSecret to config.json (README section 16)."
+        : !s.connected ? "Google: ready to connect." + (s.error ? " " + s.error : "")
+        : "Google: connected." + (s.gmail ? " Gmail on." + (s.gmailModify ? " Archive on." : " Archive needs Reconnect Google.") : " Gmail NOT allowed.") + (s.calendar ? " Calendar on." : " Calendar NOT allowed.") + (s.error ? " " + s.error : "");
+      $("googleNote").textContent = t;
+      $("googleConnect").hidden = !s.configured; $("googleConnect").textContent = s.connected ? "Reconnect Google" : "Connect Google";
+      $("googleOff").hidden = !s.connected;
+    }).catch(function (e) { $("googleNote").textContent = "Google: " + e.message; });
+  }
+  $("googleConnect").addEventListener("click", function () {
+    A.api("/api/google/connect", { body: {} }).then(function (r) { window.open(r.url, "_blank", "noopener"); $("googleNote").textContent = "Finish signing in in the new tab, then come back here."; })
+      .catch(function (e) { $("googleNote").textContent = e.message; });
+  });
+  $("googleOff").addEventListener("click", function () { A.api("/api/google/disconnect", { body: {} }).then(loadGoogle); });
+  window.addEventListener("focus", function () { if (!notesPanel.hidden) loadGoogle(); });
+  function loadTodoist() {
+    A.api("/api/todoist/status").then(function (s) {
+      $("todoNote").textContent = !s.configured ? "Todoist: not connected." : s.ok ? "Todoist: connected (" + s.projects + (s.projects === 1 ? " project" : " projects") + ")." : "Todoist: " + s.error;
+    }).catch(function (e) { $("todoNote").textContent = "Todoist: " + e.message; });
+  }
+  function ntMsg(t) { $("ntMsg").textContent = t || ""; }
+  function loadNotes() {
+    return A.api("/api/notes").then(function (r) {
+      $("ntNote").textContent = r.notes.length + (r.notes.length === 1 ? " note" : " notes") + " in " + r.dir;
+      var list = $("ntList"); list.innerHTML = "";
+      r.notes.slice(0, 200).forEach(function (n) {
+        var row = document.createElement("div"); row.className = "mrow";
+        var nm = document.createElement("span"); nm.className = "mn"; nm.textContent = n.name;
+        var when = document.createElement("span"); when.className = "mi"; when.textContent = new Date(n.modified).toLocaleString();
+        row.appendChild(nm); row.appendChild(mbtn("Open", function () { openNote(n.name); })); row.appendChild(when);
+        list.appendChild(row);
+      });
+    }).catch(function (e) { $("ntNote").textContent = e.message; });
+  }
+  function openNote(name) {
+    A.api("/api/notes/read?title=" + encodeURIComponent(name)).then(function (n) { ntOpen = n.name; $("ntTitle").value = n.name; $("ntText").value = n.text; ntMsg(""); })
+      .catch(function (e) { ntMsg(e.message); });
+  }
+  $("ntNew").addEventListener("click", function () { ntOpen = null; $("ntTitle").value = ""; $("ntText").value = ""; ntMsg(""); $("ntTitle").focus(); });
+  $("ntSave").addEventListener("click", function () {
+    var t = $("ntTitle").value.trim(); if (!t) { ntMsg("Give the note a name."); return; }
+    A.api("/api/notes/save", { body: { title: t, content: $("ntText").value } }).then(function (r) { ntOpen = r.name; ntMsg("Saved."); loadNotes(); }).catch(function (e) { ntMsg(e.message); });
+  });
+  $("ntDel").addEventListener("click", function () {
+    if (!ntOpen) { ntMsg("Open a note first."); return; }
+    if (ntDel.armed !== ntOpen) { ntDel.armed = ntOpen; ntMsg("Press Delete again to move this note to the trash."); return; }
+    ntDel.armed = null;
+    A.api("/api/notes/delete", { body: { title: ntOpen } }).then(function () { ntOpen = null; $("ntTitle").value = ""; $("ntText").value = ""; ntMsg("Moved to the trash."); loadNotes(); }).catch(function (e) { ntMsg(e.message); });
+  });
+  var ntDel = $("ntDel");
+
+  /* ---------- models ---------- */
+  var recs = [];
+  function loadModels() {
+    return A.api("/api/models").then(function (r) { recs = r.recommended || []; A.pull = r.pull; renderModels(); }).catch(function () {});
+  }
+  function mbtn(label, fn, on) {
+    var b = document.createElement("button"); b.type = "button"; b.className = on ? "btn mbtn" : "ghost mbtn"; b.textContent = label; b.addEventListener("click", fn); return b;
+  }
+  function renderModels() {
+    var list = $("mpList"), info = A.modelInfo || {}, names = A.models || [];
+    list.innerHTML = "";
+    var ld = A.loaded || [], slow = ld.filter(function (m) { return m.gpu < 95; });
+    $("mpLoaded").textContent = !ld.length ? "" : "In memory now: " + ld.map(function (m) { return m.name + " (" + m.gb + " GB, " + m.gpu + "% on the graphics card)"; }).join("; ") +
+      (slow.length ? ". Part of " + slow.map(function (m) { return m.name; }).join(", ") + " is running on the processor, which is slow. Try a smaller model, or close other programs that use the graphics card." : "");
+    $("mpNote").textContent = !A.online ? "Ollama isn't reachable, so models can't be listed." : names.length ? "" : "No models installed yet.";
+    names.forEach(function (n) {
+      var i = info[n] || {}, row = document.createElement("div"); row.className = "mrow";
+      var nm = document.createElement("div"); nm.className = "mn"; nm.textContent = n; row.appendChild(nm);
+      if (n === A.model) { var b1 = document.createElement("span"); b1.className = "badge"; b1.textContent = "Chat"; row.appendChild(b1); }
+      if (n === A.buildModel) { var b3 = document.createElement("span"); b3.className = "badge"; b3.textContent = "Builds"; row.appendChild(b3); }
+      if (n === A.callModel) { var b2 = document.createElement("span"); b2.className = "badge"; b2.textContent = "Calls"; row.appendChild(b2); }
+      if (n !== A.model) row.appendChild(mbtn("Use for chat", function () { A.setModel(n).catch(function (e) { addSys(e.message); }); }));
+      if (n !== A.buildModel) row.appendChild(mbtn("Use for building", function () { A.api("/api/models/build", { body: { model: n } }).catch(function (e) { addSys(e.message); }); }));
+      if (n !== A.callModel) row.appendChild(mbtn("Use for calls", function () { A.api("/api/models/call", { body: { model: n } }).catch(function (e) { addSys(e.message); }); }));
+      var d = document.createElement("div"); d.className = "mi";
+      d.textContent = (i.gb ? i.gb + " GB \u00b7 " : "") + [i.vision ? "sees images" : "text only", i.tools ? "uses tools" : "no tools", i.thinking ? "thinking model" : ""].filter(Boolean).join(" \u00b7 ");
+      row.appendChild(d); list.appendChild(row);
+    });
+    var rec = $("mpRec"), busy = A.pull && !A.pull.done;
+    rec.innerHTML = "";
+    recs.forEach(function (r) {
+      var row = document.createElement("div"); row.className = "mrow";
+      var nm = document.createElement("div"); nm.className = "mn"; nm.textContent = r.name; row.appendChild(nm);
+      var have = names.indexOf(r.name) >= 0 || names.indexOf(r.name + ":latest") >= 0;
+      if (have) { var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "Installed"; row.appendChild(bd); }
+      else { var g = mbtn("Download", function () { startPull(r.name); }, true); g.disabled = !!busy || !A.online; row.appendChild(g); }
+      var d = document.createElement("div"); d.className = "mi"; d.textContent = r.note; row.appendChild(d); rec.appendChild(row);
+    });
+    $("mpGet").disabled = !!busy || !A.online;
+    var p = A.pull, bar = $("mpBar");
+    bar.hidden = !(p && !p.done); $("mpFill").style.width = (p ? p.pct : 0) + "%"; $("mpCancel").hidden = !(p && !p.done);
+    $("mpStatus").textContent = !p ? "" : !p.done ? "Downloading " + p.model + ": " + p.status + (p.pct ? " (" + p.pct + "%)" : "") + ". You can keep using Atlas meanwhile."
+      : p.error ? "Download of " + p.model + " failed: " + p.error : p.model + " is installed.";
+  }
+  function startPull(name) {
+    A.api("/api/models/pull", { body: { model: name } }).then(function (r) { A.pull = r.pull; renderModels(); }).catch(function (e) { $("mpStatus").textContent = e.message; });
+  }
+  $("mpGet").addEventListener("click", function () { var v = $("mpName").value.trim(); if (v) { startPull(v); $("mpName").value = ""; } });
+  $("mpName").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("mpGet").click(); } });
+  $("mpCancel").addEventListener("click", function () { A.api("/api/models/pull/cancel", { method: "POST" }).catch(function () {}); });
+  ["state", "pull"].forEach(function (e) { A.on(e, function () { if (!modelsPanel.hidden) renderModels(); }); });
+
+  /* ---------- voice ---------- */
+  var V = window.AtlasVoice;
+  function renderVoice() {
+    $("voiceStatus").textContent = V.error ? V.error : V.summary();
+    $("voiceTime").textContent = V.lastMs ? "Last sentence took " + (V.lastMs / 1000).toFixed(1) + " seconds to make." : "";
+    $("voiceSpeak").checked = V.on;
+    $("voiceSay").disabled = !(V.status && V.status.ready);
+    if (V.status) {
+      if (V.status.voice && document.activeElement !== $("voiceSel")) $("voiceSel").value = V.status.voice;
+      var sp = String(V.status.speed || 1), o = $("voiceSpeed");
+      if (document.activeElement !== o) o.value = sp < 0.92 ? "0.85" : sp > 1.08 ? "1.15" : "1";
+    }
+  }
+  V.onchange(renderVoice);
+  function saveVoice() {
+    V.config($("voiceSel").value, Number($("voiceSpeed").value)).then(function () { return V.refresh(); }).then(function () { V.say($("voiceText").value); }).catch(function (e) { $("voiceStatus").textContent = e.message; });
+  }
+  $("voiceSel").addEventListener("change", saveVoice);
+  $("voiceSpeed").addEventListener("change", saveVoice);
+  $("voiceSay").addEventListener("click", function () { V.say($("voiceText").value); });
+  $("voiceStop").addEventListener("click", function () { V.stop(); });
+  $("voiceSpeak").addEventListener("change", function () { V.setOn($("voiceSpeak").checked); });
+  renderVoice();
+
+
+  /* ---------- talk (live conversation) ---------- */
+  var T = window.AtlasTalk, talkBtn = $("talk"), talkBar = $("talkbar");
+  var TALK_TEXT = { listening: "Listening. Go ahead and speak.", hearing: "Hearing you...", transcribing: "Working out what you said...",
+    thinking: "Atlas is thinking. Tap here to interrupt.", speaking: "Atlas is speaking. Tap here to interrupt.",
+    waiting: "Waiting for you to say \"Hey Atlas\"." };
+  function renderTalk() {
+    talkBtn.setAttribute("aria-pressed", T.talking ? "true" : "false");
+    talkBtn.textContent = T.talking ? "End" : "Talk";
+    talkBar.hidden = !T.on && !T.error;
+    talkBar.setAttribute("data-s", T.state);
+    talkBar.textContent = T.on ? (TALK_TEXT[T.state] || "") : "";
+    if (T.error) { var e = document.createElement("span"); e.className = "err"; e.textContent = T.error; talkBar.appendChild(e); }
+  }
+  T.onchange(renderTalk);
+  talkBtn.addEventListener("click", function () { if (T.talking) T.endTalk(); else if (T.on) T.talkNow(); else T.start().catch(function () {}); });
+  var faBox = $("fullAccess"), faBadge = $("faBadge");
+  function renderFull() { if (faBox) faBox.checked = !!A.fullAccess; if (faBadge) faBadge.hidden = !A.fullAccess; }
+  A.on("state", renderFull); A.on("start", renderFull); renderFull();
+  if (faBox) faBox.addEventListener("change", function () { A.setFullAccess(faBox.checked).catch(function () { faBox.checked = !!A.fullAccess; }); });
+  var wakeBox = $("wakeOn");
+  if (wakeBox) {
+    wakeBox.checked = T.wake;
+    wakeBox.addEventListener("change", function () { T.setWake(wakeBox.checked).catch(function () { wakeBox.checked = false; T.wake = false; try { localStorage.setItem("atlas.wake", "0"); } catch (e) { /* optional */ } }); });
+  }
+  // Come back armed after a reload. Browsers sometimes need one tap first before they let the microphone start.
+  function armWake() { if (T.wake && !T.on) T.start({ wakeOnly: true }).catch(function () {}); }
+  armWake();
+  document.addEventListener("pointerdown", function () { if (T.wake && !T.on) armWake(); }, { passive: true });
+  talkBar.addEventListener("click", function () { if (T.on && (T.state === "thinking" || T.state === "speaking")) T.interrupt(); });
+  renderTalk();
+
+
+  /* ---------- phone calls ---------- */
+  var callBtn = $("callBtn"), callEnd = $("callEnd"), callStatus = $("callStatus"), callLog = $("callLog"), callState = { st: null, call: null };
+  function renderCall() {
+    var st = callState.st, c = callState.call, live = c && c.state !== "ended";
+    callBtn.disabled = !st || !st.configured || live;
+    $("rGo").disabled = !st || !st.configured || !st.realCalls;
+    $("restNote").textContent = !st ? "Checking..." : !st.configured ? "Phone calls aren't set up yet." : !st.realCalls ? "Real calls are off. Add \"allowRealCalls\": true to config.json and restart Atlas to turn them on." : "Ready. Atlas will ask for your OK before dialing.";
+    callEnd.hidden = !live;
+    if (!st) callStatus.textContent = "Checking phone calls...";
+    else if (!st.configured) callStatus.textContent = "Not set up yet. Add to config.json: " + st.missing.join(", ");
+    else if (live && c.kind === "restaurant") callStatus.textContent = { dialing: "Calling " + c.who + "...", ringing: "Ringing " + c.who + "...", answered: "Connecting...", connected: "On the call with " + c.who + "." }[c.state] || "On a call.";
+    else if (live && c.kind === "incoming") callStatus.textContent = "You are on a call with Atlas.";
+    else if (live) callStatus.textContent = { dialing: "Calling your phone...", ringing: "Ringing...", answered: "Connecting...", connected: "On the call." }[c.state] || "On a call.";
+    else if (c && c.reason) callStatus.textContent = "Last call ended" + (c.error ? ": " + c.error : " (" + c.reason + ").");
+    else callStatus.textContent = "Ready. Calls go to the number in config.json" + (st.publicUrl ? "." : ". Tailscale address not found yet.") + (st.incoming && st.incomingUrl ? " You can also call your Twilio number from your own phone and Atlas answers. In Twilio, set the number's \"A call comes in\" webhook (HTTP POST) to " + st.incomingUrl : "");
+    callLog.hidden = !(c && c.lines && c.lines.length);
+    if (!callLog.hidden) {
+      callLog.innerHTML = "";
+      c.lines.forEach(function (l) { var d = document.createElement("div"); d.className = l.who; d.textContent = (l.who === "you" ? "You: " : l.who === "host" ? "Host: " : "Atlas: ") + l.text; callLog.appendChild(d); });
+      callLog.scrollTop = callLog.scrollHeight;
+    }
+  }
+  function loadCall() { return A.api("/api/call/status").then(function (st) { callState.st = st; callState.call = st.active || st.last; renderCall(); }).catch(function () {}); }
+  A.on("call", function (c) { callState.call = c; renderCall(); if (c && c.state === "ended") loadCall(); });
+  callBtn.addEventListener("click", function () {
+    callBtn.disabled = true; callStatus.textContent = "Starting the call...";
+    A.api("/api/call/test", { method: "POST" }).then(function (r) { callState.call = r.call; renderCall(); })
+      .catch(function (e) { callStatus.textContent = e.message; setTimeout(loadCall, 4000); });
+  });
+  $("restForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var go = $("rGo"); go.disabled = true;
+    A.book($("rName").value, $("rWhen").value, $("rParty").value, $("rPhone").value, $("rFlex").value, $("rNotes").value)
+      .then(function () { if (!$("phonePanel").hidden) $("phoneBtn").click(); }) // close the panel so the approval is visible
+      .catch(function (err) { $("restNote").textContent = err.message; })
+      .then(function () { setTimeout(loadCall, 1500); });
+  });
+  callEnd.addEventListener("click", function () { A.api("/api/call/hangup", { method: "POST" }).then(loadCall).catch(function () {}); });
+
+  var codeTimer = 0;
+  $("pairBtn").addEventListener("click", function () {
+    A.api("/api/pair/new", { method: "POST" }).then(function (r) {
+      $("codebox").hidden = false; $("code").textContent = r.code;
+      clearInterval(codeTimer);
+      function tick() {
+        var s = Math.max(0, Math.round((r.expires - Date.now()) / 1000));
+        $("codeNote").textContent = s ? "Expires in " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "Expired. Show a new code.";
+        if (!s) { clearInterval(codeTimer); $("code").textContent = "------"; }
+      }
+      tick(); codeTimer = setInterval(tick, 1000);
+    }).catch(function (e) { addSys(e.message); });
+  });
+  function loadUrl() {
+    A.api("/api/phone-url").then(function (r) {
+      $("phoneUrl").textContent = r.url || "Tailscale not found. Set it up (see README.txt), then your phone address will show here.";
+    }).catch(function () {});
+  }
+  function ago(t) {
+    if (!t) return "never";
+    var s = Math.round((Date.now() - t) / 1000);
+    return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago";
+  }
+  function loadDevices() {
+    A.api("/api/devices").then(function (r) {
+      var box = $("devices"); box.innerHTML = "";
+      if (!r.devices.length) { var n = document.createElement("p"); n.className = "note"; n.textContent = "No phones paired yet."; box.appendChild(n); return; }
+      r.devices.forEach(function (d) {
+        var row = document.createElement("div"); row.className = "dev";
+        var s = document.createElement("span"); s.textContent = d.name;
+        var sm = document.createElement("small"); sm.textContent = "Seen " + ago(d.lastSeen) + (d.push ? " · notifications on" : " · notifications off"); s.appendChild(sm);
+        var b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = "Revoke";
+        b.addEventListener("click", function () { A.api("/api/devices/" + d.id, { method: "DELETE" }).then(loadDevices); });
+        row.appendChild(s); row.appendChild(b); box.appendChild(row);
+      });
+    }).catch(function () {});
+  }
+  $("testPing").addEventListener("click", function () {
+    A.api("/api/pings", { body: { text: "Test: Table for two at 7:30 PM works?" } }).catch(function (e) { addSys(e.message); });
+  });
+  $("testPush").addEventListener("click", function () {
+    A.api("/api/push/test", { method: "POST" }).then(function (r) {
+      if (!r.subscriptions) addSys("No phone is subscribed to notifications yet. On the phone, open the installed Atlas app, tap the gear, and press Turn on under Notifications.");
+      else if (r.failed.length && !r.sent) addSys("The notification could not be delivered (error " + r.failed.join(", ") + "). On the phone, turn notifications off and on again in the Atlas app settings.");
+      else addSys("Sent to " + r.sent + " phone" + (r.sent === 1 ? "" : "s") + ". If nothing appeared on the phone, check Android's notification settings for Atlas.");
+    }).catch(function (e) { addSys(e.message); });
+  });
+  $("testBook").addEventListener("click", function () {
+    A.book("Test Bistro", "Friday 7:30 PM", 2).catch(function (e) { addSys(e.message); });
+  });
+  A.on("devices", loadDevices);
+  window.AtlasReservations.mount($("reslist"));
+
+  A.start();
+})();

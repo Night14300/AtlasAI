@@ -1,0 +1,31 @@
+const {chromium}=require("playwright");const sleep=ms=>new Promise(r=>setTimeout(r,ms));const http=require("http");
+function get(p){return new Promise(r=>http.get({host:"127.0.0.1",port:3121,path:p},x=>{let t="";x.on("data",c=>t+=c);x.on("end",()=>r(t))}))}
+let f=0;const ok=(n,c,x)=>{console.log((c?"ok  ":"FAIL")+" "+n+(c?"":" -> "+x));if(!c)f++};
+(async()=>{const b=await chromium.launch();const pg=await b.newPage({viewport:{width:1280,height:800}});const errs=[];pg.on("pageerror",e=>errs.push(e.message));
+ await pg.goto("http://127.0.0.1:3121/");await sleep(1200);
+ for(const t of ["first question","second question"]){await pg.fill("#msg",t);await pg.click("#send");await sleep(2200);}
+ ok("rate bars on replies",await pg.locator(".msg.atlas .rate").count()>=2,await pg.locator(".msg.atlas .rate").count());
+ const bars=pg.locator(".msg.atlas .rate");
+ await bars.nth(0).locator("button").nth(0).click();await sleep(500);
+ let c=JSON.parse(await get("/api/training"));ok("good counted",c.good===1&&c.bad===0,JSON.stringify(c));
+ await bars.nth(1).locator("button").nth(1).click();await sleep(500);
+ ok("correction form shown",await pg.locator(".rform textarea").count()===1);
+ await pg.fill(".rform textarea","Hi! What can I do for you?");await pg.click(".rform .rrow button >> text=Save correction");await sleep(600);
+ c=JSON.parse(await get("/api/training"));ok("bad + correction counted",c.bad===1&&c.corrected===1,JSON.stringify(c));
+ const sft=(await get("/api/training-export?kind=sft")).trim().split("\n").map(JSON.parse);
+ ok("sft has good + corrected",sft.length===2&&sft[0].messages[0].role==="system"&&sft[1].messages.slice(-1)[0].content==="Hi! What can I do for you?",JSON.stringify(sft).slice(0,400));
+ ok("reply keeps state tag",/^\[state:happy\]\nHello there\./.test(sft[0].messages.slice(-1)[0].content),sft[0].messages.slice(-1)[0].content);
+ ok("context is user turn first",sft[1].messages[1].role==="user"&&sft[1].messages.length>=4,sft[1].messages.length);
+ const pref=(await get("/api/training-export?kind=preferences")).trim().split("\n").map(JSON.parse);
+ ok("preference rows",pref.some(x=>x.rejected&&x.chosen==="Hi! What can I do for you?")&&pref.some(x=>x.chosen&&!x.rejected),JSON.stringify(pref).slice(0,300));
+ await pg.reload();await sleep(1500);
+ ok("ratings survive reload",await pg.locator(".rate button[aria-pressed=true]").count()===2,await pg.locator(".rate button[aria-pressed=true]").count());
+ await pg.locator(".rate").nth(0).locator("button").nth(0).click();await sleep(500);
+ c=JSON.parse(await get("/api/training"));ok("toggle off removes",c.good===0,JSON.stringify(c));
+ await pg.click("#persBtn");await sleep(800);ok("stats in tab",/1 bad/.test(await pg.textContent("#trStat")),await pg.textContent("#trStat"));
+ await pg.screenshot({path:"rate_pc.png"});
+ await pg.click("#persBtn");await sleep(300);
+ await pg.setViewportSize({width:390,height:800});await sleep(300);await pg.screenshot({path:"rate_m.png"});
+ const ph=await b.newPage({viewport:{width:390,height:800}});await ph.goto("http://127.0.0.1:3121/m/");await sleep(1500);console.log("phone page url ok");
+ ok("no page errors",!errs.length,errs.join("|"));
+ console.log(f?"FAIL":"PASS");await b.close();process.exit(0)})();

@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atlas · Project Pleiades</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap">
+<style>
+/* Layout: one-screen app. Phone portrait stacks hologram over chat; wide screens and landscape phones put them side by side. */
+:root {
+  --bg: #04080e; --panel: #08121b; --deep: #040a11; --line: #16303f; --text: #d3ecf5; --dim: #7194a6;
+  --ok: #58d68d; --bad: #e5534b;
+  --accent-rgb: 226 100 20; --accent: rgb(var(--accent-rgb));
+  --display: 'Rajdhani', 'Arial Narrow', system-ui, sans-serif;
+  --mono: 'Share Tech Mono', ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); }
+html, body { height: 100%; margin: 0; }
+body {
+  height: 100dvh;
+  background: radial-gradient(90% 55% at 50% -5%, rgb(var(--accent-rgb) / .14), transparent 65%), var(--bg);
+  color: var(--text); font-family: var(--mono); font-size: 14px; line-height: 1.5;
+  padding-block: 8px 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  overflow: hidden;
+}
+.shell { height: 100%; max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+
+.bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); position: relative; }
+.bar::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 72px; height: 1px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mark { width: 16px; height: 16px; border: 2px solid var(--accent); border-radius: 50%; display: grid; place-items: center; flex: none; box-shadow: 0 0 10px rgb(var(--accent-rgb) / .6); }
+.mark::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.name { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: .34em; white-space: nowrap; }
+.bar-r { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
+.fa { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--accent-rgb)); border: 1px solid rgb(var(--accent-rgb)); padding: 2px 8px; }
+.conn { display: flex; align-items: center; gap: 8px; }
+.conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.conn[data-on="1"] i { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.conn[data-on="0"] i { background: var(--bad); }
+#clock { font-variant-numeric: tabular-nums; color: var(--text); }
+
+.layout { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.left { flex: 0 0 42%; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.right { flex: 1 1 0; min-height: 0; min-width: 0; position: relative; display: flex; flex-direction: column; gap: 8px; }
+
+.stage-wrap { flex: 1 1 0; min-height: 120px; min-width: 0; container-type: size; display: grid; place-items: center; }
+.stage {
+  position: relative; width: min(100%, 36vh); aspect-ratio: 1 / 1; border: 1px solid var(--line);
+  background: radial-gradient(circle at 50% 50%, #0b1a29 0%, var(--panel) 45%, var(--deep) 100%); overflow: hidden;
+}
+@supports (width: 1cqw) { .stage { width: min(100cqw, 100cqh, 780px); height: min(100cqw, 100cqh, 780px); aspect-ratio: auto; } }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.stage.drag canvas { cursor: grabbing; }
+.stage::after {
+  content: ""; position: absolute; inset: 7px; pointer-events: none; --b: rgb(var(--accent-rgb) / .7);
+  background:
+    linear-gradient(var(--b), var(--b)) top left / 16px 1px no-repeat, linear-gradient(var(--b), var(--b)) top left / 1px 16px no-repeat,
+    linear-gradient(var(--b), var(--b)) top right / 16px 1px no-repeat, linear-gradient(var(--b), var(--b)) top right / 1px 16px no-repeat,
+    linear-gradient(var(--b), var(--b)) bottom left / 16px 1px no-repeat, linear-gradient(var(--b), var(--b)) bottom left / 1px 16px no-repeat,
+    linear-gradient(var(--b), var(--b)) bottom right / 16px 1px no-repeat, linear-gradient(var(--b), var(--b)) bottom right / 1px 16px no-repeat;
+}
+.tag { pointer-events: none; position: absolute; font-size: 10px; letter-spacing: .16em; color: var(--dim); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.tl { top: 14px; left: 18px; } .tr { top: 14px; right: 18px; }
+.bl, .br { display: none; }
+.tip { position: absolute; left: 0; right: 0; bottom: 9px; text-align: center; font-size: 10px; line-height: 1.2; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); pointer-events: none; transition: opacity .6s; }
+.tip.gone { opacity: 0; }
+
+.readout { flex: none; display: grid; gap: 2px; text-align: center; width: 100%; }
+.kind { font-size: 10px; letter-spacing: .24em; text-transform: uppercase; color: var(--dim); }
+h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(26px, 7vw, 36px); line-height: 1; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 20px rgb(var(--accent-rgb) / .55); }
+.say { margin: 3px auto 0; min-height: 1.5em; font-size: 13px; color: var(--dim); max-width: 48ch; }
+.meters { display: none; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0 auto; width: 100%; max-width: 640px; }
+.m { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.ml { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+.mv { font-size: 18px; font-variant-numeric: tabular-nums; }
+.track { height: 3px; background: var(--line); position: relative; }
+.track b { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); box-shadow: 0 0 8px rgb(var(--accent-rgb) / .7); transition: width .12s linear; }
+
+/* chat */
+.chathead { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chathead select {
+  flex: 1; min-width: 0; height: 36px; padding: 0 8px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 2px; font: 14px var(--mono);
+}
+.ghost {
+  appearance: none; height: 36px; padding: 0 12px; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 2px;
+  font: 600 13px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; cursor: pointer;
+}
+.ghost:hover { color: var(--text); border-color: var(--dim); }
+.chathead .ghost { flex: 0 0 auto; }
+.chathead select { flex: 1 1 100%; }
+.log { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 8px; overscroll-behavior: contain; }
+.log:empty::before { content: "Say something to Atlas."; color: var(--dim); font-size: 13px; }
+.msg { display: grid; gap: 2px; min-width: 0; }
+.msg .who { font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim); }
+.msg .txt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
+.msg.user { justify-items: end; text-align: right; }
+.msg.atlas .txt { border-left: 2px solid var(--accent); padding-left: 10px; }
+.msg.sys .txt { color: var(--dim); font-size: 13px; }
+.composer { flex: none; display: flex; gap: 8px; align-items: flex-end; }
+.composer textarea {
+  flex: 1; min-width: 0; min-height: 42px; max-height: 112px; resize: none; padding: 9px 12px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 2px; font: 16px/1.4 var(--mono);
+}
+.composer textarea::placeholder { color: var(--dim); }
+.tray { flex: none; display: flex; gap: 8px; flex-wrap: wrap; }
+.att { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 4px 4px 4px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.att.bad { border-color: #b4504d; }
+.att img, .att .ico { width: 38px; height: 38px; object-fit: cover; border-radius: 2px; flex: none; }
+.att .ico { display: grid; place-items: center; font-size: 10px; letter-spacing: .08em; color: var(--dim); border: 1px solid var(--line); }
+.att .t { min-width: 0; max-width: 150px; }
+.att .n { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att .s { font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+.att.bad .s { color: #e49a98; }
+.att .x { appearance: none; background: none; border: 0; color: var(--dim); font-size: 20px; line-height: 1; padding: 4px 8px; min-height: 36px; cursor: pointer; }
+.att .x:hover { color: var(--text); }
+.atts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.msg.user .atts { justify-content: flex-end; }
+.att-img img { max-width: min(240px, 60vw); max-height: 200px; border: 1px solid var(--line); border-radius: 2px; display: block; }
+.att-file { font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 2px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.pagecard { margin-top: 6px; border: 1px solid var(--accent); background: rgb(var(--accent-rgb) / .06); max-width: 100%; }
+.pc-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; padding: 6px 8px; }
+.pc-title { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+.pc-meta { font-size: 11px; color: var(--dim); }
+.pc-frame { display: block; width: 100%; height: 340px; min-height: 160px; max-height: 80vh; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; resize: vertical; overflow: auto; }
+.pc-bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 8px; }
+.pc-btn { font: 12px var(--mono); letter-spacing: .05em; padding: 5px 10px; min-height: 30px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 2px; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
+.pc-btn:hover { border-color: var(--accent); }
+.pc-src { margin: 0; padding: 8px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px var(--mono); background: var(--deep); border-top: 1px solid var(--line); }
+.btn.icon { padding: 0; width: 44px; flex: none; display: grid; place-items: center; }
+.btn.icon svg { width: 20px; height: 20px; }
+.dropping .composer textarea { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+.mrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: var(--deep); border: 1px solid var(--line); border-radius: 2px; }
+.mrow .mn { flex: 1 1 150px; min-width: 0; font: 14px var(--mono); overflow-wrap: anywhere; }
+.mrow .mi { flex: 1 1 100%; font-size: 12px; color: var(--dim); }
+.mrow .badge { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; padding: 2px 6px; border: 1px solid var(--accent); color: var(--accent); border-radius: 2px; }
+.mrow .mbtn { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.mbar { height: 6px; background: var(--deep); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.mbar b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+#mpName { background: var(--deep); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 14px var(--mono); height: 40px; padding: 0 10px; min-width: 0; flex: 1 1 160px; }
+#mpName:focus { border-color: var(--accent); outline: none; }
+#ntTitle, #ntText { background: var(--deep); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 14px var(--mono); padding: 0 10px; min-width: 0; box-sizing: border-box; }
+#ntTitle { height: 40px; flex: 1 1 160px; }
+#ntText { width: 100%; padding: 10px; resize: vertical; }
+#ntTitle:focus, #ntText:focus { border-color: var(--accent); outline: none; }
+#ntMsg { flex: 1 1 100px; }
+
+.composer textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 1px var(--accent); }
+.btn {
+  appearance: none; min-height: 42px; padding: 0 16px; background: rgb(var(--accent-rgb) / .12); color: var(--text);
+  border: 1px solid var(--accent); border-radius: 2px; font: 600 14px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; cursor: pointer;
+}
+.btn:hover { background: rgb(var(--accent-rgb) / .24); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn[aria-pressed="true"] { background: var(--accent); color: #031018; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* manual states panel */
+.states { position: absolute; left: 0; right: 0; top: var(--headH, 88px); bottom: 0; z-index: 5; overflow: auto; background: var(--panel); border: 1px solid var(--line); padding: 10px; display: grid; gap: 12px; align-content: start; }
+.group h2 { margin: 0 0 8px; font-size: 11px; font-weight: 400; letter-spacing: .24em; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; gap: 10px; }
+.group h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.chip {
+  --dot: rgb(var(--dot-rgb));
+  appearance: none; display: flex; align-items: center; gap: 9px; min-height: 40px; min-width: 0; padding: 0 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 2px; color: var(--text); white-space: nowrap;
+  font: 600 14px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; text-align: left; cursor: pointer;
+}
+.chip .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 10px var(--dot); flex: none; }
+.chip:hover { border-color: var(--dim); }
+.chip[aria-pressed="true"] { border-color: var(--dot); background: rgb(var(--dot-rgb) / .15); color: #fff; box-shadow: 0 0 14px rgb(var(--dot-rgb) / .25); }
+.chip:focus-visible { outline-offset: -2px; }
+.note { margin: 0; font-size: 12px; color: var(--dim); }
+
+@media (min-width: 600px) {
+  .tag { font-size: 11px; }
+  .bl, .br { display: block; bottom: 28px; }
+  .tl { top: 20px; left: 24px; } .tr { top: 20px; right: 24px; }
+  .bl { left: 24px; } .br { right: 24px; }
+  .name { font-size: 20px; }
+}
+@media (min-width: 900px), (max-height: 520px) and (orientation: landscape) {
+  .layout { flex-direction: row; gap: 28px; }
+  .left { flex: 1 1 0; }
+  .right { flex: 0 0 clamp(340px, 36%, 480px); }
+}
+@media (max-height: 520px) and (orientation: landscape) and (max-width: 899px) {
+  body { padding-block: 6px 6px; }
+  h1 { font-size: 26px; }
+}
+@media (min-width: 900px) {
+  body { padding-block: 16px 20px; }
+  .shell { gap: 16px; }
+  .stage-wrap { min-height: 280px; }
+  .kind { font-size: 11px; }
+  h1 { font-size: clamp(34px, 4vw, 54px); }
+  .say { font-size: 14px; }
+  .meters { display: grid; }
+}
+@media (prefers-reduced-motion: reduce) { .track b { transition: none; } }
+
+/* pings */
+.pings { flex: none; display: grid; gap: 8px; }
+.pings:empty { display: none; }
+.ping { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--accent); background: rgb(var(--accent-rgb) / .08); }
+.ping .q { font-size: 14px; overflow-wrap: anywhere; }
+.ping .opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.ping .opts .btn { min-height: 36px; padding: 0 14px; }
+.ping .detail { margin: 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px var(--mono); background: var(--deep); border: 1px solid var(--line); }
+
+/* phone panel */
+.codebox { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); background: var(--deep); justify-items: center; text-align: center; }
+.code { font: 700 38px/1 var(--display); letter-spacing: .32em; padding-left: .32em; color: var(--accent); text-shadow: 0 0 18px rgb(var(--accent-rgb) / .5); font-variant-numeric: tabular-nums; }
+.url { font-size: 12px; color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.dev { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--line); font-size: 13px; min-width: 0; }
+.dev span { min-width: 0; overflow-wrap: anywhere; }
+.dev small { color: var(--dim); display: block; font-size: 11px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.stack { display: grid; gap: 8px; }
+
+/* reservation cards */
+.reslist { flex: none; display: grid; gap: 8px; max-height: 34%; overflow-y: auto; }
+.reslist:empty { display: none; }
+.res { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; min-width: 0; }
+.res[data-status="calling"], .res[data-status="confirming"], .res[data-status="looking_up"] { border-color: rgb(40 230 210 / .7); }
+.res[data-status="booked"] { border-color: var(--ok); }
+.res[data-status="failed"] { border-color: var(--bad); }
+.res-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
+.res-title { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.res-chip { flex: none; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.res-meta { font-size: 11px; color: var(--dim); }
+.res-lines { display: grid; gap: 4px; font-size: 13px; color: var(--text); }
+.res-lines:not(.all) .res-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.res-line b { font: 700 10px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
+.res-line.atlas b { color: var(--accent); }
+
+#voicePanel select, #voicePanel textarea { background: var(--deep); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 14px var(--mono); }
+#voicePanel select { height: 40px; padding: 0 10px; min-width: 0; flex: 1 1 120px; }
+#voicePanel textarea { width: 100%; padding: 10px; resize: vertical; box-sizing: border-box; }
+#voicePanel textarea:focus, #voicePanel select:focus { border-color: var(--accent); outline: none; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: rgb(var(--accent-rgb)); }
+
+.talkbar { flex: none; width: 100%; box-sizing: border-box; min-height: 34px; padding: 6px 12px; background: rgb(var(--accent-rgb) / .12); color: var(--text); border: 1px solid var(--accent); border-radius: 2px; font: 13px/1.3 var(--mono); text-align: left; cursor: default; }
+.talkbar[data-s="thinking"], .talkbar[data-s="speaking"] { cursor: pointer; }
+.talkbar .err { color: var(--bad); display: block; }
+
+.calllog { max-height: 180px; overflow: auto; padding: 8px 10px; background: var(--deep); border: 1px solid var(--line); border-radius: 2px; font: 13px/1.4 var(--mono); display: grid; gap: 4px; }
+.calllog .you, .calllog .host { color: var(--text); } .calllog .atlas { color: var(--dim); }
+#restForm input, #restForm select { background: var(--deep); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 14px var(--mono); height: 40px; padding: 0 10px; min-width: 0; width: 100%; box-sizing: border-box; }
+#restForm input:focus, #restForm select:focus { border-color: var(--accent); outline: none; }
+#restForm .row select { flex: 1 1 120px; }
+
+/* ---------- HUD polish ---------- */
+.bar { padding-bottom: 10px; }
+.roles { display: none; gap: 8px; text-transform: none; letter-spacing: 0; }
+.role { display: grid; gap: 0; padding: 3px 10px; border: 1px solid var(--line); background: var(--panel); line-height: 1.25; min-width: 0; }
+.role b { font: 400 9px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+.role span { font: 13px var(--mono); color: var(--text); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 900px) { .roles { display: flex; } }
+body { background: radial-gradient(1100px 650px at 28% 38%, rgb(var(--accent-rgb) / .08), transparent 70%), radial-gradient(90% 55% at 50% -5%, rgb(var(--accent-rgb) / .10), transparent 65%), var(--bg); }
+
+.wkN { font-size: 13px; line-height: 1.4; border-left: 2px solid var(--line); padding: 2px 0 2px 8px; overflow-wrap: anywhere; }
+.wkN b { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin-right: 6px; font-weight: 600; }
+.wkN.milestone { border-left-color: var(--accent); }
+.wkP { display: grid; gap: 4px; border: 1px solid var(--line); padding: 8px 10px; font-size: 12px; }
+.wkP .when { color: var(--dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.wkP pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 inherit; max-height: 160px; overflow: auto; }
+.persBox { margin: 0; white-space: pre-wrap; font: 12px/1.5 var(--body, inherit); color: var(--dim); max-height: 180px; overflow: auto; background: transparent; border: 1px solid var(--line); padding: 8px 10px; }
+#persGrown { width: 100%; box-sizing: border-box; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+.persH { display: grid; gap: 4px; border: 1px solid var(--line); padding: 8px 10px; font-size: 12px; }
+.persH .when { color: var(--dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.persH .row { gap: 6px; }
+.persH button { min-height: 28px; font-size: 11px; padding: 0 10px; }
+.rate { display: flex; gap: 6px; align-items: center; margin-top: 4px; padding-left: 12px; opacity: .55; }
+.rate:hover, .rate:focus-within, .rate button[aria-pressed="true"] { opacity: 1; }
+.rate button { all: unset; cursor: pointer; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 4px 8px; border: 1px solid var(--line); border-radius: 12px; min-height: 18px; }
+.rate button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.rate .rnote { font-size: 11px; color: var(--dim); }
+.rform { display: grid; gap: 6px; margin: 4px 0 0 12px; }
+.rform textarea { width: 100%; box-sizing: border-box; font-size: 14px; }
+.rrow { display: flex; gap: 8px; }
+.rrow button { all: unset; cursor: pointer; font-size: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--accent); }
+/* tabs */
+.chathead { gap: 0; border-bottom: 1px solid var(--line); align-items: stretch; row-gap: 0; padding-bottom: 8px; }
+.chathead select { order: 9; flex: 1 1 100%; margin: 8px 0 0; height: 34px; font-size: 13px; color: var(--dim); }
+.chathead .ghost { height: auto; min-height: 40px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; flex: 0 0 auto; font-size: 11px; letter-spacing: .14em; color: #9bb8c7; }
+.chathead .ghost:hover { color: var(--text); border-bottom-color: var(--line); }
+.chathead .ghost[aria-expanded="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.chathead #clear { margin-left: auto; padding-right: 0; }
+.chathead #statesBtn { order: 5; }
+
+/* emotion strip under the core */
+@media (max-width: 899px) { .emostrip { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .emostrip .chip { flex: none; min-height: 30px; padding: 0 10px; } }
+.emostrip { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 640px; margin: 0 auto; }
+.emostrip .chip { min-height: 32px; padding: 0 12px; gap: 8px; font-size: 12px; letter-spacing: .16em; }
+.emostrip .chip .dot { width: 7px; height: 7px; }
+.emostrip .chip[aria-pressed="true"] { background: var(--dot); color: #04080e; }
+.emostrip .chip[aria-pressed="true"] .dot { background: #04080e; box-shadow: none; }
+h1 { font-size: clamp(30px, 8vw, 40px); }
+@media (min-width: 900px) { h1 { font-size: clamp(40px, 4.6vw, 60px); } .kind { letter-spacing: .34em; } }
+.stage { border-color: #1b3a4b; }
+
+/* chat */
+.msg.user .txt { background: #0d1d29; border: 1px solid #1d3a4b; padding: 8px 12px; text-align: left; max-width: 100%; }
+.msg .who { letter-spacing: .26em; }
+.msg.atlas .who { color: var(--accent); }
+.ping { background: #0a1620; box-shadow: 0 0 28px rgb(var(--accent-rgb) / .35); gap: 10px; padding: 14px 16px; }
+.ping::before { content: "Needs your OK"; font-size: 10px; letter-spacing: .26em; text-transform: uppercase; color: var(--accent); }
+.ping .opts .btn:first-child { background: var(--accent); color: #04080e; font-weight: 700; }
+.pagecard { background: #08121b; border-color: #1d3a4b; }
+.pc-head { border-bottom: 1px solid var(--line); padding: 8px 12px; }
+.pc-bar { padding: 8px 12px; }
+.composer .btn { min-height: 46px; }
+.composer textarea { min-height: 46px; background: #08121b; border-color: #2a4a5c; }
+.ghost, .btn { transition: border-color .15s, background .15s, color .15s; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="bar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">ATLAS</span></div>
+    <div class="bar-r">
+      <div class="roles" id="roles" aria-label="Models in use">
+        <span class="role"><b>Chat</b><span id="roleChat">-</span></span>
+        <span class="role"><b>Calls</b><span id="roleCalls">-</span></span>
+        <span class="role"><b>Builds</b><span id="roleBuilds">-</span></span>
+      </div>
+      <span class="fa" id="faBadge" hidden title="Full access mode is on">Full access</span>
+      <span class="conn" id="conn" data-on="0"><i aria-hidden="true"></i><span id="connText">Connecting</span></span>
+      <span id="clock">--:--</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="left" aria-label="Core">
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <canvas id="core" role="img" aria-label="Animated holographic particle sphere that changes color and motion with Atlas's state"></canvas>
+          <span class="tag tl" id="tl">Mode / Emotion</span>
+          <span class="tag tr" id="tr">Hue 20&deg;</span>
+          <span class="tag bl">Atlas core</span>
+          <span class="tag br" id="br">FPS 60</span>
+          <span class="tip" id="tip">Drag to rotate &middot; Tap to pulse</span>
+        </div>
+      </div>
+      <div class="readout">
+        <div class="kind" id="kind">Emotion</div>
+        <h1 id="name" aria-live="polite">Neutral</h1>
+        <p class="say" id="say"></p>
+      </div>
+      <div class="meters">
+        <div class="m"><span class="ml">Output</span><span class="mv" id="mv0">0%</span><div class="track"><b id="mb0"></b></div></div>
+        <div class="m"><span class="ml">Tempo</span><span class="mv" id="mv1">0 bpm</span><div class="track"><b id="mb1"></b></div></div>
+        <div class="m"><span class="ml">Rotation</span><span class="mv" id="mv2">0 rpm</span><div class="track"><b id="mb2"></b></div></div>
+        <div class="m"><span class="ml">Stability</span><span class="mv" id="mv3">0%</span><div class="track"><b id="mb3"></b></div></div>
+      </div>
+    </section>
+
+    <section class="right" aria-label="Chat">
+      <div class="chathead">
+        <select id="model" aria-label="Model"><option value="">No model</option></select>
+        <button class="ghost" id="clear" type="button">Clear</button>
+        <button class="ghost" id="phoneBtn" type="button" aria-expanded="false">Phone</button>
+        <button class="ghost" id="modelsBtn" type="button" aria-expanded="false">Models</button>
+        <button class="ghost" id="notesBtn" type="button" aria-expanded="false">Notes</button>
+        <button class="ghost" id="voiceBtn" type="button" aria-expanded="false">Voice</button>
+        <button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button>
+        <button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button>
+        <button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button>
+        <button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button>
+        <button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button>
+      </div>
+
+      <div class="states" id="controls" data-tab="emotion" hidden>
+        <div class="group g-emotion"><h2>Emotion</h2><div class="chips" id="emotions"></div></div>
+        <div class="group g-task"><h2>Task</h2><div class="chips" id="tasks"></div></div>
+        <div class="group g-system"><h2>System</h2><div class="chips" id="system"></div></div>
+        <button class="btn" id="auto" type="button" aria-pressed="false">Auto cycle</button>
+        <p class="note">Manual states for testing. Atlas takes over again on the next event.</p>
+      </div>
+
+      <div class="states" id="phonePanel" hidden>
+        <div class="group stack">
+          <h2>Pair a phone</h2>
+          <div class="codebox" id="codebox" hidden>
+            <div class="code" id="code">------</div>
+            <div class="note" id="codeNote"></div>
+          </div>
+          <button class="btn" id="pairBtn" type="button">Show pairing code</button>
+          <p class="note">On the phone, open this address, then enter the code:</p>
+          <div class="url" id="phoneUrl">Looking for your Tailscale address...</div>
+        </div>
+        <div class="group stack">
+          <h2>Paired phones</h2>
+          <div class="stack" id="devices"></div>
+        </div>
+        <div class="group stack">
+          <h2>Test</h2>
+          <div class="row">
+            <button class="ghost" id="testPing" type="button">Send test ping</button>
+            <button class="ghost" id="testPush" type="button">Test notification</button>
+            <button class="ghost" id="testBook" type="button">Practice reservation</button>
+          </div>
+        </div>
+        <div class="group stack">
+          <h2>Phone calls</h2>
+          <div class="note" id="callStatus">Checking phone calls...</div>
+          <div class="row">
+            <button class="btn" id="callBtn" type="button">Call my phone</button>
+            <button class="ghost" id="callEnd" type="button" hidden>End call</button>
+          </div>
+          <div class="calllog" id="callLog" hidden></div>
+          <p class="note">A test call from Atlas to your own number. It only ever calls the number in config.json.</p>
+        </div>
+        <div class="group stack">
+          <h2>Restaurant call</h2>
+          <div class="note" id="restNote">Checking...</div>
+          <form class="stack" id="restForm" autocomplete="off">
+            <input id="rName" placeholder="Restaurant name" maxlength="80" aria-label="Restaurant name">
+            <input id="rPhone" placeholder="Phone number, like (951) 555-0123" inputmode="tel" maxlength="20" aria-label="Restaurant phone number">
+            <input id="rWhen" placeholder="Day and time, like Friday 7:30 PM" maxlength="60" aria-label="Day and time">
+            <input id="rNotes" placeholder="Notes for them (optional), like a window seat" maxlength="160" aria-label="Notes for the restaurant">
+            <div class="row">
+              <select id="rParty" aria-label="Party size"><option value="1">1 person</option><option value="2" selected>2 people</option><option value="3">3 people</option><option value="4">4 people</option><option value="5">5 people</option><option value="6">6 people</option><option value="8">8 people</option></select>
+              <select id="rFlex" aria-label="Flexibility"><option value="0">Exact time only</option><option value="30">30 min either way</option><option value="60">1 hour either way</option></select>
+            </div>
+            <button class="btn" id="rGo" type="submit">Ask for approval</button>
+          </form>
+          <p class="note">Atlas never dials by itself. It asks first, here and on your phone, and calls only after you tap Call now.</p>
+        </div>
+      </div>
+
+      <div class="states" id="modelsPanel" hidden>
+        <div class="group stack">
+          <h2>Installed models</h2>
+          <div class="note" id="mpNote"></div>
+          <div class="note" id="mpLoaded"></div>
+          <div class="stack" id="mpList"></div>
+          <p class="note">Chat is where you talk to Atlas. Calls is the model used on phone calls; keep it a fast one so there are no long pauses on the line. Builds is the model that writes web pages and diagrams when you ask for one; give it your biggest model. On a 24 GB card the chat and build models may not fit together, so the first page after chatting takes extra time while models swap.</p>
+        </div>
+        <div class="group stack">
+          <h2>Download a model</h2>
+          <div class="stack" id="mpRec"></div>
+          <div class="row"><input id="mpName" placeholder="Other model, like qwen3-vl:32b" maxlength="80" aria-label="Model name" autocomplete="off"><button class="btn" id="mpGet" type="button">Download</button></div>
+          <div class="mbar" id="mpBar" hidden><b id="mpFill"></b></div>
+          <div class="note" id="mpStatus"></div>
+          <button class="ghost" id="mpCancel" type="button" hidden>Cancel download</button>
+        </div>
+      </div>
+
+      <div class="states" id="notesPanel" hidden>
+        <div class="group stack">
+          <h2>Notes</h2>
+          <div class="note" id="ntNote">Loading notes...</div>
+          <div class="row"><input id="ntTitle" placeholder="Note name, like Shopping or Projects/Atlas" maxlength="200" aria-label="Note name" autocomplete="off"><button class="ghost" id="ntNew" type="button">New</button></div>
+          <textarea id="ntText" rows="8" aria-label="Note text" placeholder="Pick a note below, or type a new one."></textarea>
+          <div class="row"><button class="btn" id="ntSave" type="button">Save</button><button class="ghost" id="ntDel" type="button">Delete</button><span class="note" id="ntMsg"></span></div>
+          <div class="stack" id="ntList"></div>
+          <p class="note">Atlas reads and writes these as plain .md files, so you can also open the folder in Obsidian. Deleting moves a note to the _trash folder inside it.</p>
+        </div>
+        <div class="group stack">
+          <h2>Connections</h2>
+          <div class="note" id="todoNote">Checking Todoist...</div>
+          <div class="note" id="googleNote">Checking Google...</div>
+          <div class="row"><button class="btn" id="googleConnect" type="button" hidden>Connect Google</button><button class="ghost" id="googleOff" type="button" hidden>Disconnect</button></div>
+          <label class="check"><input type="checkbox" id="fullAccess"> Full access mode</label>
+          <p class="note">Off by default. When it is on, Atlas reads Gmail, Calendar and Todoist as much as a question needs, with no limit on how far back or ahead or how many emails, and does not ask first. It can only READ. Sending, adding, changing and deleting work exactly as before. A red "Full access" tag shows at the top while it is on.</p>
+          <p class="note">To connect Todoist, add your token to config.json as "todoistToken" (Todoist, Settings, Integrations, Developer) and restart Atlas.</p>
+        </div>
+      </div>
+
+      <div class="states" id="weatherPanel" hidden>
+        <div class="group stack">
+          <h2>Weather</h2>
+          <p class="note">Atlas checks the real forecast for your place, answers weather questions from it, adds it to the morning summary, and every few hours pings you only when something is worth knowing: a weather alert, rain soon, heat, a freeze or strong wind (once each, quiet from 10 pm to 6 am).</p>
+          <div class="row"><label class="check" for="wxPlace">Place <input id="wxPlace" type="text" value="" placeholder="City, ST" style="width:180px"></label><button class="btn" id="wxSet" type="button">Set place</button></div>
+          <div class="row"><label class="check" for="wxUnits">Units <select id="wxUnits"><option value="imperial">&deg;F, mph</option><option value="metric">&deg;C, km/h</option></select></label>
+            <label class="check" for="wxProv">Source <select id="wxProv"><option value="open-meteo">Open-Meteo (free)</option><option value="google">Google Weather (needs a key)</option></select></label></div>
+          <div class="row"><label class="check"><input type="checkbox" id="wxAlerts"> Ping me about notable weather</label><button class="ghost" id="wxShow" type="button">Post in chat</button></div>
+          <p class="note" id="wxStatus" role="status"></p>
+        </div>
+        <div class="group stack"><h2>Right now</h2><pre class="persBox" id="wxText" style="max-height:none"></pre></div>
+      </div>
+
+      <div class="states" id="morningPanel" hidden>
+        <div class="group stack">
+          <h2>Morning summary</h2>
+          <p class="note">Every morning Atlas gathers today's calendar, to-dos due, unread email from the last day and your reminders, posts them in the chat and pings your phone. The facts come straight from your apps; Atlas only adds a short heads-up.</p>
+          <div class="row"><label class="check"><input type="checkbox" id="mnOn"> Send it automatically</label><label class="check" for="mnTime">at <input id="mnTime" type="time" value="07:30"></label><button class="btn" id="mnNow" type="button">Summarize now</button></div>
+          <p class="note" id="mnStatus" role="status"></p>
+          <p class="note">It also answers when you type "morning summary". It runs within four hours after the set time and only if Atlas is on and connected to at least one of Calendar, Todoist or Gmail. In rest mode it skips the model's heads-up and leaves the model unloaded.</p>
+        </div>
+        <div class="group stack"><h2>Latest</h2><pre class="persBox" id="mnLatest" style="max-height:none"></pre></div>
+      </div>
+
+      <div class="states" id="workPanel" hidden>
+        <div class="group stack">
+          <h2>Work session</h2>
+          <p class="note">Give Atlas a goal and let it work on its own while you are away. It searches, reads and organizes, keeps notes, pings your phone at milestones, and tells you the moment it is done.</p>
+          <textarea id="wkGoal" rows="4" maxlength="2000" aria-label="Goal" placeholder="For example: Go through my inbox from the last two weeks, list what needs a reply, and sort it by urgency."></textarea>
+          <div class="row"><label class="check" for="wkMin">Minutes <input id="wkMin" type="number" min="1" max="720" value="30" style="width:80px"></label><button class="btn" id="wkStart" type="button">Start session</button><button class="ghost" id="wkStop" type="button" hidden>Stop</button></div>
+          <p class="note" id="wkStatus" role="status"></p>
+          <p class="note">You can also type "work session for 45 minutes: ..." in the chat. Sending, changing and deleting still need your approval, and after Atlas reads a web page or an email it works read-only for the rest of the session. Turn on Full access (Notes tab) for unlimited reading of Gmail, Calendar and Todoist.</p>
+        </div>
+        <div class="group stack"><h2>Progress</h2><div class="stack" id="wkNotes"><p class="note">No session running.</p></div></div>
+        <div class="group stack"><h2>Past sessions</h2><div class="stack" id="wkPast"></div></div>
+      </div>
+
+      <div class="states" id="persPanel" hidden>
+        <div class="group stack">
+          <h2>Personality</h2>
+          <label class="check"><input type="checkbox" id="persOn"> Let Atlas develop its own personality</label>
+          <p class="note" id="persStatus">Loading...</p>
+          <div class="row"><button class="btn" id="persReflect" type="button">Reflect now</button><button class="ghost" id="persReset" type="button">Reset to blank</button><span class="note" id="persMsg" role="status"></span></div>
+        </div>
+        <div class="group stack">
+          <h2>Foundation (persona.txt)</h2>
+          <pre class="persBox" id="persFound"></pre>
+          <p class="note">You write this file and it always wins. Edit persona.txt on the PC and restart Atlas to change it.</p>
+        </div>
+        <div class="group stack">
+          <h2>Grown personality</h2>
+          <textarea id="persGrown" rows="14" aria-label="Grown personality" spellcheck="false"></textarea>
+          <div class="row"><button class="btn" id="persSave" type="button">Save my edit</button><span class="note" id="persCount"></span></div>
+          <p class="note">Atlas writes this itself from its conversations, and layers it under the foundation. It can hold tastes, opinions and habits, never rules or permissions. You can edit it too.</p>
+        </div>
+        <div class="group stack">
+          <h2>Training data</h2>
+          <p class="note" id="trStat">Loading...</p>
+          <div class="row"><a class="btn" id="trSft" href="/api/training-export?kind=sft" download>Download for fine-tuning</a><a class="ghost" id="trPref" href="/api/training-export?kind=preferences" download>Download good/bad pairs</a></div>
+          <p class="note">Press Good reply or Bad reply under any Atlas message (on the PC or the phone). On a bad reply you can type what Atlas should have said. The first file holds good replies plus your corrections, ready for LoRA fine-tuning; the second keeps good and bad examples for preference training. Ratings are saved separately from the chat, so clearing the chat does not lose them.</p>
+        </div>
+        <div class="group stack">
+          <h2>History</h2>
+          <div class="stack" id="persHist"></div>
+        </div>
+      </div>
+
+      <div class="states" id="voicePanel" hidden>
+        <div class="group stack">
+          <h2>Voice</h2>
+          <div class="note" id="voiceStatus">Checking the voice...</div>
+          <div class="row">
+            <select id="voiceSel" aria-label="Voice">
+              <optgroup label="American male">
+                <option value="am_michael">Michael</option><option value="am_adam">Adam</option><option value="am_eric">Eric</option>
+                <option value="am_liam">Liam</option><option value="am_onyx">Onyx</option><option value="am_echo">Echo</option>
+                <option value="am_fenrir">Fenrir</option><option value="am_puck">Puck</option>
+              </optgroup>
+              <optgroup label="American female">
+                <option value="af_heart">Heart</option><option value="af_bella">Bella</option><option value="af_nicole">Nicole</option>
+                <option value="af_sarah">Sarah</option><option value="af_sky">Sky</option><option value="af_aoede">Aoede</option><option value="af_kore">Kore</option>
+              </optgroup>
+              <optgroup label="British male">
+                <option value="bm_george">George</option><option value="bm_fable">Fable</option><option value="bm_lewis">Lewis</option><option value="bm_daniel">Daniel</option>
+              </optgroup>
+              <optgroup label="British female">
+                <option value="bf_emma">Emma</option><option value="bf_isabella">Isabella</option><option value="bf_alice">Alice</option><option value="bf_lily">Lily</option>
+              </optgroup>
+            </select>
+            <select id="voiceSpeed" aria-label="Speed">
+              <option value="0.85">Slower</option><option value="1" selected>Normal</option><option value="1.15">Faster</option>
+            </select>
+          </div>
+          <textarea id="voiceText" rows="2" aria-label="Text to say">Hi, this is Atlas, a digital construct calling on behalf of Quinn. Do you have a table for two on Friday at 7:30?</textarea>
+          <div class="row">
+            <button class="btn" id="voiceSay" type="button">Say it</button>
+            <button class="ghost" id="voiceStop" type="button">Stop</button>
+          </div>
+          <div class="note">Try styles: type <code>[whispers] I have a secret.</code>, <code>[softly]</code>, <code>[shouts]</code>, <code>[excited]</code>, <code>[curious]</code>, <code>[sarcastic]</code>, <code>[sad]</code>, <code>[nervous]</code> or <code>[tired]</code> in front of a sentence, then press Say it. <code>[normal]</code> goes back. Sounds play once where you put them: <code>[laughs]</code> <code>[chuckles]</code> <code>[sighs]</code> <code>[gasps]</code> <code>[clears throat]</code>. With ElevenLabs these use the v3 model; the built-in voice only does whisper, soft and shout.</div>
+          <label class="check"><input type="checkbox" id="voiceSpeak"> Speak Atlas's replies out loud on this screen</label>
+          <label class="check"><input type="checkbox" id="wakeOn"> Say "Hey Atlas" to start talking (the microphone stays on while this page is open; your PC listens only for the phrase and keeps nothing)</label>
+          <div class="note" id="voiceTime"></div>
+        </div>
+      </div>
+
+      <div class="reslist" id="reslist"></div>
+      <div class="pings" id="pings" aria-live="polite"></div>
+      <div class="log" id="log" role="log" aria-live="polite"></div>
+      <button class="talkbar" id="talkbar" type="button" hidden></button>
+      <div class="tray" id="tray" hidden></div>
+      <form class="composer" id="composer" autocomplete="off">
+        <button class="btn icon" id="attach" type="button" title="Attach photos or files" aria-label="Attach photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button><input type="file" id="fileIn" hidden>
+        <textarea id="msg" rows="1" placeholder="Message Atlas" enterkeyhint="send" aria-label="Message Atlas"></textarea>
+        <button class="btn" id="talk" type="button" aria-pressed="false" title="Talk to Atlas out loud">Talk</button>
+        <button class="btn" id="send" type="submit" disabled>Send</button>
+      </form>
+    </section>
+  </main>
+</div>
+<script src="shared/holo.js"></script>
+<script src="shared/atlas-client.js"></script>
+<script src="shared/voice.js"></script>
+<script src="shared/listen.js"></script>
+<script src="shared/reservations-ui.js"></script>
+<script src="shared/attach.js"></script>
+<script src="shared/pages.js"></script>
+<script src="cc.js"></script>
+</body>
+</html>

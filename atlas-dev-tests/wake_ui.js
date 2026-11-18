@@ -1,0 +1,26 @@
+const { chromium } = require("playwright");
+const path = require("path");
+(async () => {
+  const wav = path.join(__dirname, "fakemic.wav");
+  const b = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=" + wav + "%noloop", "--autoplay-policy=no-user-gesture-required"] });
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 800 }, permissions: ["microphone"] });
+  const p = await ctx.newPage();
+  const reqs = []; p.on("request", r => { const u = r.url(); if (u.includes("/api/send")) reqs.push(r.postData()); });
+  const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto("http://localhost:3117/"); await p.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true);
+  console.log("match tests:", JSON.stringify(await p.evaluate(() => ["Hey Atlas, what time is it?", "hey, alice what's up", "Okay Atlas", "hello atlas", "tell Atlas hi", "I said hey to the dog", "Atlas what time"].map(t => window.AtlasTalk.wakeMatch(t)))));
+  await p.evaluate(() => { window.__states = []; window.AtlasTalk.onchange(t => { const l = window.__states; if (l[l.length - 1] !== t.state) l.push(t.state); }); });
+  await p.check("#wakeOn", { force: true }).catch(async () => { await p.evaluate(() => window.AtlasTalk.setWake(true)); });
+  await p.waitForTimeout(700);
+  console.log("armed: on=", await p.evaluate(() => window.AtlasTalk.on), "wakeOnly=", await p.evaluate(() => window.AtlasTalk.wakeOnly), "| bar:", await p.textContent("#talkbar"), "| btn:", await p.textContent("#talk"));
+  await p.waitForTimeout(9000);
+  console.log("states:", JSON.stringify(await p.evaluate(() => window.__states)));
+  console.log("sent:", JSON.stringify(reqs));
+  console.log("talking now:", await p.evaluate(() => window.AtlasTalk.talking), "| wakeOnly:", await p.evaluate(() => window.AtlasTalk.wakeOnly), "| btn:", await p.textContent("#talk"));
+  await p.click("#talk"); await p.waitForTimeout(500);
+  console.log("after Talk/End click: on=", await p.evaluate(() => window.AtlasTalk.on), "wakeOnly=", await p.evaluate(() => window.AtlasTalk.wakeOnly), "| btn:", await p.textContent("#talk"));
+  await p.evaluate(() => window.AtlasTalk.setWake(false)); await p.waitForTimeout(400);
+  console.log("wake off: on=", await p.evaluate(() => window.AtlasTalk.on), "| bar hidden:", await p.isHidden("#talkbar"));
+  console.log("page errors:", errs.length ? errs : "none");
+  await b.close();
+})();

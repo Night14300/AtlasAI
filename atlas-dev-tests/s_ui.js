@@ -1,0 +1,28 @@
+const {chromium}=require("playwright");const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let f=0;const ok=(n,c,x)=>{console.log((c?"ok  ":"FAIL")+" "+n+(c?"":" -> "+x));if(!c)f++};
+(async()=>{const b=await chromium.launch();const pg=await b.newPage({viewport:{width:1280,height:800}});const errs=[];pg.on("pageerror",e=>errs.push(e.message));
+ await pg.goto("http://127.0.0.1:3121/");await sleep(1200);
+ await pg.click("#workBtn");await sleep(500);
+ ok("work panel visible",await pg.isVisible("#workPanel")&&await pg.isVisible("#wkStart"));
+ await pg.fill("#wkGoal","scenario endless organize things");await pg.fill("#wkMin","2");await pg.click("#wkStart");await sleep(3500);
+ ok("running: stop visible, start hidden",await pg.isVisible("#wkStop")&&!await pg.isVisible("#wkStart"));
+ ok("status shows working",/Working/.test(await pg.textContent("#wkStatus")),await pg.textContent("#wkStatus"));
+ ok("notes appear",await pg.locator(".wkN").count()>=1,await pg.locator(".wkN").count());
+ ok("chat send says Stop",/stop/i.test(await pg.textContent("#send")),await pg.textContent("#send"));
+ await pg.screenshot({path:"work_pc.png"});
+ await pg.click("#wkStop");await sleep(2500);
+ ok("stopped: start back",await pg.isVisible("#wkStart"),"");
+ ok("past session listed with report",await pg.locator(".wkP").count()>=1&&/stopped/i.test(await pg.textContent("#wkPast")),await pg.textContent("#wkPast"));
+ // phone
+ const ph=await b.newPage({viewport:{width:390,height:800}});ph.on("pageerror",e=>errs.push("phone:"+e.message));
+ await ph.goto("http://127.0.0.1:3121/m/");await sleep(1500);
+ await ph.click("#gear");await sleep(600);
+ ok("phone work row",await ph.isVisible("#wsGoal")&&await ph.isVisible("#wsStart"));
+ await ph.fill("#wsGoal","scenario endless phone started");await ph.fill("#wsMin","2");await ph.click("#wsStart");await sleep(2500);
+ await ph.click("#gear");await sleep(600);
+ ok("phone shows running + stop",await ph.isVisible("#wsStop")&&/Working/.test(await ph.textContent("#wsNote")),await ph.textContent("#wsNote"));
+ await ph.screenshot({path:"work_m.png"});
+ await ph.click("#wsStop");await sleep(2500);
+ ok("phone stop works",await ph.isVisible("#wsStart"),"");
+ ok("no page errors",!errs.length,errs.join("|"));
+ console.log(f?"FAIL":"PASS");await b.close();process.exit(0)})();

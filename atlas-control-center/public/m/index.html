@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Atlas</title>
+<meta name="theme-color" content="#04080e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap">
+<style>
+:root {
+  --bg: #04080e; --panel: #08121b; --deep: #040a11; --line: #16303f; --text: #d3ecf5; --dim: #7194a6;
+  --ok: #58d68d; --bad: #e5534b;
+  --accent-rgb: 226 100 20; --accent: rgb(var(--accent-rgb));
+  --display: 'Rajdhani', 'Arial Narrow', system-ui, sans-serif;
+  --mono: 'Share Tech Mono', ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html { background: var(--bg); }
+html, body { height: 100%; margin: 0; }
+body {
+  height: 100dvh; overflow: hidden; color: var(--text); font: 14px/1.5 var(--mono);
+  background: radial-gradient(90% 50% at 50% -5%, rgb(var(--accent-rgb) / .14), transparent 65%), var(--bg);
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-block: 8px; max-width: 640px; margin: 0 auto; }
+
+.bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); position: relative; }
+.bar::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 72px; height: 1px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.brand { display: flex; align-items: center; gap: 12px; }
+.mark { width: 16px; height: 16px; border: 2px solid var(--accent); border-radius: 50%; display: grid; place-items: center; box-shadow: 0 0 10px rgb(var(--accent-rgb) / .6); }
+.mark::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.name { font: 700 18px var(--display); letter-spacing: .34em; }
+.bar-r { display: flex; align-items: center; gap: 10px; }
+.fa { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--bad); border:1px solid var(--bad); padding:2px 6px }
+.conn { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.conn[data-on="1"] i { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.conn[data-on="0"] i { background: var(--bad); }
+.icon-btn { appearance: none; width: 40px; height: 40px; display: grid; place-items: center; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
+.icon-btn:active { color: var(--text); border-color: var(--dim); }
+.icon-btn svg { width: 18px; height: 18px; }
+
+.left { flex: 0 1 38%; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.stage-wrap { flex: 1 1 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+.stage {
+  position: relative; width: min(100cqw, 100cqh, 420px); height: min(100cqw, 100cqh, 420px); border: 1px solid var(--line); overflow: hidden;
+  background: radial-gradient(circle at 50% 50%, #0b1a29 0%, var(--panel) 45%, var(--deep) 100%);
+}
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.stage::after {
+  content: ""; position: absolute; inset: 6px; pointer-events: none; --b: rgb(var(--accent-rgb) / .7);
+  background:
+    linear-gradient(var(--b), var(--b)) top left / 14px 1px no-repeat, linear-gradient(var(--b), var(--b)) top left / 1px 14px no-repeat,
+    linear-gradient(var(--b), var(--b)) top right / 14px 1px no-repeat, linear-gradient(var(--b), var(--b)) top right / 1px 14px no-repeat,
+    linear-gradient(var(--b), var(--b)) bottom left / 14px 1px no-repeat, linear-gradient(var(--b), var(--b)) bottom left / 1px 14px no-repeat,
+    linear-gradient(var(--b), var(--b)) bottom right / 14px 1px no-repeat, linear-gradient(var(--b), var(--b)) bottom right / 1px 14px no-repeat;
+}
+.readout { flex: none; text-align: center; display: grid; gap: 1px; }
+h1 { margin: 0; font: 700 clamp(24px, 7vw, 32px)/1 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 20px rgb(var(--accent-rgb) / .55); }
+.say { margin: 2px 0 0; min-height: 1.4em; font-size: 12px; color: var(--dim); }
+
+.pings { flex: none; display: grid; gap: 8px; max-height: 40%; overflow-y: auto; }
+.pings:empty { display: none; }
+.ping { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--accent); background: rgb(var(--accent-rgb) / .1); }
+.ping .q { font-size: 15px; overflow-wrap: anywhere; }
+.ping .detail { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px ui-monospace, Menlo, Consolas, monospace; background: rgb(0 0 0 / .35); border: 1px solid rgb(var(--accent-rgb) / .3); }
+.opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.opts .btn { flex: 1 1 110px; }
+
+.log { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 8px; overscroll-behavior: contain; }
+.log:empty::before { content: "Say something to Atlas."; color: var(--dim); font-size: 13px; }
+.msg { display: grid; gap: 2px; min-width: 0; }
+.msg .who { font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim); }
+.msg .txt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
+.msg.user { justify-items: end; text-align: right; }
+.msg.atlas .txt { border-left: 2px solid var(--accent); padding-left: 10px; }
+.rate { display: flex; gap: 6px; align-items: center; margin-top: 4px; padding-left: 12px; opacity: .55; }
+.rate:hover, .rate:focus-within, .rate button[aria-pressed="true"] { opacity: 1; }
+.rate button { all: unset; cursor: pointer; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 4px 8px; border: 1px solid var(--line); border-radius: 12px; min-height: 18px; }
+.rate button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.rate .rnote { font-size: 11px; color: var(--dim); }
+.rform { display: grid; gap: 6px; margin: 4px 0 0 12px; }
+.rform textarea { width: 100%; box-sizing: border-box; font-size: 14px; }
+.rrow { display: flex; gap: 8px; }
+.rrow button { all: unset; cursor: pointer; font-size: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--accent); }
+.msg.sys .txt { color: var(--dim); font-size: 13px; }
+
+.composer { flex: none; display: flex; gap: 8px; align-items: flex-end; }
+.composer textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 112px; resize: none; padding: 10px 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 16px/1.4 var(--mono); }
+.composer textarea::placeholder { color: var(--dim); }
+.tray { flex: none; display: flex; gap: 8px; flex-wrap: wrap; }
+.att { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 4px 4px 4px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.att.bad { border-color: #b4504d; }
+.att img, .att .ico { width: 38px; height: 38px; object-fit: cover; border-radius: 2px; flex: none; }
+.att .ico { display: grid; place-items: center; font-size: 10px; letter-spacing: .08em; color: var(--dim); border: 1px solid var(--line); }
+.att .t { min-width: 0; max-width: 150px; }
+.att .n { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att .s { font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+.att.bad .s { color: #e49a98; }
+.att .x { appearance: none; background: none; border: 0; color: var(--dim); font-size: 20px; line-height: 1; padding: 4px 8px; min-height: 36px; cursor: pointer; }
+.att .x:hover { color: var(--text); }
+.atts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.msg.user .atts { justify-content: flex-end; }
+.att-img img { max-width: min(240px, 60vw); max-height: 200px; border: 1px solid var(--line); border-radius: 2px; display: block; }
+.att-file { font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 2px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.pagecard { margin-top: 6px; border: 1px solid var(--accent); background: rgb(var(--accent-rgb) / .06); max-width: 100%; }
+.pc-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; padding: 6px 8px; }
+.pc-title { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+.pc-meta { font-size: 11px; color: var(--dim); }
+.pc-frame { display: block; width: 100%; height: 340px; min-height: 160px; max-height: 80vh; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; resize: vertical; overflow: auto; }
+.pc-bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 8px; }
+.pc-btn { font: 12px var(--mono); letter-spacing: .05em; padding: 5px 10px; min-height: 30px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 2px; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
+.pc-btn:hover { border-color: var(--accent); }
+.pc-src { margin: 0; padding: 8px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px var(--mono); background: var(--deep); border-top: 1px solid var(--line); }
+.btn.icon { padding: 0; width: 44px; flex: none; display: grid; place-items: center; }
+.btn.icon svg { width: 20px; height: 20px; }
+.dropping .composer textarea { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+.composer textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 1px var(--accent); }
+.btn { appearance: none; min-height: 44px; padding: 0 16px; background: rgb(var(--accent-rgb) / .12); color: var(--text); border: 1px solid var(--accent); border-radius: 2px; font: 600 14px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; cursor: pointer; }
+.btn:active { background: rgb(var(--accent-rgb) / .3); }
+.btn:disabled { opacity: .4; }
+.btn.plain { background: transparent; border-color: var(--line); color: var(--dim); }
+
+/* pairing screen and settings sheet */
+.sheet { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.sheet > .inner { width: 100%; max-width: 480px; margin: 0 auto; display: grid; gap: 14px; align-content: start; }
+.sheet h2 { margin: 0; font: 700 22px var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
+.sheet p { margin: 0; color: var(--dim); font-size: 13px; }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim); }
+.field input, .field select { height: 46px; padding: 0 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 16px var(--mono); }
+.field input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 1px var(--accent); }
+#code { font: 700 28px var(--display); letter-spacing: .4em; text-align: center; }
+.err { color: var(--bad); min-height: 1.4em; font-size: 13px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.row small { display: block; color: var(--dim); font-size: 12px; }
+.row > div { min-width: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+
+/* reservation cards */
+.reslist { flex: none; display: grid; gap: 8px; max-height: 34%; overflow-y: auto; }
+.reslist:empty { display: none; }
+.res { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; min-width: 0; }
+.res[data-status="calling"], .res[data-status="confirming"], .res[data-status="looking_up"] { border-color: rgb(40 230 210 / .7); }
+.res[data-status="booked"] { border-color: var(--ok); }
+.res[data-status="failed"] { border-color: var(--bad); }
+.res-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
+.res-title { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.res-chip { flex: none; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.res-meta { font-size: 11px; color: var(--dim); }
+.res-lines { display: grid; gap: 4px; font-size: 13px; color: var(--text); }
+.res-lines:not(.all) .res-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.res-line b { font: 700 10px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
+.res-line.atlas b { color: var(--accent); }
+
+@media (max-height: 520px) {
+  .left { flex-basis: 76px; } .readout { display: none; } .bar { padding-bottom: 4px; }
+}
+@media (min-width: 700px) { .app { padding-block: 16px; } }
+
+.talkbar { flex: none; width: 100%; box-sizing: border-box; min-height: 34px; padding: 6px 12px; background: rgb(var(--accent-rgb) / .12); color: var(--text); border: 1px solid var(--accent); border-radius: 2px; font: 13px/1.3 var(--mono); text-align: left; cursor: default; }
+.talkbar[data-s="thinking"], .talkbar[data-s="speaking"] { cursor: pointer; }
+.talkbar .err { color: var(--bad); display: block; }
+.btn[aria-pressed="true"] { background: var(--accent); color: #031018; }
+
+/* ---------- HUD polish (matches the control center) ---------- */
+body { background: radial-gradient(90% 50% at 50% -5%, rgb(var(--accent-rgb) / .12), transparent 65%), radial-gradient(500px 360px at 50% 18%, rgb(var(--accent-rgb) / .07), transparent 70%), var(--bg); }
+.msg .who { letter-spacing: .26em; }
+.msg.atlas .who { color: var(--accent); }
+.msg.user .txt { background: #0d1d29; border: 1px solid #1d3a4b; padding: 8px 12px; text-align: left; max-width: 100%; }
+.ping { background: #0a1620; box-shadow: 0 0 22px rgb(var(--accent-rgb) / .35); }
+.ping::before { content: "Needs your OK"; font-size: 10px; letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+.ping .opts .btn:first-child { background: var(--accent); color: #04080e; font-weight: 700; }
+.pagecard { background: #08121b; border-color: #1d3a4b; }
+.composer textarea { background: #08121b; border-color: #2a4a5c; min-height: 46px; }
+.composer .btn { min-height: 46px; }
+h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
+.hint{margin:8px 16px 0;padding:10px 12px;border:1px solid var(--line);background:var(--panel);font-size:13px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">ATLAS</span></div>
+    <div class="bar-r">
+      <span class="fa" id="faBadge" hidden>Full access</span>
+      <span class="conn" id="conn" data-on="0"><i aria-hidden="true"></i><span id="connText">Connecting</span></span>
+      <button class="icon-btn" id="gear" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="hint" id="connHint" hidden role="status"><span id="connHintText"></span> <button class="btn plain" id="hintReset" type="button">Reset pairing</button></div>
+
+  <section class="left" aria-label="Atlas">
+    <div class="stage-wrap"><div class="stage" id="stage"><canvas id="core" role="img" aria-label="Atlas, shown as a glowing particle sphere that changes with its mood"></canvas></div></div>
+    <div class="readout"><h1 id="name" aria-live="polite">Neutral</h1><p class="say" id="say"></p></div>
+  </section>
+
+  <div class="reslist" id="reslist"></div>
+  <div class="pings" id="pings" aria-live="polite"></div>
+  <div class="log" id="log" role="log" aria-live="polite"></div>
+  <button class="talkbar" id="talkbar" type="button" hidden></button>
+  <div class="tray" id="tray" hidden></div>
+  <form class="composer" id="composer" autocomplete="off">
+    <button class="btn icon" id="attach" type="button" title="Attach photos or files" aria-label="Attach photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button><input type="file" id="fileIn" hidden>
+    <textarea id="msg" rows="1" placeholder="Message Atlas" enterkeyhint="send" aria-label="Message Atlas"></textarea>
+    <button class="btn" id="talk" type="button" aria-pressed="false" title="Talk to Atlas out loud">Talk</button>
+    <button class="btn" id="send" type="submit" disabled>Send</button>
+  </form>
+</div>
+
+<div class="sheet" id="pair" hidden>
+  <div class="inner">
+    <h2>Pair with Atlas</h2>
+    <p>On your PC, open the Atlas control center, press Phone, then Show pairing code. Enter it here.</p>
+    <form class="field" id="pairForm" autocomplete="off">
+      <label for="code">Pairing code</label>
+      <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+      <div class="field"><label for="devName">Name this phone</label><input id="devName" maxlength="32" value="My phone"></div>
+      <div class="err" id="pairErr" role="alert"></div>
+      <button class="btn" id="pairBtn" type="submit">Pair</button>
+    </form>
+  </div>
+</div>
+
+<div class="sheet" id="settings" hidden>
+  <div class="inner">
+    <h2>Settings</h2>
+    <div class="row"><div><strong>Notifications</strong><small id="notifNote">Get pinged when Atlas needs you.</small></div><div style="display:flex;gap:8px;flex-shrink:0"><button class="btn plain" id="notifOff" type="button" hidden>Turn off</button><button class="btn plain" id="notifBtn" type="button">Turn on</button></div></div>
+    <div class="row"><div><strong>Test voice styles</strong><small id="styleNote">Plays a short line on this phone. Turn Speak replies on first.</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn plain" id="stWhisper" type="button">Whisper</button><button class="btn plain" id="stSoft" type="button">Soft</button><button class="btn plain" id="stShout" type="button">Shout</button><button class="btn plain" id="stLaugh" type="button">Laugh</button></div></div>
+    <div class="row"><div><strong>Speak replies</strong><small id="voiceNote">Atlas talks out loud, using the voice on your PC.</small></div><button class="btn plain" id="voiceBtn" type="button">Turn on</button></div>
+    <div class="row"><div><strong>Hey Atlas</strong><small>Say "Hey Atlas" to start talking. Needs the app open with the screen on, and uses more battery. Your PC only listens for the phrase and keeps nothing.</small></div><input type="checkbox" id="wakeOn" aria-label="Hey Atlas" style="width:26px;height:26px;flex-shrink:0"></div>
+    <div class="row"><div><strong>Test call</strong><small id="callNote">Atlas phones this number for a test conversation.</small></div><div style="display:flex;gap:8px;flex-shrink:0"><button class="btn plain" id="callEnd" type="button" hidden>End</button><button class="btn plain" id="callBtn" type="button">Call me</button></div></div>
+    <div class="row" id="installRow" hidden><div><strong>Install app</strong><small>Add Atlas to your home screen.</small></div><button class="btn plain" id="installBtn" type="button">Install</button></div>
+    <div class="row"><div><strong>Model</strong><small id="modelNote"></small></div><select id="model" aria-label="Model" style="height:44px;max-width:50%;background:var(--panel);color:var(--text);border:1px solid var(--line);font:14px var(--mono)"></select></div>
+    <div class="row"><div><strong>Full access mode</strong><small>Atlas reads Gmail, Calendar and Todoist as much as it needs, with no limits and no asking first. Read only: sending, adding, changing and deleting work as usual.</small></div><button class="btn plain" id="faBtn" type="button" aria-pressed="false">Off</button></div>
+    <div class="row" style="display:block"><div><strong>Weather</strong><small id="wxNote">Real forecast for your place. Pings you about alerts, rain soon, heat, freezes and wind.</small></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn plain" id="wxAlerts" type="button" aria-pressed="true">Alerts on</button><button class="btn" id="wxShow" type="button">Show weather</button></div></div>
+    <div class="row" style="display:block"><div><strong>Morning summary</strong><small id="mnNote">Today's calendar, to-dos, unread email and reminders, in the chat and as a ping.</small></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn plain" id="mnOn" type="button" aria-pressed="true">On</button><label style="font-size:13px">at <input id="mnTime" type="time" value="07:30" style="font-size:16px"></label><button class="btn" id="mnNow" type="button">Show now</button></div></div>
+    <div class="row" style="display:block"><div><strong>Work session</strong><small id="wsNote">Give Atlas a goal and let it work on its own. It pings you at milestones and when it is done.</small></div>
+      <textarea id="wsGoal" rows="3" maxlength="2000" placeholder="What should Atlas work on?" aria-label="Work session goal" style="width:100%;box-sizing:border-box;margin-top:8px;font-size:16px"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><label style="font-size:13px">Minutes <input id="wsMin" type="number" min="1" max="720" value="30" style="width:64px;font-size:16px"></label><button class="btn" id="wsStart" type="button">Start</button><button class="btn plain" id="wsStop" type="button" hidden>Stop</button></div></div>
+    <div class="row"><div><strong>Clear conversation</strong><small>Removes the chat history on the PC.</small></div><button class="btn plain" id="clearBtn" type="button">Clear</button></div>
+    <div class="row"><div><strong>Unpair this phone</strong><small id="deviceNote">Use this if the app says it is paired but won't connect. It forgets the pairing and cached files, then asks for a new code.</small></div><button class="btn plain" id="signOut" type="button">Reset</button></div>
+    <button class="btn" id="closeSettings" type="button">Done</button>
+  </div>
+</div>
+
+<script src="../shared/holo.js"></script>
+<script src="../shared/atlas-client.js"></script>
+<script src="../shared/voice.js"></script>
+<script src="../shared/listen.js"></script>
+<script src="../shared/reservations-ui.js"></script>
+<script src="../shared/attach.js"></script>
+<script src="../shared/pages.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

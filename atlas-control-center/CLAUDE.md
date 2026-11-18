@@ -1,0 +1,48 @@
+# Project Pleiades: Atlas Control Center
+
+Atlas is Quinn's personal assistant running on local Ollama (default model gemma4:26b). Node server, no framework, no build step. Quinn is a freelance web designer on Windows 11 (24 GB+ VRAM) and reaches Atlas from a phone over Tailscale. Pleiades is the umbrella name for the whole project. Long-term plan: collect rated replies, then fine-tune two models (Atlas, and the Atlas call model used for phone calls).
+
+## Standing rules (do not break)
+- The real Atlas must NEVER use the alias "Auren" (that is the reservation/call persona only).
+- Emotions: normal and limp "angry" keep the original look. Only full-access angry is the aggressive red. No "Limp happy"-style labels.
+- Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
+- API keys live only in config.json. Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
+- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-46").
+- Add a numbered section to README.txt for every user-visible feature (last is 46).
+- Quinn's old install flow was "unzip over the folder". Working in place in this folder replaces that. Keep node_modules/ and data/ out of any zip.
+
+## Run
+    npm install
+    node server.js          (config.json: host, port, ollamaUrl, model)
+Windows launchers: start*.bat, atlas-hidden.vbs, install/uninstall-autostart.bat, setup-voice.bat (voice/voice_server.py).
+Test mode: `ATLAS_NET=up ATLAS_VOICE_FAKE=1 node server.js`.
+
+## Architecture (server.js, ~2400 lines + modules)
+Sections (search the `/* ---------- ... ---------- */` banners): storage layer (`store`/`persist` -> data/*.json), live events (SSE to every device), ollama state, work sessions, morning summary, weather, one-shot model calls, chat (tool loop), pings, pairing/access, http helpers, routes.
+- Tools: action tools live in `TOOL_HANDLERS`. Info tools (web, notes, todo, mail, calendar, weather, session tools) are detected by `isInfoCall` and handled in the info path.
+- `r.untrusted`: once web/email/attachment/foreign-calendar content is read, action tools are blocked for that run. Sessions go read-only the same way.
+- `maxRounds()`: 5 normal, 40 full access, 30 in sessions.
+- Guards/nudges: claimsUnbackedChange, ungrounded, aboutCalTodo (ACK regex so "Thanks" doesn't trigger a re-check), stripCheckApology, gemmaClean (strips the leaked `thought` label).
+- Modes: rest mode (wantsRest, restWithReflection, goRest), full access (read-only wide limits), limp mode (offline). Emotions render in public/shared/holo.js.
+- `/api/send` order: busy checks -> weather -> morning -> work session -> rest -> normal chat.
+Modules: personality.js (growing personality: persona.txt foundation + data/personality-grown.md, versions, revert), weather.js (Open-Meteo default, NWS alerts, optional Google Weather key), calendar.js, google.js, mail.js, notes.js, todoist.js, web.js, files.js, pages.js, reservations.js, phone.js, voice.js.
+UI: public/index.html + cc.js (control center tabs incl. Personality, Work, Morning, Weather), public/m/ (phone PWA, network-first service worker), public/shared/atlas-client.js (SSE `fire(...)` handlers: personality, rated, session, morning).
+
+## Features built
+ElevenLabs cloud voice (voice.js `elevenSay`, optional, config-only; falls back to local Kokoro) with v3 audio tags (styles + one-off cues like [laughs]; tagged sentences route to `elevenLabsTagModel`, default eleven_v3; tag lists duplicated in voice.js and public/shared/voice.js, keep in sync; prompt text from `voice.tagHelp()`), Personality that grows, Good/Bad reply rating + training export (/api/training-export), autonomous work sessions (default 30 min, no step limit, pings at milestones, approval for calls/texts, ping when finished; organizing only for now), morning summary, weather connector, rest mode with reflection, full access, notes, Todoist, Gmail, Google Calendar, web search, reservations/calls, voice, "Hey Atlas".
+
+## Tests
+The mock harness lives next to this folder in ../atlas-dev-tests (see its README). Always run it through the disposable copy, from Git Bash: `bash ../atlas-dev-tests/sandbox.sh cal_run.sh`. That rebuilds ../atlas-test-sandbox with a fake config and no real data, then runs the runner there. The runners delete the `data` folder of the app copy they run against, so never adapt them to point at this folder.
+
+## Git
+The repo root is the parent folder and covers this app and ../atlas-dev-tests. config.json, data/, notes/, node_modules/ and voice/venv/ are ignored and must stay that way.
+
+## Not yet verified on real hardware
+Real gemma4 with sessions/reflection, real inbox in full access, real Open-Meteo/NWS calls, Google Weather API (docs-based), Hey Atlas, limp mode offline, three-month calendar search, the double-check fix.
+
+## Ideas / next
+- Fine-tuning script (LoRA/QLoRA) once ~500+ rated replies exist; train Atlas and the call model.
+- Code-capable sessions with a sandboxed `run_check` tool, only after Atlas is reliable.
+
+## Style
+Plain Node (CommonJS), no framework. Keep changes small and tested. Prefer editing in place over rewriting server.js.

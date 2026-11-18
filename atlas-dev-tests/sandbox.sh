@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Rebuilds ../atlas-test-sandbox from the current app and tests, then optionally runs one runner there.
+#   bash sandbox.sh                rebuild only
+#   bash sandbox.sh cal_run.sh     rebuild, then run cal_run.sh inside the sandbox
+# Only files git tracks (or could track) are copied, so config.json, data/ and notes/ never enter it.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+TOP=$(dirname "$HERE")
+APP="$TOP/atlas-control-center"
+BOX="$TOP/atlas-test-sandbox"
+BOX_APP="$BOX/atlas-control-center"
+OLD_ROOT="/tmp/claude-0/-home-claude/6d39e9b7-ea27-5798-bb1f-899f70cf5218/scratchpad/"
+
+[ "$(basename "$BOX")" = "atlas-test-sandbox" ] || { echo "Refusing: unexpected sandbox path $BOX"; exit 1; }
+[ -f "$APP/server.js" ] || { echo "Refusing: app not found at $APP"; exit 1; }
+git -C "$TOP" rev-parse --git-dir >/dev/null
+
+# Clear the old copy, keeping installed packages so rebuilds stay quick.
+mkdir -p "$BOX_APP"
+find "$BOX" -mindepth 1 -maxdepth 1 ! -name atlas-control-center ! -name node_modules -exec rm -rf {} +
+find "$BOX_APP" -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
+
+copy_tracked() { # folder, extra tar options for extraction
+  local folder=$1; shift
+  (cd "$TOP" && git ls-files -co --exclude-standard -z -- "$folder" |
+    while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done |
+    tar --null -T - -cf -) | tar -xf - -C "$@"
+}
+copy_tracked atlas-control-center "$BOX"
+copy_tracked atlas-dev-tests "$BOX" --strip-components=1
+
+# The sandbox gets the fake config, never the real one.
+mv "$BOX/sandbox.config.json" "$BOX_APP/config.json"
+rm -f "$BOX/sandbox.sh"
+mkdir -p "$BOX_APP/data"
+
+if ! cmp -s "$APP/package-lock.json" "$BOX_APP/node_modules/.sandbox-lock"; then
+  echo "Copying node_modules..."
+  rm -rf "$BOX_APP/node_modules"
+  cp -r "$APP/node_modules" "$BOX_APP/node_modules"
+  cp "$APP/package-lock.json" "$BOX_APP/node_modules/.sandbox-lock"
+fi
+
+# Some tests hardcode the folder they were first written in. Point them at the sandbox.
+BOX_NODE="$(cygpath -m "$BOX")/"
+find "$BOX" -maxdepth 1 -type f -name '*.js' -exec sed -i "s|$OLD_ROOT|$BOX_NODE|g" {} +
+
+echo "Sandbox ready: $BOX"
+if [ $# -gt 0 ]; then
+  runner=$1; shift
+  [ -f "$BOX/$runner" ] || { echo "No such runner: $runner"; exit 1; }
+  cd "$BOX"
+  exec bash "./$runner" "$@"
+fi

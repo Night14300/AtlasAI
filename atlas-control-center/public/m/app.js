@@ -1,0 +1,348 @@
+/* Atlas phone app. A thin client: everything real happens on the PC. */
+(function () {
+  "use strict";
+  var A = window.AtlasClient, H = window.AtlasHolo;
+  function $(id) { return document.getElementById(id); }
+  var logEl = $("log"), msgEl = $("msg"), sendBtn = $("send"), composer = $("composer"), connEl = $("conn"), connText = $("connText"), pingsEl = $("pings");
+
+  A.drive(H);
+
+  var att = window.AtlasAttach.mount({ button: $("attach"), input: $("fileIn"), tray: $("tray"), onError: function (m) { addSys(m); } });
+
+  /* ---------- chat ---------- */
+  function scrollDown() { logEl.scrollTop = logEl.scrollHeight; }
+  function setText(node, text) {
+    var near = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
+    node.textContent = text; if (near) scrollDown();
+  }
+  function addMsg(m) {
+    var kind = m.role === "user" ? "user" : m.role === "assistant" ? "atlas" : "sys";
+    var wrap = document.createElement("div"); wrap.className = "msg " + kind;
+    if (kind !== "sys") { var who = document.createElement("div"); who.className = "who"; who.textContent = kind === "user" ? "You" : "Atlas"; wrap.appendChild(who); }
+    var t = document.createElement("div"); t.className = "txt"; t.textContent = m.text; wrap.appendChild(t);
+    if (m.files && m.files.length) { window.AtlasAttach.render(m.files, wrap); if (!m.text) t.hidden = true; }
+    if (m.pages && m.pages.length) window.AtlasPages.render(m.pages, wrap);
+    if (m.role === "assistant" && m.id && m.text) A.rateBar(wrap, m);
+    logEl.appendChild(wrap); scrollDown();
+    return t;
+  }
+  function addSys(text) { return addMsg({ role: "event", text: text }); }
+  var streams = {};
+  A.on("history", function (list) { logEl.innerHTML = ""; streams = {}; list.forEach(addMsg); scrollDown(); });
+  A.on("message", addMsg);
+  A.on("delta", function (d) { var n = streams[d.id] || (streams[d.id] = addMsg({ role: "assistant", text: "" })); setText(n, d.text); });
+  A.on("done", function (d) { var n = streams[d.id]; if (n) { setText(n, d.message.text); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message); });
+  A.on("failed", function (d) { var n = streams[d.id]; if (n) { n.parentNode.remove(); delete streams[d.id]; } addSys(d.message); });
+  A.on("cleared", function () { logEl.innerHTML = ""; streams = {}; });
+
+  function refresh() {
+    var on = A.link && A.online;
+    connEl.dataset.on = on ? "1" : "0";
+    connText.textContent = A.link === null ? "Connecting" : !A.link ? "PC unreachable" : A.online ? "Connected" : "Model offline";
+    sendBtn.textContent = A.busy ? "Stop" : "Send";
+    sendBtn.disabled = !A.busy && !on;
+    var sel = $("model");
+    sel.innerHTML = "";
+    A.models.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+    if (A.model) sel.value = A.model;
+  }
+  ["state", "link", "start", "done", "failed"].forEach(function (e) { A.on(e, refresh); });
+  $("model").addEventListener("change", function () { A.setModel($("model").value).catch(function (e) { addSys(e.message); }); });
+
+  function autoGrow() { msgEl.style.height = "auto"; msgEl.style.height = Math.min(112, msgEl.scrollHeight) + "px"; }
+  composer.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (A.busy) { A.stop(); return; }
+    var t = msgEl.value.trim();
+    if (att.busy()) { addSys("Wait for the upload to finish."); return; }
+    var ids = att.ids();
+    if (!t && !ids.length) return;
+    msgEl.value = ""; autoGrow(); A.typing(false);
+    A.send(t, { attachments: ids }).then(function () { att.clear(); }).catch(function (err) { addSys(err.message); msgEl.value = t; autoGrow(); });
+  });
+  msgEl.addEventListener("input", function () { autoGrow(); A.typing(!!msgEl.value.trim()); });
+  msgEl.addEventListener("blur", function () { A.typing(false); });
+
+  /* ---------- pings ---------- */
+  function renderPings() {
+    pingsEl.innerHTML = "";
+    A.pings.filter(function (p) { return p.status === "open"; }).forEach(function (p) {
+      var card = document.createElement("div"); card.className = "ping";
+      var q = document.createElement("div"); q.className = "q"; q.textContent = p.text; card.appendChild(q);
+      if (p.detail) { var dt = document.createElement("pre"); dt.className = "detail"; dt.textContent = p.detail; card.appendChild(dt); }
+      var opts = document.createElement("div"); opts.className = "opts";
+      p.options.forEach(function (o) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = o;
+        b.addEventListener("click", function () {
+          opts.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+          A.answer(p.id, o).catch(function (e) { if (e.status !== 409) addSys(e.message); renderPings(); });
+        });
+        opts.appendChild(b);
+      });
+      card.appendChild(opts); pingsEl.appendChild(card);
+    });
+  }
+  ["pings", "ping", "pingupdate"].forEach(function (e) { A.on(e, renderPings); });
+  A.on("ping", function () { try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) {} });
+
+  /* ---------- pairing ---------- */
+  var pairEl = $("pair"), codeEl = $("code");
+  $("devName").value = /Android/i.test(navigator.userAgent) ? "My Android phone" : "My phone";
+  A.on("unauthorized", function () { pairEl.hidden = false; });
+  $("pairForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    $("pairErr").textContent = ""; $("pairBtn").disabled = true;
+    A.api("/api/pair", { body: { code: codeEl.value, name: $("devName").value } }).then(function () {
+      pairEl.hidden = true; codeEl.value = ""; A.resume();
+    }).catch(function (err) { $("pairErr").textContent = err.message; }).then(function () { $("pairBtn").disabled = false; });
+  });
+
+  /* ---------- full access mode ---------- */
+  function renderFull() { $("faBtn").textContent = A.fullAccess ? "On" : "Off"; $("faBtn").setAttribute("aria-pressed", A.fullAccess ? "true" : "false"); $("faBadge").hidden = !A.fullAccess; }
+  A.on("state", renderFull); A.on("start", renderFull); renderFull();
+  var wxState = { alerts: true };
+  function renderWxM(v) {
+    if (!v || !v.settings) return;
+    wxState = v.settings; $("wxAlerts").textContent = wxState.alerts !== false ? "Alerts on" : "Alerts off"; $("wxAlerts").setAttribute("aria-pressed", wxState.alerts !== false ? "true" : "false");
+    $("wxNote").textContent = v.error ? v.error : v.data ? v.data.place + ": " + v.data.current.temp + (v.data.units === "metric" ? "\u00b0C" : "\u00b0F") + ", " + v.data.current.cond + ". High " + v.data.days[0].hi + ", low " + v.data.days[0].lo + "." : "Real forecast for your place.";
+    $("wxShow").disabled = !v.data;
+  }
+  function loadWxM() { return A.api("/api/weather").then(renderWxM).catch(function () {}); }
+  $("wxAlerts").addEventListener("click", function () { A.api("/api/weather", { body: { action: "settings", alerts: wxState.alerts === false } }).then(renderWxM).catch(function (e) { $("wxNote").textContent = e.message; }); });
+  $("wxShow").addEventListener("click", function () { $("wxShow").disabled = true; A.api("/api/weather", { body: { action: "show" } }).then(function (v) { renderWxM(v); $("settings").hidden = true; }).catch(function (e) { $("wxNote").textContent = e.message; $("wxShow").disabled = false; }); });
+  var mnState = { on: true, time: "07:30" };
+  function renderMn(o) {
+    if (!o || !o.settings) return;
+    mnState = o.settings; $("mnOn").textContent = mnState.on ? "On" : "Off"; $("mnOn").setAttribute("aria-pressed", mnState.on ? "true" : "false");
+    if (document.activeElement !== $("mnTime")) $("mnTime").value = mnState.time;
+    var c = o.connected || {}, any = c.calendar || c.todoist || c.gmail;
+    $("mnNote").textContent = any ? (o.latest ? "Last summary: " + new Date(o.latest.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "." : "Today's calendar, to-dos, unread email and reminders, in the chat and as a ping.") : "Connect Google or Todoist on the PC first.";
+    $("mnNow").disabled = !any;
+  }
+  function loadMn() { return A.api("/api/morning").then(renderMn).catch(function () {}); }
+  function saveMn(patch) { return A.api("/api/morning", { body: Object.assign({ action: "settings", on: mnState.on, time: mnState.time }, patch) }).then(renderMn).catch(function (e) { $("mnNote").textContent = e.message; }); }
+  $("mnOn").addEventListener("click", function () { saveMn({ on: !mnState.on }); });
+  $("mnTime").addEventListener("change", function () { saveMn({ time: $("mnTime").value }); });
+  $("mnNow").addEventListener("click", function () {
+    $("mnNow").disabled = true; $("mnNote").textContent = "Gathering...";
+    A.api("/api/morning", { body: { action: "generate" } }).then(function (o) { renderMn(o); $("settings").hidden = true; }).catch(function (e) { $("mnNote").textContent = e.message; $("mnNow").disabled = false; });
+  });
+  A.on("morning", renderMn);
+  function renderWs(o) {
+    var cur = o && o.current;
+    $("wsStart").hidden = !!cur; $("wsStop").hidden = !cur; $("wsGoal").disabled = !!cur; $("wsMin").disabled = !!cur;
+    var last = o && o.past && o.past[0];
+    $("wsNote").textContent = cur ? A.sessionStatusText(cur) : (last ? "Last session: " + A.sessionStatusText(last) + ". Reports appear in the chat." : "Give Atlas a goal and let it work on its own. It pings you at milestones and when it is done.");
+  }
+  function loadWs() { return A.api("/api/session").then(renderWs).catch(function () {}); }
+  $("wsStart").addEventListener("click", function () {
+    var g = $("wsGoal").value.trim(); if (g.length < 5) { $("wsNote").textContent = "Describe the goal first."; return; }
+    A.api("/api/session", { body: { action: "start", goal: g, minutes: Number($("wsMin").value) || 30 } }).then(function (o) { $("wsGoal").value = ""; renderWs(o); $("settings").hidden = true; }).catch(function (e) { $("wsNote").textContent = e.message; });
+  });
+  $("wsStop").addEventListener("click", function () { A.api("/api/session", { body: { action: "stop" } }).then(renderWs).catch(function () {}); });
+  A.on("session", function () { loadWs(); });
+  A.on("link", function () { loadWs(); });
+  $("faBtn").addEventListener("click", function () { A.setFullAccess(!A.fullAccess).catch(function (e) { addSys(e.message); }); });
+
+  /* ---------- settings ---------- */
+  var settingsEl = $("settings");
+  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+  $("closeSettings").addEventListener("click", function () { settingsEl.hidden = true; });
+  $("clearBtn").addEventListener("click", function () { A.clear().then(function () { settingsEl.hidden = true; }); });
+  // Forget this phone's pairing and every saved file, then reload so the pairing screen comes up fresh.
+  function resetPairing() {
+    var done = function () { location.reload(); };
+    var wipe = function () {
+      var jobs = [];
+      try { if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+      try { if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+      Promise.all(jobs).then(done, done);
+    };
+    fetch("/api/signout", { method: "POST", credentials: "same-origin", cache: "no-store" }).then(wipe, wipe);
+  }
+  $("signOut").addEventListener("click", resetPairing);
+  $("hintReset").addEventListener("click", resetPairing);
+
+  // If the PC can't be reached for a while, say why instead of sitting on "PC unreachable".
+  var hintTimer = null;
+  function checkHint() {
+    clearTimeout(hintTimer);
+    if (A.link !== false) { $("connHint").hidden = true; return; }
+    hintTimer = setTimeout(function () {
+      if (A.link !== false) return;
+      fetch("/api/whoami", { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.json(); }).then(function (w) {
+        $("connHintText").textContent = w.authed ? "The PC answers but the live link keeps dropping. Check Tailscale on both devices." : "This phone is no longer paired.";
+        $("connHint").hidden = false;
+        if (!w.authed) pairEl.hidden = false;
+      }).catch(function () {
+        $("connHintText").textContent = "Can't reach the PC. Is Atlas running, and is Tailscale on for both devices?";
+        $("connHint").hidden = false;
+      });
+    }, 6000);
+  }
+  A.on("link", checkHint); checkHint();
+
+  var deferredInstall = null;
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); deferredInstall = e; $("installRow").hidden = false; });
+  window.addEventListener("appinstalled", function () { $("installRow").hidden = true; });
+  $("installBtn").addEventListener("click", function () {
+    if (!deferredInstall) return;
+    deferredInstall.prompt(); deferredInstall.userChoice.then(function () { deferredInstall = null; $("installRow").hidden = true; });
+  });
+
+  /* ---------- notifications ---------- */
+  var swReg = null;
+  function b64(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "=";
+    var raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function pushSupported() { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; }
+  function subscribe() {
+    return A.api("/api/push/key").then(function (k) {
+      if (!k.enabled) throw new Error("Notifications are not available on the PC server.");
+      var key = b64(k.publicKey);
+      function make() { return swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+      function same(sub) {
+        var cur = sub.options && sub.options.applicationServerKey;
+        if (!cur) return false;
+        var x = new Uint8Array(cur);
+        if (x.length !== key.length) return false;
+        for (var i = 0; i < x.length; i++) if (x[i] !== key[i]) return false;
+        return true;
+      }
+      return swReg.pushManager.getSubscription().then(function (sub) {
+        if (!sub) return make();
+        // A subscription made with different keys (for example by an earlier copy of the control center) is rejected with 403, so replace it.
+        return same(sub) ? sub : sub.unsubscribe().then(make);
+      });
+    }).then(function (sub) { return A.api("/api/push/subscribe", { body: { subscription: sub.toJSON() } }); });
+  }
+  function updateNotif() {
+    var note = $("notifNote"), btn = $("notifBtn");
+    if (!pushSupported()) { note.textContent = "Not supported here. Install the app from the browser menu first."; btn.hidden = true; return; }
+    var off = $("notifOff");
+    btn.hidden = false; off.hidden = true; notifOn = false;
+    if (Notification.permission === "denied") { note.textContent = "Blocked. Allow notifications for Atlas in your phone's site settings."; btn.hidden = true; return; }
+    if (Notification.permission !== "granted" || !swReg) { note.textContent = "Get pinged when Atlas needs you."; btn.textContent = "Turn on"; return; }
+    swReg.pushManager.getSubscription().then(function (sub) {
+      notifOn = !!sub;
+      if (sub) { note.textContent = "On. Atlas can ping you."; btn.textContent = "Test"; off.hidden = false; }
+      else { note.textContent = "Off. Atlas won't send notifications to this phone."; btn.textContent = "Turn on"; }
+    }).catch(function () { note.textContent = "Get pinged when Atlas needs you."; btn.textContent = "Turn on"; });
+  }
+  var notifOn = false;
+  $("notifOff").addEventListener("click", function () {
+    if (!swReg) return;
+    swReg.pushManager.getSubscription().then(function (sub) { return sub ? sub.unsubscribe() : true; })
+      .then(function () { return A.api("/api/push/unsubscribe", { method: "POST" }); })
+      .then(function () { updateNotif(); $("notifNote").textContent = "Off. Atlas won't send notifications to this phone."; })
+      .catch(function (e) { $("notifNote").textContent = "Couldn't turn off: " + e.message; });
+  });
+  $("notifBtn").addEventListener("click", function () {
+    if (!swReg) return;
+    function test() {
+      return A.api("/api/push/test", { method: "POST" }).then(function (r) {
+        $("notifNote").textContent = !r.subscribed ? "This phone isn't subscribed yet. Try again."
+          : r.sent ? "Test sent. If nothing appeared, check Android's notification settings for Atlas."
+          : "Could not deliver (error " + r.failed.join(", ") + "). Turn notifications off and on again.";
+        $("notifOff").hidden = false; $("notifBtn").textContent = "Test";
+      });
+    }
+    if (Notification.permission === "granted") { subscribe().then(test).catch(function (e) { $("notifNote").textContent = e.message; }); return; }
+    Notification.requestPermission().then(function (p) {
+      updateNotif();
+      if (p === "granted") return subscribe().then(test);
+    }).catch(function (e) { $("notifNote").textContent = e.message; });
+  });
+
+
+  /* ---------- talk (live conversation) ---------- */
+  var T = window.AtlasTalk, talkBtn = $("talk"), talkBar = $("talkbar");
+  var TALK_TEXT = { listening: "Listening. Go ahead and speak.", hearing: "Hearing you...", transcribing: "Working out what you said...",
+    thinking: "Atlas is thinking. Tap here to interrupt.", speaking: "Atlas is speaking. Tap here to interrupt.",
+    waiting: "Waiting for you to say \"Hey Atlas\"." };
+  function renderTalk() {
+    talkBtn.setAttribute("aria-pressed", T.talking ? "true" : "false");
+    talkBtn.textContent = T.talking ? "End" : "Talk";
+    talkBar.hidden = !T.on && !T.error;
+    talkBar.setAttribute("data-s", T.state);
+    talkBar.textContent = T.on ? (TALK_TEXT[T.state] || "") : "";
+    if (T.error) { var e = document.createElement("span"); e.className = "err"; e.textContent = T.error; talkBar.appendChild(e); }
+  }
+  T.onchange(renderTalk);
+  talkBtn.addEventListener("click", function () { if (T.talking) T.endTalk(); else if (T.on) T.talkNow(); else T.start().catch(function () {}); });
+  var wakeBox = $("wakeOn");
+  if (wakeBox) {
+    wakeBox.checked = T.wake;
+    wakeBox.addEventListener("change", function () { T.setWake(wakeBox.checked).catch(function () { wakeBox.checked = false; T.wake = false; try { localStorage.setItem("atlas.wake", "0"); } catch (e) { /* optional */ } }); });
+  }
+  // Come back armed after a reload. Browsers sometimes need one tap first before they let the microphone start.
+  function armWake() { if (T.wake && !T.on) T.start({ wakeOnly: true }).catch(function () {}); }
+  armWake();
+  document.addEventListener("pointerdown", function () { if (T.wake && !T.on) armWake(); }, { passive: true });
+  talkBar.addEventListener("click", function () { if (T.on && (T.state === "thinking" || T.state === "speaking")) T.interrupt(); });
+  renderTalk();
+
+
+  /* ---------- test call ---------- */
+  var callBtn = $("callBtn"), callEnd = $("callEnd"), callNote = $("callNote"), callState = { st: null, call: null };
+  function renderCall() {
+    var st = callState.st, c = callState.call, live = c && c.state !== "ended";
+    callBtn.disabled = !st || !st.configured || live;
+    callEnd.hidden = !live;
+    if (!st) callNote.textContent = "Atlas phones this number for a test conversation.";
+    else if (!st.configured) callNote.textContent = "Not set up on the PC yet (config.json is missing: " + st.missing.join(", ") + ").";
+    else if (live && c.kind === "restaurant") callNote.textContent = "On a call with " + c.who + ". Tap End call to stop it.";
+    else if (live) callNote.textContent = { dialing: "Calling...", ringing: "Ringing...", answered: "Connecting...", connected: "On the call." }[c.state] || "On a call.";
+    else if (c && c.reason) callNote.textContent = "Last call ended" + (c.error ? ": " + c.error : " (" + c.reason + ").");
+    else callNote.textContent = "Atlas phones the number on the PC for a test conversation.";
+  }
+  function loadCall() { return A.api("/api/call/status").then(function (st) { callState.st = st; callState.call = st.active || st.last; renderCall(); }).catch(function () {}); }
+  A.on("call", function (c) { callState.call = c; renderCall(); if (c && c.state === "ended") loadCall(); });
+  callBtn.addEventListener("click", function () {
+    callBtn.disabled = true; callNote.textContent = "Starting the call...";
+    A.api("/api/call/test", { method: "POST" }).then(function (r) { callState.call = r.call; renderCall(); })
+      .catch(function (e) { callNote.textContent = e.message; setTimeout(loadCall, 4000); });
+  });
+  callEnd.addEventListener("click", function () { A.api("/api/call/hangup", { method: "POST" }).then(loadCall).catch(function () {}); });
+
+  /* ---------- voice ---------- */
+  var V = window.AtlasVoice;
+  function renderVoice() {
+    var btn = $("voiceBtn"), note = $("voiceNote"), s = V.status;
+    btn.textContent = V.on ? "Turn off" : "Turn on";
+    if (V.error) note.textContent = V.error;
+    else if (V.on) note.textContent = "On. Atlas speaks his replies.";
+    else if (s && !(s.enabled && s.installed && s.running && s.ready)) note.textContent = V.summary();
+    else note.textContent = "Atlas talks out loud, using the voice on your PC.";
+  }
+  V.onchange(renderVoice);
+  [["stWhisper", "[whisper] I have a secret to tell you."], ["stSoft", "[soft] Everything is going to be okay."], ["stShout", "[shout] We did it! That worked!"], ["stLaugh", "[laughs] Okay, that one got me."]].forEach(function (x) {
+    $(x[0]).addEventListener("click", function () {
+      $("styleNote").textContent = V.styles ? "Playing. App version 29, voice styles available." : "This phone is running old files. Close the app completely and reopen it.";
+      V.say(x[1]);
+      setTimeout(function () { if (V.error) $("styleNote").textContent = "Voice problem: " + V.error; }, 2500);
+    });
+  });
+  $("voiceBtn").addEventListener("click", function () { V.setOn(!V.on); V.refresh(); });
+  renderVoice();
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).then(function (reg) {
+      swReg = reg; return navigator.serviceWorker.ready;
+    }).then(function (reg) {
+      swReg = reg;
+      // If notifications were already allowed, keep the PC's copy of this phone's subscription fresh.
+      // Only when this phone is still subscribed, so turning notifications off stays off.
+      A.on("history", function () {
+        if (!pushSupported() || Notification.permission !== "granted") return;
+        swReg.pushManager.getSubscription().then(function (sub) { if (sub) return subscribe(); }).catch(function () {});
+      });
+    }).catch(function () {});
+  }
+
+  window.AtlasReservations.mount($("reslist"));
+  A.start();
+})();

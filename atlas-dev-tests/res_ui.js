@@ -1,0 +1,22 @@
+const {chromium,devices}=require("playwright");
+(async()=>{
+ const b=await chromium.launch(); const errs=[];
+ const cc=await (await b.newContext({viewport:{width:1280,height:800}})).newPage();
+ const ph=await (await b.newContext({...devices["Pixel 7"]})).newPage();
+ for (const [n,p] of [["cc",cc],["ph",ph]]) p.on("pageerror",e=>errs.push(n+": "+e.message));
+ await cc.goto("http://localhost:3111/"); await ph.goto("http://localhost:3111/m/");
+ await cc.waitForTimeout(1200);
+ await cc.click("#phoneBtn"); await cc.click("#testBook"); await cc.click("#phoneBtn");
+ await ph.waitForSelector(".res"); await ph.waitForTimeout(2500);
+ console.log("phone state during call:",await ph.textContent("#name"),"|",await ph.textContent("#say"));
+ await ph.screenshot({path:"res_phone_call.png"});
+ await ph.waitForSelector(".ping",{timeout:15000}); await ph.waitForTimeout(500);
+ await ph.click(".res"); await ph.waitForTimeout(300);
+ await ph.screenshot({path:"res_phone_ping.png"});
+ await ph.click(".ping .btn >> text=Confirm");
+ await cc.waitForFunction(()=>document.querySelector(".res .res-chip")&&document.querySelector(".res .res-chip").textContent==="Booked",null,{timeout:15000});
+ console.log("cc card:",await cc.textContent(".res .res-chip"),"| state:",await cc.textContent("#name"));
+ await cc.screenshot({path:"res_cc_done.png"});
+ console.log("errors:",errs);
+ await b.close();
+})().catch(e=>{console.error("FAIL",e.message);process.exit(1)});

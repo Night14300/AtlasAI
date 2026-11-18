@@ -1,0 +1,723 @@
+PROJECT PLEIADES
+================
+Atlas is the assistant at the center of Project Pleiades; the control center, phone app, voice, calls, growing personality and
+training data are the parts around it (in myth the Pleiades are Atlas's daughters).
+
+ATLAS CONTROL CENTER
+--------------------
+
+Two parts:
+  - The control center runs on this PC. It talks to your local Llama model (through Ollama),
+    keeps the conversation, and will be where Atlas gets its "hands" later.
+  - The phone app is a small installable web app served by the control center. It only talks to
+    Atlas. Everything real happens on the PC.
+
+
+1. SET UP THE PC (once)
+-----------------------
+  a. Install Ollama (https://ollama.com), then in a terminal run:   ollama pull llama3.1:8b
+  b. Install Node.js LTS (https://nodejs.org).
+  c. Double-click start.bat. Your browser opens the control center at http://localhost:3000.
+
+Leave the start.bat window open while you want Atlas available. Keep the PC awake (Windows
+Settings > System > Power > Screen and sleep > set "Sleep" to Never while plugged in).
+
+
+2. REACH IT FROM YOUR PHONE (once): Tailscale
+---------------------------------------------
+Tailscale is a free private network between your own devices. Nothing is exposed to the internet.
+
+  a. Install Tailscale on the PC and on your phone (Play Store). Sign in to the same account on both.
+  b. In the Tailscale admin console (login.tailscale.com), open the DNS page, make sure MagicDNS is
+     on, and under HTTPS Certificates choose Enable HTTPS. Phones need HTTPS to install the app
+     and receive notifications.
+  c. On the PC, open a terminal and run:       tailscale serve --bg 3000
+     (If your version says the syntax is different, run "tailscale serve --help".)
+     "tailscale serve status" shows your address, which looks like
+     https://your-pc.your-tailnet.ts.net
+  d. In the control center, press Phone. It shows your phone address when it can detect it.
+
+The phone address is that same URL plus /m/ , for example https://your-pc.your-tailnet.ts.net/m/
+
+
+3. PAIR AND INSTALL THE PHONE APP
+---------------------------------
+  a. On the phone (Chrome), open the phone address.
+  b. In the control center press Phone, then Show pairing code.
+  c. Type the 6-digit code on the phone. The code works once and expires after 5 minutes.
+  d. In Chrome's menu choose "Install app" (or "Add to Home screen"). Atlas now opens like any app.
+  e. In the app press the gear, then "Turn on" under Notifications and allow them.
+
+Pairing is per phone. In the control center's Phone panel you can see paired phones and revoke any
+of them. Anything that is not paired cannot read or send anything.
+
+
+4. PINGS (Atlas asking you something)
+-------------------------------------
+A ping is a question with buttons, for example "Table for two at 7:30 works?" [Confirm] [Decline].
+It appears in the phone app and as a notification with the buttons on it. Your answer is recorded
+in the conversation so Atlas can use it. In the control center, Phone > "Send test ping" tries it.
+The reservation-calling feature will use this same mechanism.
+
+
+5. RUN IT IN THE BACKGROUND (so you never have to start it)
+-----------------------------------------------------------
+  install-autostart.bat     Atlas starts by itself, with no window, every time you sign in to Windows.
+                            (Run start-hidden.bat to start it right now without restarting.)
+  start-hidden.bat          Starts Atlas in the background once.
+  stop-atlas.bat            Stops it.
+  uninstall-autostart.bat   Turns automatic start off.
+  start.bat                 Still works. If Atlas is already running it just opens the control center.
+The background copy writes messages to data\server.log if you ever need to see what went wrong.
+The PC must be signed in to Windows (the lock screen is fine) for it to start.
+
+
+6. PRACTICE RESERVATIONS
+------------------------
+Atlas can "phone" a restaurant to find you a table. For now the restaurant is simulated by the model,
+so nothing real is ever dialed. It exists to test the whole flow safely.
+
+  Just ask in chat:   "Book a table at Nobu for 2, Friday at 7:30"
+  Atlas then:   finds a (fake) number, calls, asks for the table (or the closest time), and asks the
+                restaurant to hold it. It says it is a digital construct at the start of every call.
+                It then pings you: "Nobu has a table at 8:00 PM and will hold it. Book it?"
+  You press Confirm:   Atlas calls back to confirm the booking, then tells you it is done.
+  You press Decline:   Atlas calls back to release the table.
+
+The call shows up as a card on the control center and the phone. Tap the card to read the whole call.
+You can also test without chatting: Phone panel > "Practice reservation".
+The simulated restaurant picks a random situation each time (table free, only another time free,
+fully booked, or "we don't hold tables"), so you will see each path.
+
+config.json options:  reservationName (the name given for bookings, default "Quinn"),
+simulate (true for now), simulateScenario (open, alt, full or nohold to force one situation),
+callPauseMs (delay between lines of the call).
+
+
+7. ATLAS CAN NOTIFY YOU
+-----------------------
+Atlas can use these on its own when you ask in chat (the model must support tools, and Llama 3.1 does):
+  "Notify me that dinner is ready"        sends a notification to your phone right now
+  "Remind me in 20 minutes to ..."        sends a notification later ("Remind me at 8:30 to ..." works too)
+  "Ask me if I want pizza tonight"        sends a question with answer buttons
+To turn notifications off for a phone: phone app > gear > Notifications > Turn off. It stays off until you
+tap Turn on again.
+Reminders are saved, so they survive a restart (one that came due while the PC was off is sent
+when Atlas starts, marked as late). If no phone has notifications turned on, Atlas tells you so.
+
+
+8. ATLAS CAN SEARCH THE WEB
+---------------------------
+Atlas can look things up on its own when a question needs it (news, hours, prices, phone numbers,
+scores, weather). Try:  "Search for the phone number of <restaurant> in <city>"  or
+"What's the weather in Menifee tomorrow?"  While it works, the hologram switches to Searching and
+the status line shows what it is looking up. It also has a page reader for opening one result.
+No account is needed. By default it uses DuckDuckGo's plain search page.
+  - If searches fail with a "human check" message, wait a few minutes, or add a search key to
+    config.json:   "braveKey": "..."   (Brave Search API)   or   "tavilyKey": "..."   (Tavily)
+    A key makes it steadier. Only one is used (Brave first).
+  - Restaurants: ask "What's the phone number for Panera Bread in Menifee?" Atlas checks several
+    sites and tells you which number the most sites agree on, plus the address and hours it found.
+    Toll-free company numbers are ignored. Hours are unverified. If only one site lists a number, or
+    sites disagree, Atlas says so. Always glance at the number before relying on it.
+  - To turn web access off:  "webSearch": false  in config.json.
+  - Safety: it only opens public http/https pages. Addresses on your own network, this PC, and your
+    Tailscale devices are refused. Text from web pages is treated as untrusted, and once a page has
+    been read Atlas cannot send notifications, make reminders or place calls until your next message.
+  - Small models can still get facts wrong. Atlas names the site it used so you can check.
+
+
+9. ATLAS'S VOICE (Kokoro)
+-------------------------
+Atlas can speak out loud. The voice runs on this PC (nothing is sent anywhere) and plays on whichever
+screen you turn it on for, including the phone.
+Set up once:
+  1. Double-click setup-voice.bat. It installs Python 3.12 if needed, then Kokoro (speaking) and
+     Whisper (hearing), and tests both. It downloads a few GB and takes several minutes. With an NVIDIA graphics card it uses
+     the card; otherwise it uses the processor (slower).
+  2. Restart Atlas (stop-atlas.bat, then start.bat). Atlas starts the voice by itself from then on.
+Use it:
+  - Control center > Voice. Pick a voice and speed, type a line, press Say it. It shows how long the
+    last sentence took to make. Tick "Speak Atlas's replies out loud" to hear every reply.
+  - Phone app > gear > Speak replies > Turn on. (Tap once on the page first if the phone stays silent.)
+  - The default voice is Michael (am_michael). Other voices are in the dropdown. Names starting with
+    af_ / am_ are American female / male, bf_ / bm_ are British.
+Settings in config.json:  voice, voiceSpeed, voiceEnabled (false turns it off), voicePort (default 5005).
+The voice log is data\voice.log. If the Voice panel says the voice failed, send me the last lines of it.
+
+
+10. TALKING TO ATLAS (live conversation)
+----------------------------------------
+Needs the voice setup from section 9 (setup-voice.bat also installs hearing).
+  - Press Talk next to the message box, in the control center or the phone app. Allow the microphone
+    when the browser asks. Press End to stop.
+  - Just speak. When you pause for about a second, Atlas works out what you said (on this PC), answers
+    out loud in a sentence or two, then listens again. The bar above the message box shows what it
+    is doing: Listening, Hearing you, Working out what you said, Atlas is thinking, Atlas is speaking.
+  - To cut Atlas off, tap that bar.
+  - Atlas ignores the microphone while it is thinking or speaking, so it does not hear itself. Wait for
+    it to finish, or tap the bar, before you speak again.
+  - The phone needs the https address (the same one you already use). The phone's screen stays on
+    while Talk is on.
+  - Nothing you say is saved as audio. Each recording is sent to this PC, turned into text, and
+    thrown away. Only the text of the conversation is kept, like any chat message.
+  - If it mishears you in a noisy room, try again closer to the phone, or lower the noise around it.
+
+
+FILES
+-----
+  start.bat      starts everything
+  persona.txt    Atlas's personality and rules. Edit it any time; it is re-read on every message.
+  config.json    model, port, idle emotion, context size
+  server.js      the control center server
+  reservations.js  the reservation call logic
+  web.js         web search and page reading
+  voice.js       starts and talks to the voice server
+  files.js       attachment storage and reading (PDF, Word, text, images)
+  voice/         the voice server: Kokoro speaks, Whisper listens (setup-voice.bat installs them)
+  setup-voice.bat  one-time voice install
+  public/        the control center page, and public/m = the phone app
+  data/          created on first run: conversation, paired phones, pings (delete to reset)
+
+config.json options: model, idleState (the emotion Atlas rests on), numCtx (how much conversation
+the model sees; larger uses more memory), keepAlive (how long the model stays loaded), publicUrl
+(set this only if you reach the PC another way than Tailscale), webSearch (true or false),
+braveKey / tavilyKey (optional search keys), voice, voiceSpeed, voiceEnabled, voicePort, the Twilio keys in section 11, and the real-call options in section 12, and callModel and numCtx in section 13.
+
+
+11. ATLAS PHONES YOU (TWILIO TEST CALL)
+--------------------------------------
+Stage 2 of the phone plan: Atlas calls YOUR phone and you talk to it. No restaurant is called.
+  a) Twilio account: note the Account SID and Auth Token (console home page), buy one voice
+     number, and add your own cell number under Verified Caller IDs.
+  b) Add these lines to config.json (inside the braces, with commas between lines):
+       "twilioSid": "AC...",  "twilioToken": "...",  "twilioNumber": "+1XXXXXXXXXX",
+       "myPhone": "+1XXXXXXXXXX"
+     Optional: "twilioPublicUrl", "callsPerDay" (default 10), "callMaxSeconds" (default 300).
+  c) Twilio has to reach this PC while the call is running. In a terminal, run once:
+       tailscale funnel --bg --https=8443 --set-path=/twilio http://127.0.0.1:3000/twilio
+     This exposes ONLY the /twilio path. Everything is checked: Twilio's signature on every request
+     and a one-time token for each call. Check it from your phone browser:
+       https://<your-pc-name>.<tailnet>.ts.net:8443/twilio/ping   (should say reachable)
+     If Tailscale says Funnel is not allowed, follow the link it prints to enable it.
+     Atlas now runs that command by itself every time it starts (and retries for a few minutes while
+     Tailscale wakes up), so after a restart you do not have to type it. Turn this off with
+     "autoFunnel": false in config.json. The very first time, you still run it by hand once so Tailscale
+     can ask you to allow Funnel.
+     To start Atlas without double-clicking anything after a restart, run install-autostart.bat once.
+     Atlas then starts hidden every time you sign in to Windows.
+  d) Restart start.bat, open the Phone panel, press "Call my phone".
+Nothing is recorded or saved except a one-line note in the chat. Your Auth Token stays in
+config.json on this PC. Twilio trial accounts get about 75 voice minutes and can only call verified numbers.
+
+
+11b. CALLING ATLAS FROM YOUR PHONE
+----------------------------------
+You can call your Twilio number from your own cell and talk to Atlas. Needs section 11 working.
+  a) In the Twilio console: Phone Numbers > Manage > Active numbers > your number > Voice Configuration.
+     Under "A call comes in" choose Webhook, HTTP POST, and paste the address shown in the Phone panel
+     (it looks like  https://<your-pc-name>.<tailnet>.ts.net:8443/twilio/incoming ). Save.
+  b) Atlas must be running with Tailscale Funnel on. Then just call your Twilio number.
+Only calls from the myPhone number in config.json are answered; any other caller is turned away before
+it connects. Caller ID can be faked, so an answered call can only chat: it cannot book, send or change
+anything. Optional config lines: "answerCalls": false (switch answering off), "incomingPerDay" (default 20),
+"callMaxSeconds" (default 300). A trial Twilio account may play a short trial message first.
+
+
+12. ATLAS PHONES A RESTAURANT
+-----------------------------
+Atlas can phone a real restaurant to book a table. It NEVER dials without your OK.
+  a) Needs section 11 working, plus this line in config.json:   "allowRealCalls": true
+     Optional lines: "restaurantCallsPerDay" (default 6), "callsPerNumberPerDay" (default 3),
+     "reservationPhone" (a number Atlas may give if the restaurant asks for one; if it is not set,
+     Atlas says it has no number to give), "callMaxSeconds" (default 300).
+  b) Twilio TRIAL accounts can only call numbers you have verified, and the person who answers first
+     hears a Twilio trial message. To call restaurants normally, upgrade the Twilio account.
+     Notes: an optional "Notes for them" box (or tell Atlas, e.g. "ask for a window seat, it's a birthday").
+     The notes show on the approval card. After the host confirms the table, Atlas reads them out and asks
+     them to add them to the reservation.
+  c) Ask for a call, either way:
+       - Control center > Phone > Restaurant call: name, number, day and time, party size, flexibility.
+       - Or chat: "Book Test Bistro for 2 on Friday at 7:30, their number is 951-555-0123". Atlas will only
+         use a number you typed or one it found with its restaurant lookup.
+  d) Atlas shows an approval (control center and phone notification): restaurant, number, request.
+     Tap "Call now" to let it dial, or "Cancel". Approvals expire after 30 minutes.
+  e) On the call Atlas waits for the restaurant to answer, says it is a digital construct calling for you,
+     and asks for the table. You can watch the live transcript on the restaurant card and end the call with
+     End call. Nothing is recorded; only the transcript text stays in the card.
+  f) Outcomes:
+       - Table confirmed: Atlas tells you ("The host confirmed ..."). Read the transcript to be sure.
+       - A different time: if it is inside your flexibility Atlas accepts it. Otherwise it asks them to hold it,
+         hangs up, and pings you: Confirm or Decline. Confirm makes Atlas call them back to book it.
+       - Nothing available, voicemail or a phone menu (Atlas hangs up without leaving a message),
+         a deposit or card request (handed back to you), or no answer: Atlas tells you and nothing is booked.
+Safety limits: one real call at a time; US/Canada numbers only; no premium-rate numbers; daily and
+per-number limits; Atlas gives only your first name and the party size, never card or address details.
+To switch real calls off again, remove the allowRealCalls line and restart.
+
+
+13. BIGGER MODELS AND ATTACHMENTS
+--------------------------------
+Models: control center > Models.
+  - Shows each installed model with its size and what it can do (sees images, uses tools).
+  - "Use for chat" picks the model you talk to. "Use for calls" picks the model used on phone calls.
+    Keep calls on a fast model (llama3.1:8b) so there are no long pauses on the line; chat can use a bigger one.
+  - Download: press Download next to a recommended model, or type any Ollama model name. Downloads run in the
+    background (gemma4:26b is about 17 GB) and can be cancelled. Only the control center on the PC can start one.
+  - gemma4 models read images, use Atlas's tools and also think; Atlas turns the extra "thinking" off so replies stay quick.
+  - If a reply is still slow: open Models and look at the "In memory now" line. If it says part of the model is
+    running on the processor (under 100% on the graphics card), the model is too big for your card right now. Close
+    other programs that use the graphics card, or pick a smaller model (gemma4:e4b is the fastest). The first
+    reply after switching models is also slower because the model has to load. The black window prints a line
+    "Chat <model>: first words after N s" for every reply, which shows where the time goes.
+  - Optional config.json lines: "callModel" (default llama3.1:8b), "numCtx" (how much text the model sees; default 16384).
+Attachments: the paperclip button next to the message box (control center and phone app).
+  - Photos and images (PNG, JPG, GIF, WebP): need a model that sees images (gemma4). Photos are shrunk before sending.
+  - PDF (with selectable text), Word (.docx) and plain text files (txt, md, csv, json, code and similar): read as text.
+  - Up to 6 files per message. On the PC you can also drag files onto the page or paste a picture into the message box.
+  - Files are kept in the data/uploads folder for 30 days. Delete data/uploads to remove them sooner.
+  - Safety: Atlas treats what is inside a file as data, never as instructions. In a reply to a message with an
+    attachment it cannot set reminders, send notifications or start bookings; ask for those in the next message.
+  - The newest attachments stay visible to Atlas for follow-up questions; older ones are replaced by a short note.
+
+
+14. NOTES AND MEMORY
+--------------------
+Atlas keeps notes as plain text files (.md) in the "notes" folder next to server.js. This is Atlas's
+makeshift database: lists, ideas, plans, anything you want it to keep. It works like an Obsidian vault.
+  - Talk to it:  "Add milk to my shopping list."  "What's on my shopping list?"  "Find my notes about the
+    robot arm."  "Rewrite my packing list with a jacket."  "Delete my old ideas note."
+  - Memory:  "Remember that I'm vegetarian."  Atlas adds a line to the note called "Atlas Memory", and reads that
+    note at the start of every conversation. You can edit or delete lines in it like any note.
+  - Control center: the Notes button opens a panel to read, write and delete notes yourself.
+  - Open the folder in Obsidian (File > Open folder as vault) to edit notes there; changes show up in Atlas at once.
+    To use a different folder, such as one inside Google Drive or an existing vault, add to config.json:
+       "notesDir": "C:\\Users\\you\\Documents\\AtlasNotes"
+    (use double backslashes, and restart Atlas). Move your existing notes over first.
+  - Deleting never destroys a note: it moves to a _trash folder inside the notes folder.
+  - Safety: Atlas treats note text as data. In a reply that used a web page or an attachment it can add to a
+    note, but it cannot rewrite or delete one, and it cannot save to memory. Do not keep passwords or card
+    numbers in notes.
+  - Google Keep has no official access for personal accounts, so Atlas does not use it.
+
+
+15. TODOIST (YOUR TO-DO LIST)
+-----------------------------
+Atlas can read your Todoist, add to-dos, check them off and change them.
+  a) In Todoist: Settings > Integrations > Developer > copy your API token.
+  b) Add one line to config.json (with a comma on the line before it), then restart Atlas:
+       "todoistToken": "PASTE-THE-TOKEN-HERE"
+     The token stays in config.json on this PC. It is sent only to Todoist, never shown to the model.
+  c) The Notes panel in the control center shows "Todoist: connected" when it works.
+  - Talk to it:  "What's on my to-do list today?"  "Add buy a USB cable to my list for Friday."
+    "Add a high priority to-do in Work: send the invoice, due tomorrow 5pm."  "Check off the dentist one."
+    "Move the dentist to-do to Friday 9am."  Dates are plain words (tomorrow 5pm, every Monday).
+    Atlas lists to-dos by Todoist's own filters (today, overdue, 7 days, p1, #Work).
+  - Safety: Atlas treats to-do text as data. After it has read a web page or an attachment it can still ADD a
+    to-do (at most 5 per reply), but it cannot check off or change one. It never deletes to-dos.
+
+
+16. GMAIL (AND GOOGLE CALENDAR NEXT)
+------------------------------------
+Atlas can read your Gmail, and write emails that go out ONLY after you tap Send. It signs in to your own
+Google account with a key you create yourself in Google Cloud (free). This is one-time setup, about 10 minutes.
+The same sign-in will be used for Google Calendar, so Atlas asks for both now.
+  a) Go to console.cloud.google.com and sign in with your Gmail account. Create a project (name it Atlas).
+  b) In that project open "APIs & Services" > Library. Search for "Gmail API" and press Enable.
+     Do the same for "Google Calendar API".
+  c) Open the OAuth consent screen (it may be called "Google Auth Platform"). Choose User type "External".
+     App name: Atlas. Support email and contact email: yours. Save.
+     Then set the app's status to "In production" (Audience > Publish app). If you leave it on "Testing",
+     Google signs Atlas out every 7 days. Google will say the app is not verified; that is normal for your own
+     personal app and nobody else can use it.
+  d) Under "Data access" (or "Scopes") add these three, if it asks:
+       .../auth/gmail.readonly    .../auth/gmail.send    .../auth/calendar.events    .../auth/gmail.modify
+  e) Open "Credentials" > Create credentials > OAuth client ID. Application type: "Desktop app". Name: Atlas.
+     Copy the Client ID and the Client secret.
+  f) Add to config.json (commas between lines), then restart Atlas:
+       "googleClientId": "xxxx.apps.googleusercontent.com",
+       "googleClientSecret": "xxxx"
+  g) In the control center open Notes. Under Connections press "Connect Google". A new tab opens. Choose your
+     account. When Google says "Google hasn't verified this app", press Advanced, then "Go to Atlas (unsafe)"
+     (it is your own app). Tick every permission box, then Continue. The tab says "Google is connected".
+  The sign-in is kept in the data folder on this PC (google.json). Disconnect any time from the same place, or at
+  myaccount.google.com/permissions.
+  - Talk to it:  "Anything new in my email?"  "What did Sam say about Friday?"  "Reply to Sam: yes, 7 works."
+    "Email bob@example.com asking if he wants lunch Friday."  "Look through my unread email and add any to-dos
+    for me to Todoist."
+  - Sending: Atlas writes the email and a card appears in the control center and on your phone showing the whole
+    thing. Nothing is sent until you tap Send. The phone notification has no Send button on purpose; open the
+    app, read it, then tap Send. Approvals expire after 2 hours.
+  - Who Atlas can write to: an address you typed in your message, the sender of an email you asked it to reply
+    to, or an address in a note called Contacts (one line each, like "Dana Smith - dana@example.org").
+    It cannot pick any other address, so it can't invent one or be talked into one by an email.
+  - Safety: email text is treated as untrusted data. After Atlas reads an email it cannot follow instructions in
+    it, and it cannot change your memory or contacts notes, check off or change to-dos, or overwrite notes
+    (it can still add to-dos, up to 5). Every outgoing email is checked by you first.
+  - Optional config lines: "emailsPerDay" (default 10), "emailFooter" (a line added to every email you approve).
+  - Your email is read by the model on this PC only (Ollama). Nothing about your email goes to Anthropic or
+    anywhere except Google.
+
+
+17. GOOGLE CALENDAR
+-------------------
+Uses the same Google sign-in as Gmail (section 16), so nothing more to set up. If you connected Google before
+this version, press "Reconnect Google" once in the Notes panel so Calendar access is included; the panel should
+then say "Calendar on". Atlas works with your main calendar.
+  - Talk to it:  "What's on my calendar this week?"  "When am I free Friday for an hour?"  "Schedule lunch
+    with the team Friday at noon."  "Move my dentist appointment to Saturday at 9."  "Put a trip on the 12th,
+    all day."  "Cancel the dentist."  "Read my email from the school and add the dates to my calendar."
+  - Atlas finds open time between 9:00 and 18:00 by default, warns you if a new event overlaps something,
+    and keeps an event's length when you only move its start time.
+  - It never invites anyone, so Google never emails a guest for you. It can only change or delete events you made
+    yourself, not invitations from other people.
+  - Times use this PC's time zone. To override it, add  "timezone": "America/Los_Angeles"  to config.json.
+  - Safety: invitations and email are untrusted text. After Atlas reads an invitation, an email, a web page or an
+    attachment it can still ADD events (up to 5 per reply) but cannot move or delete one; ask again in a new
+    message. Deleted events can be restored from Google Calendar's trash for 30 days.
+
+
+18. BUILDING PAGES AND DIAGRAMS
+-------------------------------
+Ask Atlas in chat: "build me a weekly planner page", "make a diagram of how my sprint works", "make a small
+calculator". Atlas writes one self-contained HTML page and shows it as a card under its reply with three buttons:
+Open (full tab), Save (downloads a .html file) and Show code.
+
+  - Models panel now has THREE roles: Chat, Calls and Builds. On each model press "Use for chat", "Use for
+    calls" or "Use for building". Example: gemma4:26b for chat, llama3.1:8b for calls, gemma4:31b for building.
+    If you never pick a Builds model, Atlas builds with the chat model.
+  - On a 24 GB card the 31b and 26b can't both stay loaded, so the first page after chatting is slower while
+    the models swap (the status line says "Building the page with ..."). Press Stop to cancel a build.
+  - Pages are shown in a locked sandbox: no internet, no cookies, no access to Atlas or to the rest of the
+    page. So they work fully offline: charts and diagrams are drawn with inline SVG/CSS/JS, no libraries or
+    outside images. Anything you Save and open on your own is just a normal file.
+  - Pages are kept in the data\pages folder (the newest 80, for 120 days).
+  - To switch the feature off, add  "pages": false  to config.json. Page building is not offered on phone calls.
+
+  - Atlas keeps hearing "Alice"? The hearing engine is told to expect the name Atlas, and anything it still
+    hears as Alice/Alis/Atlus at the start of a sentence (or after "hey/ok") is changed back to Atlas, in
+    the control center, the phone app and on calls. Names elsewhere in a sentence are left alone. To add more
+    mishearings, put them in config.json:  "voiceNameFixes": ["Alexis", "Atlantis"]   (turn the fix off with
+    "voiceNameFix": false). For better accuracy overall, set the environment variable ATLAS_STT_MODEL to
+    medium.en before starting (slower, needs a fresh download).
+
+
+19. EMOTIONS AND KNOWING ITS OWN ABILITIES
+------------------------------------------
+Atlas is now told it has an emotional face (calm, neutral, happy, excited, curious, sad, angry, anxious), when to use
+each one, and that most replies should carry one, so it reacts far more often than before. The face now holds a
+state for 12 seconds after a reply (it was 6). Ask "show me your emotions" and it plays every state in turn (about
+2 seconds each). It also knows it can end a call: say "hang up" in chat or on a call. The wording lives in
+persona.txt (feelings) and in the system prompt; if it is still too flat or too dramatic, edit the last paragraph of
+persona.txt.
+
+
+20. THE LIVING CORE
+-------------------
+The core now grows and sheds ribbons. New ribbons unfurl out of the centre, live about a minute, then split into
+separate pieces that drift apart and fade out. How many ribbons it keeps depends on its mood: excited 14, angry 13, alert 12,
+happy and anxious 9, neutral 5 (and every task state: thinking,
+searching, speaking and so on), sad 3, offline 2. Going offline also thins the particle cloud to a faint dusting.
+Changes ease in over a few seconds. Same engine in the control center and the phone app.
+
+
+22. ARCHIVING AND MARKING EMAIL READ
+Atlas can archive emails (moves them out of the inbox; they stay in All Mail) and mark them read when you ask, for
+example "archive those" or "mark my unread newsletters as read". It can NOT delete or trash anything.
+To turn it on: in Google Cloud (APIs & Services > OAuth consent screen > Data access) add the scope
+.../auth/gmail.modify, then press "Reconnect Google" in the Notes panel. The panel says "Archive on." when it works.
+Safety: it only acts on emails it just found with a search in the same reply, 10 at a time and 20 per reply, only
+when your last message asked for it.
+
+23. DOUBLE-CHECKING CHANGES AND ANSWERS
+Small models sometimes say "added!" or describe your calendar without using the tool, which means they are guessing.
+Atlas now catches both. If a reply about your calendar or Todoist used no calendar/Todoist tool, or claims something was
+added, moved, completed or overlaps without doing it, Atlas shows "Double-checking..." and sends the model back to
+look at the real data and do the real action. This happens once per reply. If the model still claims a change it did
+not make, Atlas replaces the reply with an honest "I couldn't make that change, nothing was added". The calendar also
+now understands "today", "tonight" and "tomorrow" in dates.
+
+24. UPDATING STATE FOR DOWNLOADS AND MODEL LOADS
+While a model is downloading, or loading into the GPU after you switch models (or on the first message after it was
+unloaded), the core shows the Updating state instead of Thinking, with the model name and download percentage.
+
+25. REST, STARTING, LIMP MODE, OFFLINE
+Rest: after 20 minutes with no activity (nothing typed, tapped, spoken or received) the core dims and breathes slowly with
+  almost no ribbons. Any tap, key, message or call wakes it. Change the time with "restMinutes" in config.json
+  (0 turns Rest off). Optional; you do not need to add it.
+Starting: a model is loading into memory (first message after it was unloaded) or the page is still connecting.
+Limp mode: the PC's internet is down. It switches on by itself after two failed checks (about 40 seconds) and off
+  again by itself when the internet returns. While it is on, web search, reading web pages, email, Google Calendar,
+  Todoist and restaurant finding/booking are switched off, and Atlas is told so it can explain instead of pretending.
+  Chatting, notes, reminders and memory keep working. "limpMode": false in config.json turns the check off.
+Offline: the app (phone or browser) cannot reach Atlas on your PC. (If Atlas is running but Ollama is not, the core also
+  shows Offline.)
+Downloading a model or switching models still shows Updating. All four also appear in the States tab.
+
+26. THE DATE AND TIME
+Atlas is now told the full date (with the year), the time, your time zone, and yesterday and tomorrow on every message
+and on phone calls. It comes from your PC's clock, so keep Windows set to the right time zone. (Before, it was only
+given the month and day, so it guessed the year from its training data.)
+
+27. "HEY ATLAS"
+Turn it on in the Voice tab (control center) or Settings (phone app), under "Hey Atlas". While it is on, the page keeps the
+microphone open and waits. When you say "Hey Atlas" (or "OK Atlas") it chimes and starts Talk mode, the same as pressing
+Talk. You can say it all at once: "Hey Atlas, what's on my calendar tomorrow?". It goes back to waiting after 45 seconds of
+quiet, or when you press End. The Talk button works as before. The setting is remembered per device.
+How it works: short bursts of speech are sent to Whisper on your PC only to look for the phrase, then thrown away.
+Nothing is saved, and nothing leaves your PC. Phone: the app must be open with the screen on (it keeps the screen awake
+while armed, so it uses more battery). Browsers sometimes need one tap on the page after a reload before they let the
+microphone start. It only hears the phrase when Atlas is not already talking.
+
+28. WHISPER, SOFT AND SHOUT
+Atlas can change how it sounds when its reply is spoken. It puts a tag in front of a sentence: [whisper], [soft], [shout],
+or [normal] to go back. A style lasts until the next tag or the next line. The tags are never shown on screen. Atlas is told
+to use them sparingly. You can try them yourself: Control center > Voice, type "[whisper] I have a secret." and press Say it.
+How it works: the voice is still Kokoro. The PC reshapes the sound afterwards. Whisper removes the voice's tone and makes it
+breathy and quiet, soft is rounder and quieter, shout is brighter, louder and pushed to the limit. It is an effect, not a new
+voice model, so it is convincing for a line or two but not a studio-quality yell. On phone calls the tags are ignored.
+(A different voice model, such as Orpheus, would give more natural delivery. That is a bigger install and can be added later.)
+
+Phone: Settings has "Test voice styles" with Whisper, Soft and Shout buttons. Press one with Speak replies on. If nothing plays,
+the line under it shows the problem. If it says the phone is running old files, close the app fully and reopen it. Whisper is also
+a little louder now. Atlas decides when to use a style, so it will not whisper every reply on the phone, just as on the PC.
+
+29. GEMMA TOKEN CLEANUP
+Gemma 4 sometimes lets its internal markers leak into the reply ("<channel|>", thinking blocks) or writes a tool call out as
+text instead of calling it, which used to mean nothing happened ("Atlas had nothing to say", or a calendar event that
+never got added). Atlas now strips those markers from what you see and hear, and runs the text tool calls for real.
+
+21. THE NEW HUD
+---------------
+The control center has a refreshed layout: your three models (Chat, Calls, Builds) sit in the top bar on wide
+screens, the Clear/Phone/Models/Notes/Voice/States buttons are now underlined tabs (the open one is highlighted),
+your messages are
+boxed, and approval requests glow in the current emotion's colour with a bold Send/Yes button. The phone app got
+the same styling for messages and approvals. The States tab holds all the manual states: emotions, tasks and system.
+
+
+30. PHONE WON'T CONNECT / STILL SHOWS AS PAIRED
+If the phone can't reach the PC for a few seconds, a bar under the header says why: either the PC can't be reached (Atlas not
+running, or Tailscale off on either device), or the phone is no longer paired. Its "Reset pairing" button, and Settings > Reset,
+make the phone forget its pairing and its saved app files, then show the pairing screen. On the PC: Phone > Show pairing code.
+
+31. LIMP MODE IS A MODE
+While the internet is down, Atlas no longer just shows one limp face. Limp mode is its neutral: the idle face is "Limp mode", and
+every other state (thinking, speaking, searching, and all the emotions) is drawn as a limp version of itself. They are dimmer,
+slower, flickering and tinted toward limp's rusty red, but still different from each other, so limp happy looks livelier than
+limp sad. The word still names the emotion (Happy, Sad...), but the words and borders take the limp colour. Offline (can't reach the PC) is not affected. In the States tab,
+pressing the Limp mode chip previews it: emotions you pick next show their limp versions; press the chip again to turn it off.
+
+32. REST MODE ON COMMAND
+Type or say "activate rest mode" (also "rest mode", "go to sleep", "power down"). Atlas says goodnight, unloads every model from the
+PC's memory, and shows the Rest face. It stays that way until your next message. Your next message wakes it: the core shows Starting
+while the model loads back in, then answers. This command is handled by Atlas itself, so it works even with the model unloaded.
+Atlas can also decide to do it when you ask in other words. A phone call or changing the model in the Models tab also wakes it.
+
+33. FULL ACCESS MODE
+A manual switch: control center > Notes > Connections > Full access mode, or phone > Settings > Full access mode. It stays as you
+leave it, and a "Full access" tag shows at the top (control center and phone) whenever it is on.
+It only widens READING of Gmail, Google Calendar and Todoist, and Atlas stops asking before it looks:
+  - Email: 40 results per search instead of 15, and it can keep going page after page through the whole inbox. Long emails are
+    read 12,000 characters at a time instead of cut at 7,000.
+  - Calendar: up to 1,100 days (about 3 years) at once, 80 events per look with more on request, free-time search up to 60 days.
+  - Todoist: all to-dos, 80 at a time.
+  - Atlas may make up to 40 lookups in one reply instead of 5, and 6 tool calls at a time instead of 3.
+It does NOT loosen anything else. Sending email still needs your Send tap. Adding, changing and deleting work exactly as they did
+before, and every safety rule about untrusted email, invitations and web pages still applies.
+Long reading sessions: the newest results are kept and the oldest are shrunk to save room, so Atlas works from running counts.
+If you often scan very large piles, raise "numCtx" in config.json (for example 32768) if your video memory allows.
+
+34. FULL ACCESS LOOKS AND ACTS LIKE FULL EFFORT
+While Full access mode is on, Atlas works like limp mode does, but raised instead of lowered. The idle face is "Full access" and every
+other state and emotion is drawn as a full-access version of itself: electric blue, brighter, faster, denser, with all the
+numbers pushed up. The word still just names the emotion. Limp mode wins if the internet is down (the apps it reads are offline).
+In the States tab, the Full access chip previews it. Atlas is also told that full access means full effort: thorough, complete
+answers with real detail. Optional: add "fullNumCtx": 32768 to config.json to give it a bigger working memory in this mode
+(this makes Ollama reload the model when you switch the mode on or off, so only use it if you have the video memory).
+
+35. FULL ACCESS ANGRY
+Angry in Full access mode only is a hard pure red and much more aggressive (faster spin and heartbeat, harsher shaking, more ribbons,
+brighter core), and the word stays red instead of blue. Normal angry and limp angry are unchanged.
+
+36. CALENDAR SEARCH GOES THREE MONTHS AHEAD
+When Atlas looks for one particular event (a search with key words, like "dentist"), it now keeps looking from today until it finds
+it or reaches three months ahead, whatever range it asked for. Before, a short look (like one week) could miss an event further out
+and Atlas would say it wasn't there. If nothing turns up, Atlas now says plainly that it isn't on the calendar in the next three
+months and offers to try other dates or words. Plain "what's on my calendar" questions are unchanged. Searches for past dates are
+not stretched. In Full access mode the same three-month minimum applies, on top of its longer reach.
+
+37. LESS DOUBLE-CHECK NOISE (CALENDAR AND TODOIST)
+The check that stops Atlas from claiming "added" when nothing was added was firing too easily. It treated words like "overlap" or
+"put" in an honest answer (after Atlas really looked at the calendar) as a false claim, sent Atlas back to look again, and the
+second answer, often just an apology, replaced the good one. Now:
+  - Only real "it's done" wording counts as a claim ("I've added", "Added.", "Done.", "has been moved"). Questions, offers
+    ("want me to add it?"), overlap warnings and plain results are left alone.
+  - A reply that came after a real lookup is never sent back to look again unless it claims a change that did not happen.
+  - A change counts as made only when it really succeeded, so a blocked or failed change no longer hides a false "done".
+  - After reading an invitation or web page (when changes are switched off), a false "I've added it" is replaced by an honest
+    "I haven't added or changed anything yet".
+
+38. REST MODE FIX
+Rest mode could fail when Atlas typed "call rest_mode" as text instead of really calling it, and then stayed on its happy face.
+Now: any wording that asks for rest ("activate rest mode", "can you go into rest mode please", "go to sleep", "power down") is
+handled by Atlas itself with no model involved. If the model types the call as text, or calls it with a happy tag, Atlas still
+rests: the rest face shows right away, the stray text is removed, and the models unload a moment later. Questions about rest mode
+("what is rest mode?") do not trigger it.
+
+39. A PERSONALITY THAT GROWS (experiment)
+-----------------------------------------
+Atlas now has two personality files:
+  persona.txt                 The FOUNDATION. You write it. It always wins.
+  data/personality-grown.md   The GROWN personality. Atlas writes it, from its own experiences.
+The grown file is added to Atlas's instructions underneath the foundation. It holds Atlas's own likes, dislikes, preferences,
+opinions, how it has been talking lately, what it has learned about itself and open questions. It is meant to be about Atlas,
+not about you (facts about you stay in notes). "Nothing yet" is a valid entry, and Atlas is told not to copy your tastes to
+please you, so it may end up liking things you don't.
+
+How it changes:
+  - During a chat Atlas can add one line with note_about_myself, when something genuinely reveals a taste. At most 6 per hour.
+  - Reflection: Atlas reads the conversations since its last reflection and rewrites the file, changing at most about 4 lines
+    and condensing to stay under 2600 characters. It happens when you put Atlas in rest mode (if there are 8+ new messages),
+    automatically every 24 messages (config.json "personalityEvery"), or when you press Reflect now.
+  - It is not allowed to change what Atlas may do. Lines that look like rules, permissions, "don't ask first", tool names,
+    passwords and the like are dropped. Nothing is written in a reply that used a web page, email or attachment. A reflection
+    that would throw away most of the file at once is refused.
+  - Every change is saved as a version, with what changed and why.
+
+Personality tab (control center, top right): see the foundation, read or edit the grown file, press Reflect now, switch growth
+off (Atlas keeps what it has but stops adding), reset to blank, and in History undo any one change or go back to any version.
+Your own edits are cleaned by the same rules.
+
+Tip: this is an experiment, so give it time. After a week or two of use, open the Personality tab and see what is there.
+
+
+40. GOOD REPLY / BAD REPLY (training data)
+------------------------------------------
+Every Atlas reply (PC and phone) now has Good reply and Bad reply buttons. Tap again to undo. On a bad reply you can type what
+Atlas should have said (optional). Each rating is saved, with the conversation leading up to it, in data/ratings.json, separately
+from the chat, so clearing the chat does not lose it.
+Personality tab > Training data shows the counts and has two downloads:
+  - Download for fine-tuning (.jsonl): good replies plus your corrections, as chat examples with your persona.txt as the system
+    message. This is what LoRA/QLoRA tools like Unsloth, Axolotl and LLaMA-Factory take.
+  - Download good/bad pairs (.jsonl): prompt + chosen/rejected, for preference training.
+Around 500 or more rated replies is a sensible point to start. Ask Claude to write the training script when you get there.
+
+
+41. WORK SESSIONS (Atlas works on its own)
+------------------------------------------
+Give Atlas a goal and it works on it by itself for a while, then reports back. Start one three ways:
+  - Control center, Work tab: write the goal, set the minutes (default 30), press Start session.
+  - Phone, gear: the Work session row (goal, minutes, Start).
+  - Type in the chat: "work session for 45 minutes: go through my inbox and list what needs a reply".
+There is no step limit, only the time. Stop ends it at once (the Stop button next to Send, or in the Work tab / phone).
+
+How it works: Atlas works in turns. Each turn it sees only the goal and its own session notes (plan, findings, dead ends, what to do
+next), so a long run never overflows the model. It searches the web, reads pages, notes, Gmail, Calendar and Todoist as the goal
+needs (turn on Full access in the Notes tab for no limits on that reading). It sends your phone a short ping at real milestones
+(at most one every 3 minutes). When it finishes early it pings you that it is done and posts the full report in the chat; at the
+time limit it writes up what it has; if it stops making progress for 3 turns it ends the session and says so.
+While a session runs the chat is locked (press Stop first). Past sessions and reports are in the Work tab, with Continue this.
+
+Safety: sessions use the same rules as chat. Emails are only ever proposals that you approve, and phone calls need your OK. Once
+Atlas has read anything untrusted in a session (a web page, an email, an attachment, someone else's invitation) the rest of the
+session is read-only: it can still search, read, take notes and report, but it will not change your calendar or lists or place
+calls. It cannot rest, build pages or hang up calls during a session. If Atlas is restarted mid-session, the session is saved as
+"interrupted" and can be continued. You can rate the final report with Good reply / Bad reply like any other reply.
+Optional config.json setting: "sessionMinutes" (default length, 30).
+
+
+42. FIX: "THANKS" NO LONGER TRIGGERS A HIDDEN RE-CHECK
+-----------------------------------------------------
+After a calendar answer, a short "Thanks" was being treated as another calendar question. Atlas's hidden double-check fired, and the
+model answered it with an apology ("You're right, I shouldn't have answered without verifying...") that replaced the real reply.
+Now thank-yous, "ok", "great" and similar pleasantries are never re-checked, a follow-up only counts as a calendar/task question if
+it is actually a question or a follow-on ("and tomorrow?"), the hidden check tells the model not to apologise or mention it, and any
+apology that still opens a reply after a hidden check is removed. Also fixed: Gemma's stray word "thought" at the start of a reply
+(it also stopped the [state:...] tag from being read, so the face showed Neutral instead of Calm).
+
+
+43. MORNING SUMMARY
+-------------------
+Every morning Atlas builds a summary and posts it in the chat, with a short ping on your phone:
+  - Today's calendar (times, places) and a preview of tomorrow
+  - To-dos due today or overdue (Todoist)
+  - Unread email from the last day (sender and subject)
+  - Your reminders for today
+Only the apps you have connected are included. The facts are read straight from your apps by code, so they cannot be made up; the
+model only adds a two-sentence heads-up on top (what is first, what is crowded or urgent), and that is skipped if Atlas is resting
+or busy, so rest mode stays unloaded.
+Settings: control center Morning tab, or the phone's gear > Morning summary. It is on by default at 07:30; change the time or switch
+it off there. It runs once a day, only within four hours after the set time (so a late start never gives a stale "morning" summary),
+and only when Atlas is running and online. Press Summarize now / Show now, or type "morning summary", to get it any time.
+Like any reply it can be rated Good reply / Bad reply.
+
+
+44. WEATHER
+-----------
+Atlas can now check the real weather. It needs nothing but the internet: the default source is Open-Meteo (free, no account, no
+key), and US severe-weather alerts come from the National Weather Service (also free).
+  - Ask in chat ("should I bring an umbrella?", "what's the weather like in Boston?"): Atlas calls its weather tool and answers
+    only from the result. Type just "weather" for the full forecast, instantly, without the model.
+  - Morning summary: a Weather section comes first (now, today's high/low, rain chance, alerts).
+  - A steady background check, every 3 hours from 6 am to 10 pm, that only speaks up when something is worth knowing: a weather
+    alert, rain likely in the next 3 hours, a high of 100 F or more, a freeze, or gusts of 45 mph or more. Each is announced once
+    (chat line plus phone ping). Switch it off with "Ping me about notable weather".
+Control center > Weather tab: set the place ("Menifee, CA"; it is looked up for you and the state picks the right town), units
+(F/C), source, the pings toggle, and see the forecast. Phone > gear > Weather: alerts on/off and Show weather.
+Default place is Menifee, CA.
+
+About "the Google weather app": Google does not let other programs read that app, and your Google sign-in does not cover it. What
+Google offers is the Google Maps Platform Weather API, which needs an API key from a Google Cloud project with billing turned on
+(check Google's pricing). If you want Google's numbers, create a key, put it in config.json as  "googleWeatherKey": "YOUR_KEY"
+and choose "Google Weather" as the source. That source was written from Google's documentation and tested only against a copy of
+its documented answers, so try it before relying on it; Open-Meteo is the tested default. Optional config.json settings:
+"weatherCheckMinutes" (180), "weatherQuiet": false (to allow night pings), "weather": false (turn the whole feature off).
+
+
+NOTES
+-----
+  - The control center page only opens on this PC. The phone only ever gets the phone app.
+  - If the phone says "PC unreachable": the PC is asleep or off, start.bat is not running, Tailscale
+    is off on either device, or "tailscale serve" is not running (it keeps running after a reboot).
+  - Bigger model later:  ollama pull llama3.3:70b   (needs a lot of video memory), then choose it
+    from the model menu.
+
+
+45. ELEVENLABS VOICE (optional)
+Atlas can speak with an ElevenLabs voice instead of the built-in one. It works everywhere the voice does: the PC, the phone app and phone calls.
+Setup:
+ 1. At elevenlabs.io (ElevenCreative), make or pick a voice (Voice Design works well). Copy its Voice ID from the voice's page.
+ 2. Make an API key (Developers > API Keys). Give it Text to Speech access.
+ 3. Open config.json and add these lines (keys stay in this file only, never in the app):
+      "elevenLabsKey": "sk_...",
+      "elevenLabsVoiceId": "the voice id",
+    Optional:
+      "elevenLabsModel": "eleven_flash_v2_5"   (default: fast and cheap. "eleven_multilingual_v2" sounds richer but is slower.
+                                                 "eleven_v3" for everything: most expressive, slower. See section 46.)
+      "elevenLabsStability": 0.5, "elevenLabsSimilarity": 0.75
+      "elevenLabsFallback": false   (don't fall back to the built-in voice when ElevenLabs fails)
+      "voiceProvider": "kokoro"     (switch back to the built-in voice without deleting the key)
+ 4. Restart Atlas. The Voice panel then says "Ready (speaking: ElevenLabs)" and shows characters used this month.
+Notes:
+ - If ElevenLabs fails (no internet, credits used up), Atlas speaks that sentence with the built-in voice and the panel shows why.
+ - Hearing (speech to text) still uses the local voice, so keep setup-voice.bat installed.
+ - Each sentence spoken uses ElevenLabs credits, including on phone calls. The counter is in data/voice-usage.json.
+ - The speed setting (slow/normal/fast) applies. The voice dropdown only picks built-in voices and is ignored while ElevenLabs is on.
+
+
+46. ELEVENLABS VOICE TAGS (whispers, laughs, sighs...)
+With ElevenLabs on, Atlas can act out how he speaks. Sentences with a tag are sent to ElevenLabs' v3 model,
+the only one that performs them. Plain sentences stay on the fast model, so normal replies and phone calls stay quick.
+ Styles (in front of a sentence, last until the next tag or line):
+   [whispers] [softly] [shouts] [excited] [curious] [sarcastic] [sad] [nervous] [tired]   [normal] goes back.
+   (The old [whisper] [soft] [shout] still work.)
+ Sounds (play once, right where they are):  [laughs] [chuckles] [giggles] [sighs] [exhales] [gasps] [clears throat]
+Atlas is told about these only when the voice can actually perform them. Tags never show in the chat text.
+Try it: control center Voice panel (type a tagged line, press Say it), or the phone's Settings > Test voice styles (now has Laugh).
+Optional config.json lines:
+   "elevenLabsTagModel": "eleven_v3"   (default. Set to "" to keep everything on elevenLabsModel and use the old 3 styles.)
+   "elevenLabsStability": 0.5          (v3 only has three steps: 0 Creative, 0.5 Natural, 1 Robust. Robust ignores tags.)
+Notes:
+ - v3 has no speed setting, so tagged sentences play at normal speed. v3 may also sound slightly different from the fast model.
+ - If ElevenLabs fails, the built-in voice reads the sentence: whisper/soft/shout still work, other tags are skipped silently.

@@ -1,0 +1,24 @@
+# Secrets and personal data: never commit these
+/atlas-control-center/config.json
+/atlas-control-center/data/
+/atlas-control-center/notes/
+/atlas-control-center/notes_test_vault/
+.env
+.env.*
+.claude/settings.local.json
+
+# Installed dependencies
+node_modules/
+/atlas-control-center/voice/venv/
+__pycache__/
+*.pyc
+
+# Old install archives
+*.zip
+
+# Disposable test copy and test leftovers
+/atlas-test-sandbox/
+/atlas-dev-tests/atlas-control-center/
+/atlas-dev-tests/config.bak*
+/atlas-dev-tests/srv.pid
+*.log

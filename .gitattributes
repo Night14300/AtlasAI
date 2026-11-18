@@ -1,0 +1,2 @@
+# Store every file exactly as it is, so .bat files keep CRLF and .sh files keep LF.
+* -text
