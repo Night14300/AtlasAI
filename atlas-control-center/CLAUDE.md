@@ -8,7 +8,7 @@ Atlas is Quinn's personal assistant running on local Ollama (default model gemma
 - Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
 - API keys live only in config.json. Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
 - Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-46").
-- Add a numbered section to README.txt for every user-visible feature (last is 46).
+- Add a numbered section to README.txt for every user-visible feature (last is 47).
 - Quinn's old install flow was "unzip over the folder". Working in place in this folder replaces that. Keep node_modules/ and data/ out of any zip.
 
 ## Run

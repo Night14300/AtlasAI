@@ -721,3 +721,9 @@ Optional config.json lines:
 Notes:
  - v3 has no speed setting, so tagged sentences play at normal speed. v3 may also sound slightly different from the fast model.
  - If ElevenLabs fails, the built-in voice reads the sentence: whisper/soft/shout still work, other tags are skipped silently.
+
+
+47. FIX: ATLAS NO LONGER SAYS IT ARCHIVED AN EMAIL WHEN IT DID NOT
+Atlas could answer "I've archived that email" without doing anything. Now, if it says an email was archived or marked read and nothing
+really changed, it is sent back to find the email and do it. If it still can't, it tells you the email is still in your inbox. When it
+does work, Atlas names the email it changed, so you can see it picked the right one.

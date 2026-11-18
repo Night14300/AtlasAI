@@ -70,6 +70,15 @@ const pings=async()=>(await req("GET","/api/pings")).json.pings.filter(p=>p.stat
   ok("ids that were not searched this reply are refused",mods().length===n2&&/weren't from an email search/.test(String((await req("GET","/api/history")).json.messages.map(m=>m.text).join("|")))||mods().length===n2,o);
   o=await say("what's new in mail");
   ok("archive refused when the person did not ask for it",mods().length===n2,JSON.stringify(mods().slice(n2)));
+  o=await say("archive it please");
+  ok("a false 'archived' is sent back and really archives",mods().length===n2+1&&mods()[n2].modify==="msg00001"&&mods()[n2].body.removeLabelIds[0]==="INBOX",JSON.stringify(mods().slice(n2)));
+  ok("the reply names the email that was archived",/Archived 1 email/.test(o)&&/Newsletter/.test(o),o);
+  const n3=mods().length;
+  o=await say("archive stubborn");
+  ok("a false 'archived' that persists is replaced with the truth",mods().length===n3&&/still in your inbox/.test(o)&&!/I've archived/.test(o),o);
+  const c0=log("mock8.log").length;
+  o=await say("should you archive this one");
+  ok("a question about archiving is left alone",o.indexOf("Do you want me to archive it?")>=0&&mods().length===n3&&log("mock8.log").length===c0+1,o);
   // disconnect
   r=await req("POST","/api/google/disconnect",{}); r=await req("GET","/api/google/status"); ok("disconnect forgets the sign-in",!r.json.connected&&!fs.existsSync(R+"atlas-control-center/data/google.json"));
   r=await req("GET","/api/google/status",null,{Origin:"http://evil.example"}); ok("foreign origin refused",r.status===403,String(r.status));

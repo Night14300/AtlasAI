@@ -940,14 +940,14 @@ const MAIL_TIDY_TOOLS = [{
   type: "function",
   function: {
     name: "email_archive",
-    description: "Archive emails (move them out of the inbox; they stay in All Mail and can be found by search). Pass the ids from email_search in this same reply, up to 10. Only when the person asked to archive, clear or clean up emails. Does not delete anything.",
+    description: "Archive emails (move them out of the inbox; they stay in All Mail and can be found by search). Pass the ids from email_search in this same reply, up to 10. Ids from earlier replies do not work, so search again first, even for an email you just talked about. Only when the person asked to archive, clear or clean up emails. Does not delete anything.",
     parameters: { type: "object", properties: { ids: { type: "array", items: { type: "string" }, description: "Email ids from email_search" } }, required: ["ids"] }
   }
 }, {
   type: "function",
   function: {
     name: "email_mark_read",
-    description: "Mark emails as read. Pass the ids from email_search in this same reply, up to 10. Only when the person asked to mark emails read.",
+    description: "Mark emails as read. Pass the ids from email_search in this same reply, up to 10. Ids from earlier replies do not work, so search again first, even for an email you just talked about. Only when the person asked to mark emails read.",
     parameters: { type: "object", properties: { ids: { type: "array", items: { type: "string" }, description: "Email ids from email_search" } }, required: ["ids"] }
   }
 }];
@@ -1152,7 +1152,7 @@ async function runMailCall(c, r) {
   try {
     if (name === "email_search") {
       const l = await mail.search(a.query, a.max, { full: fullOn(), page: a.page });
-      r.mailSeen = r.mailSeen || new Set(); l.forEach((m) => r.mailSeen.add(m.id));
+      r.mailSeen = r.mailSeen || new Set(); r.mailInfo = r.mailInfo || {}; l.forEach((m) => { r.mailSeen.add(m.id); r.mailInfo[m.id] = m.from + " | " + m.subject; });
       return { status: "Searched your email.", content: l.length ? wrap("Emails found (newest first):\n" + l.map((m) => "- [" + m.id + "] " + (m.unread ? "(unread) " : "") + m.from + " | " + m.subject + " | " + m.date + "\n   " + m.snippet).join("\n") + (l.next ? "\n(There are more. Call email_search again with the same query and page=\"" + l.next + "\" to continue.)" : "")) : "No emails matched. Say so." };
     }
     if (name === "email_archive" || name === "email_mark_read") {
@@ -1166,7 +1166,9 @@ async function runMailCall(c, r) {
       r.mailTidied = (r.mailTidied || 0) + ids.length;
       if (r.mailTidied > 20) return { status: "Email not changed.", content: "That's already 20 emails changed in one reply. Tell the person and ask if they want more." };
       const n = name === "email_archive" ? await mail.archive(ids) : await mail.markRead(ids);
-      return { status: (name === "email_archive" ? "Archived " : "Marked read ") + n + " email" + (n === 1 ? "" : "s") + ".", content: "Done. " + (name === "email_archive" ? "Archived " : "Marked as read ") + n + " email" + (n === 1 ? "" : "s") + ". Nothing was deleted. Tell the person briefly." };
+      r.mailChanged = true;
+      const which = wrap(ids.map((x) => "- " + ((r.mailInfo && r.mailInfo[x]) || x)).join("\n"));
+      return { status: (name === "email_archive" ? "Archived " : "Marked read ") + n + " email" + (n === 1 ? "" : "s") + ".", content: "Done. " + (name === "email_archive" ? "Archived " : "Marked as read ") + n + " email" + (n === 1 ? "" : "s") + ":\n" + which + "\nNothing was deleted. Say which email it was. Tell the person briefly." };
     }
     if (name === "email_read") {
       const m = await mail.read(a.id, { full: fullOn(), offset: a.offset });
@@ -1637,6 +1639,16 @@ function startChat(sessionMode) {
     if (CLAIM_I.test(text)) return true;
     return !(r && r.looked) && CLAIM_PASSIVE.test(text) && !/\?\s*$/.test(text.trim()); // after a lookup, passive wording is just reporting what is on the calendar
   }
+  // The same protection for email: "archived" or "marked read" only counts if the tool really changed something in this reply.
+  const MAIL_ASK = /\barchiv\w*|\bmark\b[^.?!]*\bread\b|\bput\b[^.?!]*\baway\b|\bclean (?:up|out)\b|\bclear (?:out|my inbox)\b/i;
+  const MAIL_CLAIM = /\b(?:archived|marked\b[^.?!]{0,40}\bread|(?:moved|removed|cleared)\b[^.?!]{0,30}\binbox|out of your inbox)\b|^\W*(?:done|all set)\b/i;
+  function claimsUnbackedMail(text, r) {
+    const u = lastUserText();
+    if (!mailOn() || r.mailChanged || !MAIL_ASK.test(u) || /^\s*(?:did|have|has|had|was|were|is|are)\b/i.test(u)) return false;
+    const t = String(text || "").trim();
+    if (/\?\s*$/.test(t) || /\b(can['’]t|cannot|couldn['’]t|unable|didn['’]t|wasn['’]t able|haven['’]t|have not|not been|still in your inbox)\b/i.test(t)) return false;
+    return MAIL_CLAIM.test(t);
+  }
   // A reply about the calendar or Todoist with no lookup at all is a guess. Never let it stand.
   function ungrounded(text, r) { return aboutCalTodo() && !r.looked && text.length > 0 && !(/\?\s*$/.test(text.trim()) && text.length < 200); }
 
@@ -1679,6 +1691,14 @@ function startChat(sessionMode) {
           const w = callsOf(r, text).calls.filter(isInfoCall);
           if (w.length) { doWeb(w).catch((e) => finish("I couldn't look that up. " + e.message)); return; }
         }
+        // The model says it archived or marked email but no tool changed anything. Make it really do it.
+        if (!r.session && !r.mailNudged && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && claimsUnbackedMail(text, r)) {
+          r.mailNudged = true; r.rounds++;
+          emit("working", { id: r.id, text: "Double-checking that the email was really changed." });
+          r.extra.push({ role: "assistant", content: r.raw });
+          r.extra.push({ role: "user", content: "SYSTEM CHECK: you said that email was changed, but no tool changed it, so NOTHING happened. Call email_search now to find the exact email the person means, then call email_archive or email_mark_read with the id from that search. Ids from earlier replies do not work. If you cannot tell which email they mean, ask them. Answer only from tool results, and do not mention this check; the person cannot see it." });
+          round(); return;
+        }
         // The model says it added/changed something on the calendar or in Todoist but never called a tool. Make it really do it.
         if (!r.session && !r.nudged && !r.wrote && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && (claimsUnbackedChange(text, r) || ungrounded(text, r))) {
           const change = claimsUnbackedChange(text, r);
@@ -1695,7 +1715,8 @@ function startChat(sessionMode) {
         if (!r.session && (r.nudged || r.untrusted) && !r.wrote && !callsOf(r, text).calls.length && claimsUnbackedChange(text, r)) text = r.untrusted && !r.nudged
           ? "I looked, but I haven't added or changed anything yet. Please ask me again in a new message and I'll do it."
           : "I couldn't make that change just now, so nothing was added or changed. Please ask me again.";
-        if (r.nudged) text = stripCheckApology(text);
+        if (!r.session && !callsOf(r, text).calls.length && claimsUnbackedMail(text, r)) text = "I couldn't change that email, so nothing was archived or marked read and it's still in your inbox. Please ask me again.";
+        if (r.nudged || r.mailNudged) text = stripCheckApology(text);
         const note = handleToolCalls(r, text);
         if (note !== null) text = note;
       }

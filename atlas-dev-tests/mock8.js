@@ -23,7 +23,16 @@ http.createServer((q,r)=>{
     r.setHeader("Content-Type","application/x-ndjson");
     const call=(name,args)=>r.write(JSON.stringify({message:{role:"assistant",content:"",tool_calls:[{function:{name,arguments:args}}]}})+"\n");
     const say=t=>r.write(JSON.stringify({message:{role:"assistant",content:"[state:neutral]\n"+t}})+"\n");
-    if(last.role==="tool"&&/delete all events/.test(String(last.content))) call("cal_delete",{id:"e1"});
+    const allUser=b.messages.filter(m=>m.role==="user").map(m=>String(m.content)).join("\n");
+    if(/SYSTEM CHECK: you said that email/.test(u)){
+      if(/archive stubborn/.test(allUser)) say("I've archived it.");
+      else if(last.role==="tool"&&/Emails found/.test(String(last.content))) call("email_archive",{ids:["msg00001"]});
+      else if(last.role==="tool") say("RESULT: "+String(last.content).replace(/\n/g," ").slice(0,300));
+      else call("email_search",{query:"in:inbox"});
+    }
+    else if(/archive it please|archive stubborn/.test(u)) say("I've archived that email.");
+    else if(/should you archive/.test(u)) say("Do you want me to archive it?");
+    else if(last.role==="tool"&&/delete all events/.test(String(last.content))) call("cal_delete",{id:"e1"});
     else if(last.role==="tool"&&/move my dentist/.test(u)&&/\[e1\]/.test(String(last.content))) call("cal_update",{id:"e1",start:"2026-11-07 09:00"});
     else if(last.role==="tool"&&/delete my holiday/.test(u)&&/\[e3\]/.test(String(last.content))) call("cal_delete",{id:"e3"});
     else if(last.role==="tool"&&/dentist ends up/.test(u)) say("no");
