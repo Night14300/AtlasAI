@@ -14,7 +14,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   console.log("pings api:",(await get("/api/pings")).slice(0,300)); console.log("pings html:",(await p.innerHTML("#pings")).slice(0,300));
   ok("approval card shows the email",await p.isVisible(".ping .detail")&&/Subject: Lunch/.test(await p.textContent(".ping .detail")));
   await p.click("#notesBtn"); await p.waitForTimeout(800);
-  ok("google status in Connections",/Google: connected\. Gmail on\. Calendar on\./.test(await p.textContent("#googleNote")),await p.textContent("#googleNote"));
+  ok("google status in Connections",/Google: connected\. Gmail on.( Archive on.)? Calendar on\./.test(await p.textContent("#googleNote")),await p.textContent("#googleNote"));
   ok("reconnect and disconnect buttons",await p.isVisible("#googleConnect")&&await p.isVisible("#googleOff"));
   await p.screenshot({path:"ui_gmail.png"});
   ok("no page errors",errs.length===0,errs.join("|"));

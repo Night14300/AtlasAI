@@ -9,7 +9,7 @@ http.createServer((q,r)=>{let d="";q.on("data",c=>d+=c);q.on("end",()=>{
  if(q.url==="/api/generate"){fs.appendFileSync(LOG,JSON.stringify({generate:b.model,keep_alive:b.keep_alive})+"\n");if(b.keep_alive===0)loaded.delete(b.model);else loaded.add(b.model);r.end("{}");return;}
  if(q.url==="/api/chat"){
   const msgs=b.messages;const user=[...msgs].reverse().find(m=>m.role==="user")||{};const last=msgs[msgs.length-1];
-  fs.appendFileSync(LOG,JSON.stringify({chat:true,sysFull:/FULL ACCESS MODE is on/.test(String(msgs[0].content)),restLine:/rest_mode/.test(String(msgs[0].content)),tools:(b.tools||[]).map(t=>t.function.name).filter(n=>/rest_mode|email_search/.test(n))})+"\n");
+  fs.appendFileSync(LOG,JSON.stringify({chat:true,stream:!!b.stream,sysFull:/FULL ACCESS MODE is on/.test(String(msgs[0].content)),restLine:/rest_mode/.test(String(msgs[0].content)),tools:(b.tools||[]).map(t=>t.function.name).filter(n=>/rest_mode|email_search/.test(n))})+"\n");
   r.setHeader("Content-Type","application/x-ndjson");
   const w=t=>r.write(JSON.stringify({message:{role:"assistant",content:t}})+"\n");
   setTimeout(()=>{loaded.add(b.model);

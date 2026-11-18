@@ -1,0 +1,34 @@
+// Shared fake Ollama used by the rebuilt mocks (mock2/3/4/6/7).
+// o: { models, caps(name), once(body, ctx) -> string, stream(body, ctx), extra(url, body, res) -> true if handled, onChat(body, ctx), onGenerate(body) }
+const http = require("http");
+
+module.exports = function fakeOllama(o) {
+  const models = o.models || [{ name: "llama3.1:8b", size: 4.9e9 }];
+  const caps = o.caps || (() => ["completion", "tools"]);
+  const json = (r, x) => { r.setHeader("Content-Type", "application/json"); r.end(JSON.stringify(x)); };
+  const server = http.createServer((q, r) => {
+    let d = ""; q.on("data", (c) => (d += c)); q.on("end", () => {
+      let b = {}; try { b = d ? JSON.parse(d) : {}; } catch (e) { /* not json */ }
+      if (o.extra && o.extra(q.url, b, r, q, d)) return;
+      if (q.url === "/api/version") return json(r, { version: "0.12.0" });
+      if (q.url === "/api/tags") return json(r, { models });
+      if (q.url === "/api/show") return json(r, { capabilities: caps(b.model) });
+      if (q.url === "/api/ps") return json(r, { models: [] });
+      if (q.url === "/api/generate") { if (o.onGenerate) o.onGenerate(b); return json(r, {}); }
+      if (q.url !== "/api/chat") return json(r, {});
+      const msgs = b.messages || [], last = msgs[msgs.length - 1] || {}, user = [...msgs].reverse().find((m) => m.role === "user") || {};
+      const ctx = { msgs, last, user, u: String(user.content || ""), sys: String((msgs[0] || {}).content || ""), lastText: String(last.content || "") };
+      if (o.onChat) o.onChat(b, ctx);
+      if (!b.stream) return json(r, { message: { role: "assistant", content: o.once ? o.once(b, ctx) : "ok" }, done: true });
+      r.setHeader("Content-Type", "application/x-ndjson");
+      const put = (x) => r.write(JSON.stringify(x) + "\n");
+      ctx.raw = (t) => put({ message: { role: "assistant", content: t } });
+      ctx.say = (t) => ctx.raw("[state:neutral]\n" + t);
+      ctx.call = (name, args) => put({ message: { role: "assistant", content: "", tool_calls: [{ function: { name, arguments: args || {} } }] } });
+      if (o.stream) o.stream(b, ctx); else ctx.say("ok");
+      put({ done: true }); r.end();
+    });
+  });
+  server.listen(o.port || 11499, "127.0.0.1");
+  return server;
+};

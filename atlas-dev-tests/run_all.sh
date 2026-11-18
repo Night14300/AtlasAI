@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Runs every suite inside the sandbox and prints one verdict line each. Start it with:  bash sandbox.sh run_all.sh
+# Optional: pass words to run only suites whose name contains one of them, e.g.  bash sandbox.sh run_all.sh call voice
+cd "$(dirname "$0")"
+mkdir -p results; passed=0; failed=0; nochecks=0
+cleanup() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$PWD/cleanup.ps1")" >/dev/null 2>&1; }
+
+# suite  runner  seconds  text-that-proves-it-worked (for runners that only print)  [VAR=value ...]
+suite() {
+  local name=$1 runner=$2 secs=$3 want=$4; shift 4
+  if [ ${#ONLY[@]} -gt 0 ]; then local hit=; for w in "${ONLY[@]}"; do [[ $name == *$w* ]] && hit=1; done; [ -n "$hit" ] || return 0; fi
+  local out="results/$name.txt"
+  env "$@" timeout "$secs" bash "./$runner" >"$out" 2>&1; local rc=$?
+  cleanup
+  local p f; p=$(grep -cE '^ *(PASS[[:space:]]|PASS$|ok[[:space:]]|ok$|ALL PASS)' "$out"); f=$(grep -cE '^ *(FAIL\b|ERROR\b|not ok)' "$out")
+  local crash; crash=$(grep -cE 'Cannot find module|TimeoutError|Timeout [0-9]+ms exceeded|UnhandledPromiseRejection|^Error: ' "$out")
+  local verdict
+  if [ "$rc" = 124 ]; then verdict="FAILED (timed out)"
+  elif [ "$f" -gt 0 ] || [ "$crash" -gt 0 ]; then verdict="FAILED"
+  elif [ -n "$want" ] && ! grep -qE "$want" "$out"; then verdict="FAILED (expected output missing)"
+  elif [ "$p" -gt 0 ] || [ -n "$want" ]; then verdict="passed"
+  else verdict="NO CHECKS"; fi
+  case "$verdict" in passed) passed=$((passed+1));; "NO CHECKS") nochecks=$((nochecks+1));; *) failed=$((failed+1));; esac
+  printf '%-16s %-34s %s ok, %s failed\n' "$name" "$verdict" "$p" "$f"
+}
+ONLY=("$@")
+cleanup
+
+suite calendar       cal_run.sh       120 ''
+suite todoist        todo_run.sh      120 ''
+suite gmail          gmail_run.sh     120 ''
+suite gmail-ui       gmail_ui_run.sh  120 ''
+suite notes          notes_run.sh     120 ''
+suite notes-ui       notes_ui_run.sh  120 ''
+suite weather        weather_run.sh   120 '' TESTJS=weather_test.js
+suite pages          pages_run.sh     120 ''
+suite emotions       emo_run.sh       120 ''
+suite personality    p_run.sh         120 '' M=mock10.js T=p_test.js
+suite elevenlabs     eleven_e2e.sh    120 'say1 200'
+suite call-out       call_run.sh      120 ''
+suite call-in        in_run.sh        120 ''
+suite call-restaurant restaurant_run.sh 420 ''
+suite models         models_run.sh    120 ''
+suite models-ui      models_ui_run.sh 120 'tray cleared after send: true'
+suite header         hdr_run.sh       120 ''
+suite updating-ui    upd_run.sh       120 ''
+suite reservations   res_run.sh       180 'final: booked'
+suite notify         notify_run.sh    120 'ping: Pizza tonight'
+suite voice          voice_run.sh     120 'say clicks -> requests: [1-9]'
+suite talk           talk_run.sh      120 '/api/voice/listen'
+suite wake           wake_run.sh      120 'sent: \[.+\]' 'LINES_JSON=["hey atlas what time is it","what time is it"]'
+suite web            web_run.sh       120 'From the web: .*Tony'
+suite find-restaurant find_run.sh      60 '951\) 555-0142'
+suite real-call-gate off_run.sh        60 'awaiting|switched off|Real calls'
+suite morning        weather_run.sh   120 '' TESTJS=morning_test.js MORNING=1
+suite morning-ui     weather_run.sh   120 '' TESTJS=morning_ui.js MORNING=1
+suite weather-ui     weather_run.sh   120 '' TESTJS=weather_ui.js
+suite sessions       p_run.sh         180 '' M=mock11.js T=s_test.js
+suite sessions-ui    p_run.sh         180 '' M=mock11.js T=s_ui.js
+suite personality2   p_run.sh         120 '' M=mock10.js T=p2_test.js
+suite personality-ui p_run.sh         120 '' M=mock10.js T=p_ui.js
+suite ratings-ui     p_run.sh         120 '' M=mock10.js T=r_ui.js
+suite rest-mode-ui   p_run.sh         120 '' M=mock9.js T=rest9_ui.js
+suite ui-limp        rest_run.sh      120 '' UI=limp_ui.js NET=down
+suite ui-limp2       rest_run.sh      120 '' UI=limp2_ui.js NET=down
+for ui in rest_ui hud_ui full_ui style_ui pair_ui pair2_ui pages_ui emo_ui holo_test holo2_test; do suite "ui-$ui" rest_run.sh 120 '' "UI=$ui.js"; done
+
+echo; echo "Suites passed: $passed   failed: $failed   ran with no checks: $nochecks   (full output in atlas-test-sandbox/results)"
+[ "$failed" -eq 0 ]

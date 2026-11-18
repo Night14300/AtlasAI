@@ -43,7 +43,7 @@ let fails=0;const ok=(n,c)=>{console.log((c?"PASS ":"FAIL ")+n);if(!c)fails++};
  ok("toggle sets server flag",(await snap()).fullAccess===true);
  ok("badge shows",await pg.isVisible("#faBadge"));
  await rq("POST","/api/send",{text:"hello"});await sleep(2800);
- const log=fs.readFileSync("mock9.log","utf8").trim().split("\n").map(x=>JSON.parse(x)).filter(x=>x.chat);
+ const log=fs.readFileSync("mock9.log","utf8").trim().split("\n").map(x=>JSON.parse(x)).filter(x=>x.chat&&x.stream);
  ok("system prompt has rest_mode instruction",log.every(x=>x.restLine));
  ok("full access paragraph only absent unless apps connected",log[log.length-1].sysFull===false);
  await pg.uncheck("#fullAccess");await sleep(600);ok("toggle off",(await snap()).fullAccess===false&&!(await pg.isVisible("#faBadge")));

@@ -7,4 +7,4 @@ function post(p,b){return new Promise(res=>{const r=http.request({host:"127.0.0.
  const tools=l.tools.join(",");console.log("tools:",tools);
  const bad=/web_search|todo_|cal_|email_|book_restaurant|find_restaurant|read_page/.test(tools);
  const told=/Chatting, notes|LIMP MODE|online function|internet is down/i.test(l.sys);console.log("told:",told);
- console.log(name==="limp"&&!bad&&told?"PASS":"FAIL");await b.close();process.exit(0)})();
+ console.log(/^limp/.test(name)&&!bad&&told?"PASS":"FAIL");await b.close();process.exit(0)})();

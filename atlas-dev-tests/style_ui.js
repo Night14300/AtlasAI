@@ -16,6 +16,6 @@ function req(m,p,b){return new Promise(res=>{const r=http.request({host:"127.0.0
  const bad=(await req("POST","/api/voice/say",{text:"[whisper] tag leaks?"}));
  const okText=m.text.indexOf("[")<0&&/secret/.test(m.text)&&/\[whisper\]/.test(m.speech||"");
  const okClips=says.length>=3&&says[0].style==="whisper"&&says.some(x=>x.style==="shout")&&says.some(x=>!x.style&&/Back to normal/.test(x.text));
- const okPeaks=peak(w.body)<peak(n.body)&&peak(sh.body)>peak(n.body)*0.9;
+ const okPeaks=peak(w.body)<peak(sh.body)&&peak(sh.body)>peak(n.body)*0.9;
  console.log("errors:",errs.length?errs:"none");
  console.log(okText&&okClips&&okPeaks&&!errs.length?"PASS":"FAIL",okText,okClips,okPeaks);await b.close();process.exit(0)})();

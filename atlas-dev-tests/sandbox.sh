@@ -46,10 +46,25 @@ fi
 BOX_NODE="$(cygpath -m "$BOX")/"
 find "$BOX" -maxdepth 1 -type f -name '*.js' -exec sed -i "s|$OLD_ROOT|$BOX_NODE|g" {} +
 
+# The runners expect "python3". On this PC the working Python is the voice venv (only its standard library is used in fake mode).
+PY="$APP/voice/venv/Scripts/python.exe"
+if [ -x "$PY" ]; then
+  PY_NODE=$(cygpath -m "$PY")
+  find "$BOX" -maxdepth 1 -type f -name '*.sh' -exec sed -i "s|voicePython:\"python3\"|voicePython:\"$PY_NODE\"|g; s|c.voicePython=\"python3\"|c.voicePython=\"$PY_NODE\"|g" {} +
+  mkdir -p "$BOX/bin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY" > "$BOX/bin/python3"
+  chmod +x "$BOX/bin/python3"
+  export PATH="$BOX/bin:$PATH"
+fi
+
+(cd "$BOX" && node make_fixtures.js)
+
 echo "Sandbox ready: $BOX"
 if [ $# -gt 0 ]; then
   runner=$1; shift
   [ -f "$BOX/$runner" ] || { echo "No such runner: $runner"; exit 1; }
   cd "$BOX"
-  exec bash "./$runner" "$@"
+  rc=0; bash "./$runner" "$@" || rc=$?
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$BOX/cleanup.ps1")" >/dev/null 2>&1 || true
+  exit $rc
 fi

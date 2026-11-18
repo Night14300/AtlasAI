@@ -1,6 +1,6 @@
 {
   "ollamaUrl": "http://127.0.0.1:11499",
-  "model": "gemma4:26b",
+  "model": "llama3.1:8b",
   "host": "127.0.0.1",
   "port": 3199,
   "voicePort": 5199,

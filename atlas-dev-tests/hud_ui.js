@@ -2,7 +2,7 @@ const {chromium}=require("playwright");const sleep=ms=>new Promise(r=>setTimeout
 (async()=>{const b=await chromium.launch();
  const pg=await b.newPage({viewport:{width:1440,height:900}});const errs=[];pg.on("pageerror",e=>errs.push(e.message));
  await pg.goto("http://127.0.0.1:3121/");await sleep(2500);
- await pg.click("#emotions button:nth-child(5)");await sleep(1500);
+ await pg.click("#statesBtn");await sleep(400);await pg.click("#emotions button:nth-child(5)");await sleep(1500);
  await pg.screenshot({path:"hud_desk.png"});
  await pg.click("#modelsBtn");await sleep(600);await pg.screenshot({path:"hud_models.png"});await pg.click("#modelsBtn");
  const ph=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});ph.on("pageerror",e=>errs.push(e.message));
