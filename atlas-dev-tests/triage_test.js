@@ -15,7 +15,10 @@ const cmd = (b) => req("POST", "/api/notify", b);
 const view = async () => (await req("GET", "/api/notify")).json;
 const pings = async () => (await req("GET", "/api/pings")).json.pings;
 async function until(fn, ms) { const t = Date.now(); while (Date.now() - t < (ms || 8000)) { const v = await fn(); if (v) return v; await sleep(120); } return null; }
-const entry = (match) => until(async () => (await view()).log.find((e) => match.test(e.title + " " + e.text) && e.state !== "queued" && e.state !== "working"));
+// The panel only lists suggestions waiting for an answer, so check everything else in the full log.
+// (Polling data/notify.json instead makes the server's save fail on Windows.)
+const stored = async () => (await req("GET", "/api/notify?all=1")).json.history;
+const entry = (match) => until(async () => (await stored()).find((e) => match.test(e.title + " " + e.text) && e.state !== "queued" && e.state !== "working"));
 const pingFor = (match) => until(async () => (await pings()).find((p) => p.status === "open" && match.test(p.text)));
 const answer = (p, choice) => req("POST", "/api/pings/" + p.id + "/answer", { choice });
 
@@ -61,15 +64,19 @@ const answer = (p, choice) => req("POST", "/api/pings/" + p.id + "/answer", { ch
 
   r = await req("POST", "/api/notify/in", '{"app":"Messages","title":"Sam "the man"","text":"Are you free for "dinner"\nFriday?"}', { "X-Atlas-Token": token, "Content-Type": "application/json" });
   ok("broken JSON with quotes still works", r.json.status === "queued", r.body);
-  let p = await pingFor(/Sam wants to know/); ok("a person asking gets a ping", p && p.options.join() === "Got it" && /dinner/.test(p.detail || ""), JSON.stringify(p));
-  await answer(p, "Got it"); await sleep(200);
-  ok("answering it leaves the chat alone", !(await req("GET", "/api/history")).json.messages.some((x) => /Sam|dinner/.test(x.text)));
-  ok("the log records it was seen", (await view()).log.some((x) => x.outcome === "ask" && x.action === "seen"));
+  e = await entry(/dinner/); ok("a person asking is noted", e && e.outcome === "ask" && !e.pingId, JSON.stringify(e));
+  ok("a note sends no Got it ping", !(await pings()).some((x) => /Got it/.test(x.options.join()) || /dinner|Sam/.test(x.text + (x.detail || ""))));
+  ok("a note stays out of the chat", !(await req("GET", "/api/history")).json.messages.some((x) => /Sam|dinner/.test(x.text)));
+  ok("ignored, cleared and noted ones are not listed", !(await view()).log.length, JSON.stringify((await view()).log));
+  let p;
 
   r = await req("POST", "/api/notify/in?app=Messages&title=Mom&text=please%20buy%20milk", "", { "X-Atlas-Token": token }); ok("URL parameters work", r.json.status === "queued", r.body);
   p = await pingFor(/Add to Todoist/); ok("a task becomes a suggestion", p && /Buy milk/.test(p.text) && p.options.join() === "Add,Dismiss", JSON.stringify(p));
+  ok("the suggestion is marked for the phone only", p && p.fromNotify === true, JSON.stringify(p));
+  v = await view(); ok("the waiting suggestion is listed", v.log.length === 1 && v.log[0].outcome === "todo" && v.log[0].proposal.title === "Buy milk", JSON.stringify(v.log));
   ok("nothing is added before approval", !lines("todo_mock.log").some((x) => x.m === "POST"));
-  await answer(p, "Add");
+  await answer(p, "Add"); await sleep(200);
+  ok("an answered suggestion leaves the list", !(await view()).log.length);
   const t = await until(() => lines("todo_mock.log").find((x) => x.m === "POST" && x.p === "/api/v1/tasks")); ok("Add creates the to-do", t && t.b.content === "Buy milk" && t.b.due_string === "tomorrow 5pm", JSON.stringify(t));
 
   const posted = (title) => until(() => lines("todo_mock.log").filter((x) => x.m === "POST" && x.p === "/api/v1/tasks" && x.b.content === title).slice(-1)[0]);
@@ -97,15 +104,25 @@ const answer = (p, choice) => req("POST", "/api/pings/" + p.id + "/answer", { ch
 
   r = await req("POST", "/api/send", { text: "activate rest mode" }); await until(async () => (await req("GET", "/api/state")).json.resting);
   const before = lines("mock12.log").length; await inbound({ app: "Messages", title: "Night", text: "late promo" }); await sleep(6000);
-  ok("it waits while Atlas rests", lines("mock12.log").length === before && (await req("GET", "/api/state")).json.resting && (await view()).log.some((x) => x.state === "queued"), JSON.stringify((await view()).log[0]));
+  ok("it waits while Atlas rests", lines("mock12.log").length === before && (await req("GET", "/api/state")).json.resting && (await stored()).some((x) => x.state === "queued"), JSON.stringify((await stored()).slice(0, 1)));
   r = await req("POST", "/api/notify/in?wait=1&app=Messages&title=Night&text=late%20spam", "", { "X-Atlas-Token": token }); ok("too slow means the notification stays", r.json.decision === "PENDING", r.body);
   await req("POST", "/api/send", { text: "hello" }); e = await entry(/late promo/); ok("it is sorted after Atlas wakes", e && e.outcome === "ignore", JSON.stringify(e));
 
-  await inbound({ app: "Messages", title: "A", text: "are you free for lunch one" }); await pingFor(/Sam wants/);
-  await inbound({ app: "Messages", title: "B", text: "are you free for lunch two" }); await sleep(1500);
-  await inbound({ app: "Messages", title: "C", text: "are you free for lunch three" }); await sleep(1500);
-  v = await until(async () => { const x = await view(); return x.log.some((y) => y.state === "ready") ? x : null; }, 6000);
-  ok("pings stop at the hourly limit and wait", !!v, JSON.stringify((await view()).log.slice(0, 3)));
+  // Six suggestions were pinged above. Notes no longer use up the hourly limit of 8.
+  await inbound({ app: "Messages", title: "A", text: "are you free for lunch one" }); await entry(/lunch one/);
+  await inbound({ app: "Messages", title: "A", text: "please buy milk one" }); const p1 = await pingFor(/Buy milk/);
+  await inbound({ app: "Messages", title: "B", text: "please buy milk two" }); await sleep(1500);
+  await inbound({ app: "Messages", title: "C", text: "please buy milk three" });
+  const held = await until(async () => (await stored()).find((y) => y.state === "ready" && /milk three/.test(y.text)), 6000);
+  ok("pings stop at the hourly limit and wait", !!held, JSON.stringify((await stored()).slice(0, 3)));
+  v = await view(); ok("a waiting one is listed even before its ping", v.log.some((x) => x.id === held.id), JSON.stringify(v.log));
+  r = await cmd({ action: "answer", id: held.id, choice: "Dismiss" });
+  ok("Dismiss in the panel removes it and adds nothing", r.status === 200 && !r.json.log.some((x) => x.id === held.id) && (await stored()).find((x) => x.id === held.id).action === "dismissed", r.body);
+  const pe = (await stored()).find((x) => x.pingId === p1.id), before2 = lines("todo_mock.log").filter((x) => x.m === "POST").length;
+  r = await cmd({ action: "answer", id: pe.id, choice: "Add" });
+  ok("Add in the panel adds the to-do", r.status === 200 && lines("todo_mock.log").filter((x) => x.m === "POST").length > before2, r.body);
+  ok("Add in the panel closes the phone ping", (await pings()).find((x) => x.id === p1.id).status !== "open");
+  r = await cmd({ action: "answer", id: pe.id, choice: "Add" }); ok("a second answer is refused", r.status === 400, r.body);
   await cmd({ action: "settings", on: false }); r = await inbound({ app: "Messages", title: "Off", text: "are you free for off" }); ok("the off switch stops new ones", r.json.status === "off", r.body);
   r = await req("POST", "/api/notify", { action: "test" }); ok("the test button works while off", r.json.result === "queued", r.body);
   console.log(bad ? bad + " failed" : "all passed"); process.exit(0);

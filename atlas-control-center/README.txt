@@ -737,10 +737,10 @@ Atlas stops answering for about a minute and a half. stop-atlas.bat stops both.
 
 
 49. NOTIFICATION MANAGER (prototype)
-Your phone can forward notifications to Atlas. Atlas ignores them, asks you, or suggests a to-do or calendar event. Nothing is added until
+Your phone can forward notifications to Atlas. Atlas ignores them, leaves them on your phone, or suggests a to-do or calendar event. Nothing is added until
 you tap Add. The Atlas app cannot read notifications itself, so a phone automation app (MacroDroid or Tasker) forwards them.
 Set up:
- 1. Phone app > gear > Notification manager > Create token. Copy the token. It is only shown once.
+ 1. Phone app > bell (top right, next to the gear) > Create token. Copy the token. It is only shown once.
  2. In MacroDroid, make a macro. Trigger: Notification Received, limited to the apps you want. Action: HTTP Request.
       Method POST. URL: the "Send to" address shown in the app.
       Header:  X-Atlas-Token   with your token as the value.
@@ -754,13 +754,13 @@ Safety and limits:
  - The token only lets something submit notifications. Replace it from the same screen if it leaks.
  - Atlas holds notifications while resting, on a call, in a work session or answering you, then sorts them one at a time.
  - At most 8 pings an hour by default ("notifyPingsPerHour" in config.json). Extra ones wait for the next free slot.
- - Text in Recent activity is deleted after 3 days and entries after 7 days. Everything stays on this PC.
+ - Atlas keeps a private log on the PC to spot repeats. Its text is deleted after 3 days and entries after 7 days. Everything stays on this PC.
 
 
 50. ATLAS CLEARS SPAM NOTIFICATIONS
 When a forwarded notification is spam, marketing, or an app nudging you to come back, Atlas can tell your phone to clear it. This only removes the notification. The
 message or email itself stays in its app. Messages written to you personally, and anything about accounts, bills, deliveries, bookings,
-appointments, health or safety, should be left alone. Recent activity keeps the text for 3 days, so you can see what was cleared.
+appointments, health or safety, should be left alone. Cleared ones are not listed anywhere.
 Turn it off with "Clear spam" in the Notification manager.
 MacroDroid: add ?wait=25 to the end of the Send to address, turn on "Block next actions until complete", and save the HTTP response to a
 text variable. Then add an If: the variable contains CLEAR, with a Clear Notifications action inside it. Atlas answers CLEAR, KEEP or PENDING.
@@ -770,3 +770,13 @@ Anything except CLEAR, including Atlas being busy or slow, leaves the notificati
 51. TO-DOS WITHOUT A DATE ARE DUE TODAY AT 7 PM
 A new Todoist to-do with no date is now due today at 7 PM. This covers to-dos added in chat and from notifications. If Todoist cannot read a
 date (such as "as soon as possible"), the to-do is still added, due today at 7 PM, and Atlas tells you.
+
+
+52. NOTIFICATION MANAGER ONLY SHOWS WHAT NEEDS AN ANSWER
+Forwarded phone notifications no longer appear in the control center at all.
+Atlas no longer pings you with "Got it" for a message that only needs your attention. The original notification is already on
+your phone, so Atlas leaves it there and stays quiet. Ignored, cleared and blocked notifications are not shown either.
+The Notification manager now lists only suggested to-dos and calendar events that are waiting for you, each with
+Add and Dismiss. The phone notification with the same buttons still works, and answering either one clears both.
+The Notification manager has its own full screen. Open it with the bell at the top right, next to the gear (Settings > Notification
+manager > Open works too). The bell shows how many suggestions are waiting for you.

@@ -107,7 +107,8 @@
   /* ---------- pings ---------- */
   function renderPings() {
     pingsEl.innerHTML = "";
-    A.pings.filter(function (p) { return p.status === "open"; }).forEach(function (p) {
+    // Suggestions from forwarded phone notifications are handled on the phone only.
+    A.pings.filter(function (p) { return p.status === "open" && !p.fromNotify; }).forEach(function (p) {
       var card = document.createElement("div"); card.className = "ping";
       var q = document.createElement("div"); q.className = "q"; q.textContent = p.text; card.appendChild(q);
       if (p.detail) { var dt = document.createElement("pre"); dt.className = "detail"; dt.textContent = p.detail; card.appendChild(dt); }

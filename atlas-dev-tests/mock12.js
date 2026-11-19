@@ -25,6 +25,7 @@ fakeOllama({
     if (/no date task/i.test(t)) return reply({ action: "todo", title: "Call plumber" });
     if (/asap task/i.test(t)) return reply({ action: "todo", title: "Order medicine", due: "as soon as possible" });
     if (/odd date task/i.test(t)) return reply({ action: "todo", title: "Odd task", due: "xyz day" });
+    if (/dry cleaning/i.test(t)) return reply({ action: "todo", title: "Pick up dry cleaning", due: "tomorrow 5pm" });
     if (/buy milk/i.test(t)) return reply({ action: "todo", title: "Buy milk", due: "tomorrow 5pm" });
     if (/free for|call me/i.test(t)) return reply({ action: "ask", message: "Sam wants to know if you are free." });
     return reply({ action: "ignore", reason: "Promotion" });

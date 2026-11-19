@@ -1774,7 +1774,7 @@ function startChat(sessionMode) {
 }
 
 /* ---------- pings ---------- */
-function publicPing(p) { return { id: p.id, text: p.text, detail: p.status === "open" ? p.detail || null : null, options: p.options, status: p.status, answer: p.answer || null, ts: p.ts, answeredAt: p.answeredAt || null }; }
+function publicPing(p) { return { id: p.id, text: p.text, detail: p.status === "open" ? p.detail || null : null, options: p.options, status: p.status, answer: p.answer || null, ts: p.ts, answeredAt: p.answeredAt || null, fromNotify: !!p.notifyId }; }
 async function sendPush(payload, onlyDevice) {
   const out = { sent: 0, failed: [] };
   if (!webpush) return out;
@@ -2019,12 +2019,14 @@ const server = http.createServer((req, res) => {
     });
   }
   if (p === "/api/notify" && req.method === "GET") {
-    const send = (base) => json(res, 200, Object.assign(notifications.view(), { endpoint: base ? base + "/api/notify/in" : null }));
+    // ?all=1 adds the full log (ignored, cleared and noted ones too). The app does not show it.
+    const all = new URL(req.url, "http://x").searchParams.get("all") === "1";
+    const send = (base) => json(res, 200, Object.assign(notifications.view(), all ? { history: notifications.history() } : {}, { endpoint: base ? base + "/api/notify/in" : null }));
     if (cfg.publicUrl) return send(String(cfg.publicUrl).replace(/\/+$/, ""));
     return tailscaleName((dns) => send(dns ? "https://" + dns : null));
   }
   if (p === "/api/notify" && req.method === "POST") {
-    return readBody(req, res, (b) => { try { json(res, 200, notifications.command(b)); } catch (e) { json(res, 400, { error: e.message }); } });
+    return readBody(req, res, (b) => { Promise.resolve().then(() => notifications.command(b)).then((v) => json(res, 200, v), (e) => json(res, 400, { error: e.message })); });
   }
 
   /* this PC only */

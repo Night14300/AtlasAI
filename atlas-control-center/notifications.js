@@ -1,6 +1,7 @@
 "use strict";
 // Notification manager. The phone forwards notifications here (through Tasker or MacroDroid). Atlas sorts each one with no tools
-// available: ignore it, ask you, or suggest a to-do or calendar event. Nothing is added until you tap Add.
+// available: ignore it, note it, or suggest a to-do or calendar event. Nothing is added until you tap Add.
+// Only suggestions that need an answer (Add or Dismiss) are shown, and only on the phone. Nothing appears in the control center.
 const crypto = require("crypto");
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
@@ -36,10 +37,13 @@ module.exports = function createNotifications(d) {
   const n = store.notify;
   n.log = Array.isArray(n.log) ? n.log : []; n.sent = Array.isArray(n.sent) ? n.sent : [];
   n.log.forEach((e) => { if (e.state === "working") e.state = "queued"; });
+  // Earlier versions sent a "Got it" ping for notes. Close any still open so they disappear from the phone.
+  n.log.forEach((e) => { if (e.outcome === "ask" && e.pingId && !e.action) { d.closePing(e.pingId, "Seen"); e.action = "seen"; } });
+  const waiting = (e) => (e.outcome === "todo" || e.outcome === "calendar") && !e.action && (e.state === "ready" || !!e.pingId);
   let working = false;
   const hits = [], bad = [];
   const perHour = () => Number(cfg.notifyPingsPerHour) || 8;
-  const changed = () => { persist.notify(); emit("notify", { pending: n.log.filter((e) => e.state === "queued" || e.state === "working" || e.state === "ready").length }); };
+  const changed = () => { persist.notify(); emit("notify", { pending: n.log.filter((e) => e.state === "queued" || e.state === "working" || e.state === "ready").length, waiting: n.log.filter(waiting).length }); };
 
   function add(e) {
     const entry = Object.assign({ id: crypto.randomBytes(6).toString("hex"), ts: Date.now(), state: "done", outcome: "", reason: "", action: "", tries: 0 }, e);
@@ -101,8 +105,8 @@ module.exports = function createNotifications(d) {
     }
     if (action === "clear") return finish(e, n.autoClear === false ? "ignore" : "clear", note);
     if (action === "ignore") return finish(e, "ignore", note);
+    if (action === "ask") return finish(e, "ask", note); // the phone already shows it, and there is nothing to answer
     e.outcome = action; e.reason = note; e.state = "ready";
-    if (action === "ask") e.proposal = { message: clean(j.message, 240) || clean(e.title + ": " + e.text, 240) };
     if (action === "todo") { const due = clean(j.due, 60); e.proposal = { title, due: /^(?:none|n\/?a|no date|unknown|later|soon|whenever)\b|as soon as|\basap\b/i.test(due) ? "" : due }; }
     if (action === "calendar") e.proposal = { title, start: start.replace("T", " "), minutes: Math.max(5, Math.min(720, Number(j.minutes) || 60)) };
     deliver(e);
@@ -112,8 +116,7 @@ module.exports = function createNotifications(d) {
     const now = Date.now(); n.sent = n.sent.filter((t) => now - t < 3600000);
     if (n.sent.length >= perHour()) { changed(); return false; }
     const p = e.proposal, from = e.app || "A notification", detail = [e.title, e.text].filter(Boolean).join("\n");
-    const ping = e.outcome === "ask" ? d.createPing(from + ": " + p.message, ["Got it"], { notifyId: e.id, detail })
-      : e.outcome === "todo" ? d.createPing("Add to Todoist? \"" + p.title + "\"" + ", due " + (p.due || "today at 7 PM") + " (from " + from + ")", ["Add", "Dismiss"], { notifyId: e.id, detail })
+    const ping = e.outcome === "todo" ? d.createPing("Add to Todoist? \"" + p.title + "\"" + ", due " + (p.due || "today at 7 PM") + " (from " + from + ")", ["Add", "Dismiss"], { notifyId: e.id, detail })
       : d.createPing("Add to your calendar? \"" + p.title + "\" on " + p.start + " (from " + from + ")", ["Add", "Dismiss"], { notifyId: e.id, detail });
     n.sent.push(now); e.pingId = ping.id; e.state = "done"; changed(); return true;
   }
@@ -184,17 +187,25 @@ module.exports = function createNotifications(d) {
     }
   }
 
+  function history() { return n.log.slice().reverse().map((e) => ({ id: e.id, ts: e.ts, app: e.app, title: e.title || "", text: e.text || "", state: e.state, outcome: e.outcome, reason: e.reason, action: e.action, pingId: e.pingId || null })); }
   function view() {
-    return { on: !!n.on, autoClear: n.autoClear !== false, hasToken: !!n.tokenHash, perHour: perHour(), log: n.log.slice(-30).reverse().map((e) => ({ id: e.id, ts: e.ts, app: e.app, title: e.title || "", text: e.text || "", state: e.state, outcome: e.outcome, reason: e.reason, action: e.action, proposal: e.proposal || null })) };
+    // Only suggestions still waiting for Add or Dismiss. Ignored, cleared, blocked and noted ones are kept for duplicate checks but not shown.
+    return { on: !!n.on, autoClear: n.autoClear !== false, hasToken: !!n.tokenHash, perHour: perHour(), log: n.log.filter(waiting).slice(-30).reverse().map((e) => ({ id: e.id, ts: e.ts, app: e.app, title: e.title || "", text: e.text || "", outcome: e.outcome, proposal: e.proposal || null })) };
   }
   function command(b) {
     const a = String(b.action || "");
     if (a === "settings") { if ("on" in b) n.on = !!b.on; if ("autoClear" in b) n.autoClear = !!b.autoClear; changed(); return view(); }
     if (a === "token") { const token = crypto.randomBytes(24).toString("hex"); n.tokenHash = sha(token); n.on = true; changed(); return Object.assign(view(), { token }); }
-    if (a === "clear") { n.log = n.log.filter((e) => e.state !== "done"); changed(); return view(); }
-    if (a === "test") { const r = receive({ app: "Test", package: "", title: clean(b.title, 160) || "Sam", text: clean(b.text, 1000) || "Are you free for dinner Friday at 7?" + " (" + new Date().toLocaleTimeString() + ")", key: "" }, true); return Object.assign(view(), { result: r.status }); }
+    if (a === "answer") {
+      const e = n.log.find((x) => x.id === b.id), choice = b.choice === "Add" ? "Add" : "Dismiss";
+      if (!e || !waiting(e)) throw new Error("That suggestion was already handled.");
+      if (e.pingId) d.closePing(e.pingId, choice);
+      e.state = "done";
+      return answered(e.id, choice).then(view);
+    }
+    if (a === "test") { const r = receive({ app: "Test", package: "", title: clean(b.title, 160) || "Reminder", text: clean(b.text, 1000) || "Please pick up the dry cleaning tomorrow at 5pm." + " (" + new Date().toLocaleTimeString() + ")", key: "" }, true); return Object.assign(view(), { result: r.status }); }
     throw new Error("Unknown action");
   }
-  return { receive, checkToken, tick, answered, view, command, parseIncoming, waitDecision };
+  return { receive, checkToken, tick, answered, view, history, command, parseIncoming, waitDecision };
 };
 module.exports.parseIncoming = parseIncoming;

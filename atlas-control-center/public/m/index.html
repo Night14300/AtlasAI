@@ -45,6 +45,13 @@ body {
 .icon-btn { appearance: none; width: 40px; height: 40px; display: grid; place-items: center; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
 .icon-btn:active { color: var(--text); border-color: var(--dim); }
 .icon-btn svg { width: 18px; height: 18px; }
+.icon-btn { position: relative; }
+.icon-btn .badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--accent); color: #04080e; font: 700 11px/18px var(--mono); text-align: center; }
+.nm-item { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; overflow-wrap: anywhere; }
+.nm-item strong { font-size: 14px; }
+.nm-item small { color: var(--dim); font-size: 12px; }
+#nmLog { display: grid; gap: 8px; }
+.sheet h3 { margin: 8px 0 0; font: 700 13px var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); }
 
 .left { flex: 0 1 38%; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .stage-wrap { flex: 1 1 0; min-height: 0; container-type: size; display: grid; place-items: center; }
@@ -194,6 +201,10 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
     <div class="bar-r">
       <span class="fa" id="faBadge" hidden>Full access</span>
       <span class="conn" id="conn" data-on="0"><i aria-hidden="true"></i><span id="connText">Connecting</span></span>
+      <button class="icon-btn" id="bell" type="button" aria-label="Notification manager">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="badge" id="bellCount" hidden></span>
+      </button>
       <button class="icon-btn" id="gear" type="button" aria-label="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
@@ -251,17 +262,26 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
     <div class="row" style="display:block"><div><strong>Work session</strong><small id="wsNote">Give Atlas a goal and let it work on its own. It pings you at milestones and when it is done.</small></div>
       <textarea id="wsGoal" rows="3" maxlength="2000" placeholder="What should Atlas work on?" aria-label="Work session goal" style="width:100%;box-sizing:border-box;margin-top:8px;font-size:16px"></textarea>
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><label style="font-size:13px">Minutes <input id="wsMin" type="number" min="1" max="720" value="30" style="width:64px;font-size:16px"></label><button class="btn" id="wsStart" type="button">Start</button><button class="btn plain" id="wsStop" type="button" hidden>Stop</button></div></div>
-    <div class="row" style="display:block"><div><strong>Notification manager</strong><small id="nmNote">Atlas sorts notifications forwarded from this phone.</small></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn plain" id="nmOn" type="button" aria-pressed="false">Off</button><button class="btn plain" id="nmAuto" type="button" aria-pressed="true">Clear spam: on</button><button class="btn plain" id="nmToken" type="button">Create token</button><button class="btn plain" id="nmTest" type="button">Send test</button></div>
-      <pre id="nmSecret" hidden style="white-space:pre-wrap;word-break:break-all;user-select:all;font-size:13px;margin:8px 0 0"></pre>
-      <small style="display:block;margin-top:8px">Send to: <span id="nmUrl" style="word-break:break-all;user-select:all">address not found yet</span></small>
-      <small style="display:block;margin-top:8px">Atlas reads every app you forward. Choose the apps in MacroDroid. Banking, password and login-code notifications are always dropped.</small>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><small>Recent activity</small><button class="btn plain" id="nmClear" type="button">Clear</button></div>
-      <div id="nmLog" style="margin-top:6px"></div></div>
+    <div class="row"><div><strong>Notification manager</strong><small>Suggestions from forwarded notifications, and setup.</small></div><button class="btn plain" id="nmOpen" type="button">Open</button></div>
     <div class="row"><div><strong>Clear conversation</strong><small>Removes the chat history on the PC.</small></div><button class="btn plain" id="clearBtn" type="button">Clear</button></div>
     <div class="row"><div><strong>Restart Atlas</strong><small id="rsNote">Restarts Atlas and its voice on the PC. Needs the PC on and reachable.</small></div><button class="btn plain" id="rsBtn" type="button">Restart</button></div>
     <div class="row"><div><strong>Unpair this phone</strong><small id="deviceNote">Use this if the app says it is paired but won't connect. It forgets the pairing and cached files, then asks for a new code.</small></div><button class="btn plain" id="signOut" type="button">Reset</button></div>
     <button class="btn" id="closeSettings" type="button">Done</button>
+  </div>
+</div>
+
+<div class="sheet" id="notifs" hidden>
+  <div class="inner">
+    <h2>Notifications</h2>
+    <p id="nmNote">Atlas sorts notifications forwarded from this phone.</p>
+    <h3>Waiting for your answer</h3>
+    <div id="nmLog"></div>
+    <h3>Setup</h3>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn plain" id="nmOn" type="button" aria-pressed="false">Off</button><button class="btn plain" id="nmAuto" type="button" aria-pressed="true">Clear spam: on</button><button class="btn plain" id="nmToken" type="button">Create token</button><button class="btn plain" id="nmTest" type="button">Send test</button></div>
+    <pre id="nmSecret" hidden style="white-space:pre-wrap;word-break:break-all;user-select:all;font-size:13px;margin:0"></pre>
+    <p>Send to: <span id="nmUrl" style="word-break:break-all;user-select:all;color:var(--text)">address not found yet</span></p>
+    <p>Atlas reads every app you forward. Choose the apps in MacroDroid. Banking, password and login-code notifications are always dropped. Ignored, cleared and attention-only notifications stay on your phone and are not listed here.</p>
+    <button class="btn" id="closeNotifs" type="button">Done</button>
   </div>
 </div>
 
