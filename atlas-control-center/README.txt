@@ -727,3 +727,46 @@ Notes:
 Atlas could answer "I've archived that email" without doing anything. Now, if it says an email was archived or marked read and nothing
 really changed, it is sent back to find the email and do it. If it still can't, it tells you the email is still in your inbox. When it
 does work, Atlas names the email it changed, so you can see it picked the right one.
+
+
+48. RESTART ATLAS FROM YOUR PHONE
+Phone app > gear > Restart Atlas. It asks you to confirm, and warns you first if a call, work session or reply is in progress. The page
+reloads when Atlas is back. The PC must be on and reachable over Tailscale.
+Atlas now runs under a small watchdog (watchdog.js) when started in the background. It also restarts Atlas by itself after a crash, or if
+Atlas stops answering for about a minute and a half. stop-atlas.bat stops both.
+
+
+49. NOTIFICATION MANAGER (prototype)
+Your phone can forward notifications to Atlas. Atlas ignores them, asks you, or suggests a to-do or calendar event. Nothing is added until
+you tap Add. The Atlas app cannot read notifications itself, so a phone automation app (MacroDroid or Tasker) forwards them.
+Set up:
+ 1. Phone app > gear > Notification manager > Create token. Copy the token. It is only shown once.
+ 2. In MacroDroid, make a macro. Trigger: Notification Received, limited to the apps you want. Action: HTTP Request.
+      Method POST. URL: the "Send to" address shown in the app.
+      Header:  X-Atlas-Token   with your token as the value.
+      Body type JSON, exactly this shape, using MacroDroid's own variables from its "..." picker for the three values:
+        {"app":"APP NAME","title":"NOTIFICATION TITLE","text":"NOTIFICATION TEXT"}
+    Tasker works the same way with its Notification event and HTTP Request action. The values can also be sent as URL parameters.
+ 3. Atlas reads every app you forward, so choose the apps in MacroDroid or Tasker.
+Safety and limits:
+ - Notification text is untrusted. Atlas sorts it with no tools at all, so a message cannot make it send, call, change or delete anything.
+ - Banking, authenticator and password apps, and anything that looks like a login code or password, are dropped and the content is not kept.
+ - The token only lets something submit notifications. Replace it from the same screen if it leaks.
+ - Atlas holds notifications while resting, on a call, in a work session or answering you, then sorts them one at a time.
+ - At most 8 pings an hour by default ("notifyPingsPerHour" in config.json). Extra ones wait for the next free slot.
+ - Text in Recent activity is deleted after 3 days and entries after 7 days. Everything stays on this PC.
+
+
+50. ATLAS CLEARS SPAM NOTIFICATIONS
+When a forwarded notification is spam, marketing, or an app nudging you to come back, Atlas can tell your phone to clear it. This only removes the notification. The
+message or email itself stays in its app. Messages written to you personally, and anything about accounts, bills, deliveries, bookings,
+appointments, health or safety, should be left alone. Recent activity keeps the text for 3 days, so you can see what was cleared.
+Turn it off with "Clear spam" in the Notification manager.
+MacroDroid: add ?wait=25 to the end of the Send to address, turn on "Block next actions until complete", and save the HTTP response to a
+text variable. Then add an If: the variable contains CLEAR, with a Clear Notifications action inside it. Atlas answers CLEAR, KEEP or PENDING.
+Anything except CLEAR, including Atlas being busy or slow, leaves the notification on your phone.
+
+
+51. TO-DOS WITHOUT A DATE ARE DUE TODAY AT 7 PM
+A new Todoist to-do with no date is now due today at 7 PM. This covers to-dos added in chat and from notifications. If Todoist cannot read a
+date (such as "as soon as possible"), the to-do is still added, due today at 7 PM, and Atlas tells you.

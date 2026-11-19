@@ -16,6 +16,7 @@ http.createServer((q, r) => {
     if (p === "/api/v1/tasks/filter") return send(200, { results: TASKS, next_cursor: null });
     if (q.method === "POST" && p === "/api/v1/tasks") {
       if (b.content === "ratelimit") return send(429, { error: "Too many requests" });
+      if (/xyz/.test(b.due_string || "")) return send(400, { error: "Invalid date format" });
       return send(200, { id: "t9", content: b.content, due: b.due_string ? { string: b.due_string } : null });
     }
     if (q.method === "POST" && /\/close$/.test(p)) return send(204);

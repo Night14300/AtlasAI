@@ -8,4 +8,4 @@ logFile = dir & "\data\server.log"
 If fso.FileExists(logFile) Then
   If fso.GetFile(logFile).Size > 1048576 Then fso.DeleteFile logFile
 End If
-sh.Run "cmd /c node server.js >> data\server.log 2>&1", 0, False
+sh.Run "cmd /c node watchdog.js >> data\server.log 2>&1", 0, False

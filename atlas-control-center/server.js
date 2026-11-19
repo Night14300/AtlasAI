@@ -88,7 +88,8 @@ const store = {
   ratings: load("ratings.json", {}),
   sessions: load("sessions.json", { past: [] }),
   morning: load("morning.json", { latest: null }),
-  weatherState: load("weather-state.json", { sent: {} })
+  weatherState: load("weather-state.json", { sent: {} }),
+  notify: load("notify.json", { on: false, tokenHash: null, log: [], sent: [] })
 };
 const files = createFiles({ dataDir });
 const todoist = createTodoist({ cfg });
@@ -109,6 +110,7 @@ const persist = {
   sessions() { save("sessions.json", store.sessions); },
   morning() { save("morning.json", store.morning); },
   weatherState() { save("weather-state.json", store.weatherState); },
+  notify() { save("notify.json", store.notify); },
   reminders() { save("reminders.json", store.reminders); },
   reservations() { if (store.reservations.length > 40) store.reservations = store.reservations.slice(-40); save("reservations.json", store.reservations); }
 };
@@ -631,9 +633,10 @@ async function refreshOllama() {
   }
   if (changed) emit("state", snapshot());
 }
+const BOOT = crypto.randomBytes(4).toString("hex"); // changes every time the server starts
 function snapshot() {
   return {
-    online: live.online, version: live.version, models: live.models, model: store.settings.model || "",
+    boot: BOOT, online: live.online, version: live.version, models: live.models, model: store.settings.model || "",
     defaultModel: cfg.model, idleState: cfg.idleState, busy: !!run || !!sess, resting, session: sess ? { goal: sess.goal, deadline: sess.deadline } : null, fullAccess: fullOn(),
     callModel: callModelName(), buildModel: buildModelName(), internet: netState.up, restMinutes: cfg.restMinutes === undefined ? 20 : cfg.restMinutes, pull: pullView(), loading: Array.from(loadingNow),
     loaded: live.loaded.map((m) => ({ name: m.name, gb: Math.round(m.size / 1e8) / 10, gpu: m.size ? Math.round(m.vram / m.size * 100) : 100 })),
@@ -868,7 +871,7 @@ const TODO_TOOLS = [{
       type: "object",
       properties: {
         content: { type: "string", description: "The to-do, short" },
-        due: { type: "string", description: "Optional due date in plain words" },
+        due: { type: "string", description: "Due date in plain words. Leave it out if the person gave none: it then defaults to today at 7 PM." },
         priority: { type: "string", description: "Optional: urgent, high, medium or normal" },
         project: { type: "string", description: "Optional Todoist project name" },
         description: { type: "string", description: "Optional extra detail" }
@@ -1105,7 +1108,7 @@ async function runTodoCall(c, r) {
       r.todoAdds = (r.todoAdds || 0) + 1;
       if (r.todoAdds > 5) return { status: "To-do not added.", content: "That's already 5 to-dos in one reply. Tell the person and ask if they want the rest." };
       const t = await todoist.add(a); r.wrote = true;
-      return { status: "Added a to-do: " + t.content.slice(0, 60) + ".", content: "Added to Todoist: \"" + t.content + "\"" + (t.due ? ", due " + t.due : ", no due date") + ". Tell the person briefly." };
+      return { status: "Added a to-do: " + t.content.slice(0, 60) + ".", content: "Added to Todoist: \"" + t.content + "\"" + (t.due ? ", due " + t.due : ", no due date") + "." + (t.dueChanged ? " Todoist could not read the date given, so it is due today at 7 PM instead. Say so." : "") + " Tell the person briefly." };
     }
     if (r.untrusted) return { status: "To-do not changed.", content: "I can't complete or change a to-do in a reply that used a web page or an attachment. Ask the person to ask again in a new message." };
     if (name === "todo_complete") { await todoist.complete(a.id); r.wrote = true; return { status: "Checked off a to-do.", content: "Marked that to-do as done. Tell the person briefly." }; }
@@ -1803,7 +1806,8 @@ function answerPing(id, choice) {
   if (p.options.indexOf(choice) < 0) return { code: 400, error: "Not one of the options" };
   p.status = "answered"; p.answer = choice; p.answeredAt = Date.now(); delete p.detail; persist.pings();
   emit("pingupdate", publicPing(p));
-  addMessage("event", "You answered \"" + choice + "\" to: " + p.text);
+  if (p.notifyId) notifications.answered(p.notifyId, choice).catch((e) => console.warn("Notification action failed: " + e.message));
+  else addMessage("event", "You answered \"" + choice + "\" to: " + p.text);
   if (p.reservationId) reservations.answered(p.reservationId, choice);
   if (p.emailId) mail.answered(p.emailId, choice);
   return { code: 200, ping: publicPing(p) };
@@ -1817,6 +1821,11 @@ function closePing(id, label) {
 }
 const reservations = createReservations({ store, persist, emit, chatOnce, addMessage, createPing, closePing, sendPush, cfg, phone });
 reservations.recover();
+const notifications = require("./notifications")({
+  store, persist, emit, cfg, chatOnce, createPing, closePing, addMessage, todoist, calendar, nowLine, todoOn, calOn,
+  model: () => store.settings.model,
+  canRun: () => !run && !sess && !resting && !pendingRest && !phone.busy() && live.online && netState.up && !!store.settings.model
+});
 
 /* ---------- pairing and access ---------- */
 const pairing = { code: null, expires: 0, fails: [] };
@@ -1982,7 +1991,41 @@ const server = http.createServer((req, res) => {
     }
     return json(res, 200, { ok: true }, { "Set-Cookie": "atlas_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0" });
   }
+  // Forwarded phone notifications. This token can do nothing else.
+  if (req.method === "POST" && p === "/api/notify/in") {
+    const auth = String(req.headers.authorization || ""), tok = String(req.headers["x-atlas-token"] || "") || (/^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, "") : "");
+    const check = notifications.checkToken(tok.trim());
+    if (check !== 200) { req.resume(); return json(res, check, { error: check === 429 ? "Too many wrong tokens. Wait a few minutes." : "Wrong token" }); }
+    const chunks = []; let size = 0, dead = false;
+    req.on("data", (c) => { size += c.length; if (size > 32768) { dead = true; json(res, 413, { error: "Too large" }); req.destroy(); return; } chunks.push(c); });
+    req.on("end", () => {
+      if (dead) return;
+      const q = new URL(req.url, "http://x").searchParams, r = notifications.receive(notifications.parseIncoming(Buffer.concat(chunks).toString("utf8"), q));
+      const wait = Math.max(0, Math.min(25, Number(q.get("wait")) || 0));
+      if (r.code || !wait) return json(res, r.code || 200, { ok: !r.code, status: r.status });
+      notifications.waitDecision(r.id, wait * 1000).then((decision) => json(res, 200, { ok: true, status: r.status, decision }), () => json(res, 200, { ok: true, status: r.status, decision: "KEEP" }));
+    });
+    return;
+  }
   if (!authed) return json(res, 401, { error: "Not paired" });
+
+  /* restart and notification manager */
+  if (req.method === "POST" && p === "/api/restart") {
+    return readBody(req, res, (b) => {
+      const doing = [phone.busy() && "a phone call", sess && "a work session", run && "a reply"].filter(Boolean);
+      if (doing.length && b.force !== true) return json(res, 409, { error: "Atlas is in the middle of " + doing.join(" and ") + ". Restart anyway?", needsForce: true });
+      json(res, 200, { ok: true, boot: BOOT }); emit("restarting", {});
+      setTimeout(requestRestart, 500);
+    });
+  }
+  if (p === "/api/notify" && req.method === "GET") {
+    const send = (base) => json(res, 200, Object.assign(notifications.view(), { endpoint: base ? base + "/api/notify/in" : null }));
+    if (cfg.publicUrl) return send(String(cfg.publicUrl).replace(/\/+$/, ""));
+    return tailscaleName((dns) => send(dns ? "https://" + dns : null));
+  }
+  if (p === "/api/notify" && req.method === "POST") {
+    return readBody(req, res, (b) => { try { json(res, 200, notifications.command(b)); } catch (e) { json(res, 400, { error: e.message }); } });
+  }
 
   /* this PC only */
   if (p === "/api/pair/new" && req.method === "POST") {
@@ -2391,13 +2434,23 @@ server.on("error", (e) => {
   process.exit(1);
 });
 
-function shutdown() {
+function requestRestart() {
+  if (process.env.ATLAS_WATCHDOG === "1") return shutdown(75); // the watchdog starts Atlas again
+  // Started without the watchdog (start.bat): launch one, and it takes over as soon as this copy has exited.
+  try {
+    const fd = fs.openSync(path.join(dataDir, "server.log"), "a");
+    require("child_process").spawn(process.execPath, [path.join(root, "watchdog.js")], { cwd: root, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] }).unref();
+  } catch (e) { console.error("Could not start the watchdog: " + e.message); return; }
+  shutdown(0);
+}
+function shutdown(code) {
   try { phone.stop(); } catch (e) { /* ignore */ }
   voice.stop();
   for (const [name, t] of pending) clearTimeout(t);
   flush("history.json", store.history); flush("devices.json", store.devices); flush("pings.json", store.pings);
   flush("push.json", store.push); flush("settings.json", store.settings); flush("reservations.json", store.reservations); flush("reminders.json", store.reminders);
-  process.exit(0);
+  flush("ratings.json", store.ratings); flush("sessions.json", store.sessions); flush("morning.json", store.morning); flush("weather-state.json", store.weatherState); flush("notify.json", store.notify);
+  process.exit(typeof code === "number" ? code : 0);
 }
 process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);
 process.on("exit", () => { try { voice.stop(); } catch (e) { /* ignore */ } });
@@ -2410,6 +2463,7 @@ server.listen(cfg.port, cfg.host, () => {
   console.log("Talking to Ollama at " + cfg.ollamaUrl + " (default model " + cfg.model + ")");
   refreshOllama(); setInterval(refreshOllama, 4000); probeInternet(); setInterval(probeInternet, 20000);
   setInterval(morningTick, 30000);
+  setInterval(() => notifications.tick().catch((e) => console.warn("Notifications: " + e.message)), 5000);
   setInterval(weatherTick, (Number(cfg.weatherTickSeconds) || 300) * 1000); setTimeout(weatherTick, 20000);
   fireReminders(); setInterval(fireReminders, 10000); setInterval(() => mail.sweep(), 60000);
   voice.start();

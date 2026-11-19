@@ -7,13 +7,14 @@ Atlas is Quinn's personal assistant running on local Ollama (default model gemma
 - Emotions: normal and limp "angry" keep the original look. Only full-access angry is the aggressive red. No "Limp happy"-style labels.
 - Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
 - API keys live only in config.json. Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
-- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-46").
-- Add a numbered section to README.txt for every user-visible feature (last is 47).
+- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-49").
+- Add a numbered section to README.txt for every user-visible feature (last is 51).
 - Quinn's old install flow was "unzip over the folder". Working in place in this folder replaces that. Keep node_modules/ and data/ out of any zip.
 
 ## Run
     npm install
     node server.js          (config.json: host, port, ollamaUrl, model)
+Background start runs watchdog.js, which starts server.js and restarts it on request (exit code 75), crash or hang.
 Windows launchers: start*.bat, atlas-hidden.vbs, install/uninstall-autostart.bat, setup-voice.bat (voice/voice_server.py).
 Test mode: `ATLAS_NET=up ATLAS_VOICE_FAKE=1 node server.js`.
 
@@ -25,7 +26,7 @@ Sections (search the `/* ---------- ... ---------- */` banners): storage layer (
 - Guards/nudges: claimsUnbackedChange, ungrounded, aboutCalTodo (ACK regex so "Thanks" doesn't trigger a re-check), stripCheckApology, gemmaClean (strips the leaked `thought` label).
 - Modes: rest mode (wantsRest, restWithReflection, goRest), full access (read-only wide limits), limp mode (offline). Emotions render in public/shared/holo.js.
 - `/api/send` order: busy checks -> weather -> morning -> work session -> rest -> normal chat.
-Modules: personality.js (growing personality: persona.txt foundation + data/personality-grown.md, versions, revert), weather.js (Open-Meteo default, NWS alerts, optional Google Weather key), calendar.js, google.js, mail.js, notes.js, todoist.js, web.js, files.js, pages.js, reservations.js, phone.js, voice.js.
+Modules: personality.js (growing personality: persona.txt foundation + data/personality-grown.md, versions, revert), weather.js (Open-Meteo default, NWS alerts, optional Google Weather key), calendar.js, google.js, mail.js, notes.js, todoist.js, web.js, files.js, pages.js, reservations.js, phone.js, voice.js, notifications.js (forwarded phone notifications: filtered, sorted by the model with no tools, and only acted on after approval).
 UI: public/index.html + cc.js (control center tabs incl. Personality, Work, Morning, Weather), public/m/ (phone PWA, network-first service worker), public/shared/atlas-client.js (SSE `fire(...)` handlers: personality, rated, session, morning).
 
 ## Features built

@@ -144,9 +144,54 @@
   A.on("link", function () { loadWs(); });
   $("faBtn").addEventListener("click", function () { A.setFullAccess(!A.fullAccess).catch(function (e) { addSys(e.message); }); });
 
+  /* ---------- restart ---------- */
+  var restarting = false;
+  function restartAtlas(force) {
+    $("rsNote").textContent = "Asking Atlas to restart.";
+    A.api("/api/restart", { body: { force: !!force } }).then(function () { restarting = true; $("rsNote").textContent = "Restarting. This page reloads when Atlas is back."; }).catch(function (e) {
+      if (e.data && e.data.needsForce) { if (window.confirm(e.message)) restartAtlas(true); else $("rsNote").textContent = "Not restarted."; }
+      else $("rsNote").textContent = e.message;
+    });
+  }
+  $("rsBtn").addEventListener("click", function () { if (window.confirm("Restart Atlas now?")) restartAtlas(false); });
+  A.on("restarting", function () { restarting = true; addSys("Atlas is restarting."); });
+  A.on("link", function (up) { if (up && restarting) location.reload(); });
+
+  /* ---------- notification manager ---------- */
+  var NM_LABEL = { clear: "Spam or marketing", ignore: "Ignored", ask: "Asked you", todo: "Suggested a to-do", calendar: "Suggested an event", blocked: "Blocked", notlisted: "App not on your list", failed: "Could not sort", skipped: "Skipped", waiting: "Waiting" };
+  var NM_ACT = { cleared: "phone told to clear it", added: "added", dismissed: "dismissed", seen: "seen", expired: "expired", failed: "could not add" };
+  function nmCmd(body) { return A.api("/api/notify", { body: body }).then(function (o) { renderNm(o); return o; }).catch(function (e) { $("nmNote").textContent = e.message; }); }
+  function loadNm() { A.api("/api/notify").then(renderNm).catch(function () {}); }
+  function renderNm(o) {
+    var on = $("nmOn"); on.textContent = o.on ? "On" : "Off"; on.setAttribute("aria-pressed", o.on ? "true" : "false");
+    $("nmNote").textContent = o.hasToken ? (o.on ? "Sorting everything MacroDroid forwards." : "Off. Forwarded notifications are ignored.") : "Create a token, then set up Tasker or MacroDroid.";
+    var cl = $("nmAuto"); cl.textContent = o.autoClear ? "Clear spam: on" : "Clear spam: off"; cl.setAttribute("aria-pressed", o.autoClear ? "true" : "false");
+    $("nmToken").textContent = o.hasToken ? "Replace token" : "Create token";
+    if (o.endpoint) $("nmUrl").textContent = o.endpoint;
+    var log = $("nmLog"); log.innerHTML = "";
+    if (!o.log.length) { var none = document.createElement("small"); none.textContent = "Nothing yet."; log.appendChild(none); }
+    o.log.forEach(function (e) {
+      var row = document.createElement("div"); row.style.cssText = "border-top:1px solid var(--line);padding:8px 0;font-size:13px";
+      var head = document.createElement("strong"); head.textContent = (e.app || "Unknown") + ": " + (NM_LABEL[e.outcome] || e.outcome) + (NM_ACT[e.action] ? " (" + NM_ACT[e.action] + ")" : ""); row.appendChild(head);
+      var body = [e.title, e.text].filter(Boolean).join(": ");
+      if (body) { var t = document.createElement("div"); t.textContent = body; row.appendChild(t); }
+      var meta = document.createElement("small"); meta.textContent = new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + (e.reason ? ". " + e.reason : ""); meta.style.display = "block"; row.appendChild(meta);
+      log.appendChild(row);
+    });
+  }
+  $("nmOn").addEventListener("click", function () { nmCmd({ action: "settings", on: $("nmOn").getAttribute("aria-pressed") !== "true" }); });
+  $("nmAuto").addEventListener("click", function () { nmCmd({ action: "settings", autoClear: $("nmAuto").getAttribute("aria-pressed") !== "true" }); });
+  $("nmToken").addEventListener("click", function () {
+    if ($("nmToken").textContent === "Replace token" && !window.confirm("Replace the token? Tasker or MacroDroid will need the new one.")) return;
+    nmCmd({ action: "token" }).then(function (o) { if (o && o.token) { $("nmSecret").hidden = false; $("nmSecret").textContent = o.token; $("nmNote").textContent = "Copy this token now. It is only shown once."; } });
+  });
+  $("nmTest").addEventListener("click", function () { nmCmd({ action: "test" }).then(function (o) { if (o) $("nmNote").textContent = "Test sent. Result: " + o.result + "."; }); });
+  $("nmClear").addEventListener("click", function () { nmCmd({ action: "clear" }); });
+  A.on("notify", function () { if (!$("settings").hidden) loadNm(); });
+
   /* ---------- settings ---------- */
   var settingsEl = $("settings");
-  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); loadNm(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
   $("closeSettings").addEventListener("click", function () { settingsEl.hidden = true; });
   $("clearBtn").addEventListener("click", function () { A.clear().then(function () { settingsEl.hidden = true; }); });
   // Forget this phone's pairing and every saved file, then reload so the pairing screen comes up fresh.

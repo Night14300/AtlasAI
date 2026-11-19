@@ -99,6 +99,8 @@
     else if (ev === "rated") { fire("rated", d); }
     else if (ev === "session") { fire("session", d); }
     else if (ev === "morning") { fire("morning", d); }
+    else if (ev === "notify") { fire("notify", d); }
+    else if (ev === "restarting") { fire("restarting", d); }
     else if (ev === "pull") { C.pull = d; fire("pull", d); }
     else if (ev === "cleared") { C.history = []; fire("cleared"); }
     else if (ev === "ping") { if (!C.pings.some(function (p) { return p.id === d.id; })) C.pings.push(d); fire("ping", d); }

@@ -605,5 +605,5 @@ module.exports = function createPhone(o) {
 
   function stop() { if (call) finish(call, "Atlas stopped"); }
 
-  return { handle, upgrade, placeTestCall, placeRestaurantCall, checkNumber, normalize, hangup, status, stop, missing, _wavToMulaw8k: wavToMulaw8k, _mulawEncodeSample: mulawEncodeSample, _mulawDecode: mulawDecode };
+  return { busy: () => !!call, handle, upgrade, placeTestCall, placeRestaurantCall, checkNumber, normalize, hangup, status, stop, missing, _wavToMulaw8k: wavToMulaw8k, _mulawEncodeSample: mulawEncodeSample, _mulawDecode: mulawDecode };
 };

@@ -7,6 +7,7 @@ const https = require("https");
 module.exports = function createTodoist(o) {
   const cfg = o.cfg;
   const PRIORITY = { urgent: 4, high: 3, medium: 2, normal: 1, low: 1 };
+  const DEFAULT_DUE = "today at 7pm"; // used when a new to-do has no date, or a date Todoist cannot read
   const UI_P = { 4: "p1 (urgent)", 3: "p2 (high)", 2: "p3 (medium)", 1: "" };
   let projCache = { at: 0, list: [] };
 
@@ -89,12 +90,18 @@ module.exports = function createTodoist(o) {
     if (!content) throw new Error("What should the to-do say?");
     const body = { content };
     if (a.description) body.description = String(a.description).slice(0, 2000);
-    if (a.due) { body.due_string = clean(a.due, 80); body.due_lang = "en"; }
+    body.due_string = clean(a.due, 80) || DEFAULT_DUE; body.due_lang = "en";
     const p = PRIORITY[String(a.priority || "").toLowerCase()];
     if (p) body.priority = p;
     if (a.project) body.project_id = await projectId(a.project);
-    const t = await call("POST", "/tasks", body);
-    return { id: t && t.id, content, due: t && t.due ? clean(t.due.string || t.due.date, 40) : null };
+    let t, dueChanged = false;
+    try { t = await call("POST", "/tasks", body); }
+    catch (e) {
+      if (body.due_string === DEFAULT_DUE || !/\(400\)/.test(e.message) || !/date/i.test(e.message)) throw e;
+      body.due_string = DEFAULT_DUE; dueChanged = true;
+      t = await call("POST", "/tasks", body);
+    }
+    return { id: t && t.id, content, due: t && t.due ? clean(t.due.string || t.due.date, 40) : null, dueChanged };
   }
   async function complete(id) {
     id = String(id || "").trim();
