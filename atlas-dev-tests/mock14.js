@@ -1,0 +1,22 @@
+// Fake Ollama for the mass archive tests. Logs which tools are offered and what each tool returned.
+const fs = require("fs");
+const fakeOllama = require("./mock_base");
+const LOG = "mock14.log";
+
+fakeOllama({
+  stream(b, c) {
+    const tools = (b.tools || []).map((t) => t.function.name), last = c.last;
+    fs.appendFileSync(LOG, JSON.stringify({ u: c.u, tools, bulkPrompt: /EMAIL CLEAN-UP IN FULL ACCESS/.test(c.sys), lastRole: last.role, lastText: String(last.content || "").slice(0, 400) }) + "\n");
+    const u = c.u;
+    if (/archive forty/.test(u) && last.role === "tool" && /Emails found/.test(String(last.content))) {
+      const ids = []; for (let i = 0; i < 40; i++) ids.push("bulk" + String(i).padStart(5, "0"));
+      return c.call("email_archive", { ids });
+    }
+    if (last.role === "tool") return c.say("Tool said: " + String(last.content || "").slice(0, 300));
+    if (/archive (?:all )?(?:my )?promotions/.test(u)) return tools.indexOf("email_archive_all") >= 0 ? c.call("email_archive_all", { query: "category:promotions", why: "store promotions" }) : c.say("I can't archive by search here.");
+    if (/count my promotions/.test(u)) return c.call("email_archive_all", { query: "category:promotions" }); // no archive word typed
+    if (/archive nothing/.test(u)) return c.call("email_archive_all", { query: "nothingmatches" });
+    if (/archive forty/.test(u)) return c.call("email_search", { query: "category:promotions", max: 40 });
+    c.say("ok");
+  }
+});

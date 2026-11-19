@@ -8,7 +8,7 @@ Atlas is Quinn's personal assistant running on local Ollama (default model gemma
 - Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
 - API keys live only in config.json. Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
 - Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-51").
-- Add a numbered section to README.txt for every user-visible feature (last is 52).
+- Add a numbered section to README.txt for every user-visible feature (last is 54).
 - Quinn's old install flow was "unzip over the folder". Working in place in this folder replaces that. Keep node_modules/ and data/ out of any zip.
 
 ## Run
@@ -22,7 +22,7 @@ Test mode: `ATLAS_NET=up ATLAS_VOICE_FAKE=1 node server.js`.
 Sections (search the `/* ---------- ... ---------- */` banners): storage layer (`store`/`persist` -> data/*.json), live events (SSE to every device), ollama state, work sessions, morning summary, weather, one-shot model calls, chat (tool loop), pings, pairing/access, http helpers, routes.
 - Tools: action tools live in `TOOL_HANDLERS`. Info tools (web, notes, todo, mail, calendar, weather, session tools) are detected by `isInfoCall` and handled in the info path.
 - `r.untrusted`: once web/email/attachment/foreign-calendar content is read, action tools are blocked for that run. Sessions go read-only the same way.
-- `maxRounds()`: 5 normal, 40 full access, 30 in sessions.
+- `maxRounds()`: 5 normal, unlimited in full access (Stop ends it; repeat guard and step trimming in doWeb/round), 30 in sessions.
 - Guards/nudges: claimsUnbackedChange, ungrounded, aboutCalTodo (ACK regex so "Thanks" doesn't trigger a re-check), stripCheckApology, gemmaClean (strips the leaked `thought` label).
 - Modes: rest mode (wantsRest, restWithReflection, goRest), full access (read-only wide limits), limp mode (offline). Emotions render in public/shared/holo.js.
 - `/api/send` order: busy checks -> weather -> morning -> work session -> rest -> normal chat.

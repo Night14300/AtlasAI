@@ -132,16 +132,48 @@ module.exports = function createMail(o) {
     });
   }
   /* ---------- tidying (archive / mark read). Never trash or delete. ---------- */
-  async function tidy(ids, remove) {
+  async function tidy(ids, remove, max) {
     const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x || "")).filter((x, i, a) => a.indexOf(x) === i);
+    max = max || 10;
     if (!list.length) throw new Error("No emails were given. Search first.");
-    if (list.length > 10) throw new Error("That's more than 10 emails at once. Do 10 at a time.");
+    if (list.length > max) throw new Error("That's more than " + max + " emails at once. Do " + max + " at a time.");
     list.forEach((id) => { if (!/^[A-Za-z0-9_\-]{6,40}$/.test(id)) throw new Error("That isn't an email id. Search first."); });
     let done = 0;
     for (const id of list) { await google.api("POST", base() + "/messages/" + encodeURIComponent(id) + "/modify", { removeLabelIds: [remove] }); done++; }
     return done;
   }
-  const archive = (ids) => tidy(ids, "INBOX");
-  const markRead = (ids) => tidy(ids, "UNREAD");
-  return { archive, markRead, search, read, propose, answered, sweep, _mime: mime };
+  const archive = (ids, max) => tidy(ids, "INBOX", max);
+  const markRead = (ids, max) => tidy(ids, "UNREAD", max);
+
+  /* ---------- mass archive (Full access mode, after the person approves). Only ever removes the INBOX label. ---------- */
+  // Every inbox email matching a Gmail search, up to cap. Only ids are fetched, so nothing is read.
+  async function inboxIds(query, cap) {
+    const rest = oneLine(query, 200).replace(/(^|\s)-?in:inbox\b/gi, " ").replace(/\s+/g, " ").trim();
+    const q = "in:inbox" + (rest ? " " + rest : "");
+    const ids = []; let page = "", more = false;
+    do {
+      const l = await google.api("GET", base() + "/messages?maxResults=500&q=" + encodeURIComponent(q) + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
+      for (const m of (l && l.messages) || []) { if (ids.length >= cap) { more = true; break; } if (ids.indexOf(String(m.id)) < 0) ids.push(String(m.id)); }
+      page = l && l.nextPageToken ? String(l.nextPageToken) : "";
+      if (page && ids.length >= cap) more = true;
+    } while (page && !more);
+    return { query: q, rest, ids, more };
+  }
+  // A few examples for the approval, so the person can see what would go.
+  async function peek(ids) {
+    const got = await Promise.all(ids.map((id) => google.api("GET", base() + "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject")
+      .then((m) => oneLine(header(m, "From"), 60) + " | " + (oneLine(header(m, "Subject"), 80) || "(no subject)")).catch(() => null)));
+    return got.filter(Boolean);
+  }
+  async function archiveMany(ids) {
+    const list = (ids || []).map(String).filter((id) => /^[A-Za-z0-9_\-]{6,40}$/.test(id));
+    let done = 0;
+    for (let i = 0; i < list.length; i += 1000) { // Gmail's batch limit
+      const part = list.slice(i, i + 1000);
+      await google.api("POST", base() + "/messages/batchModify", { ids: part, removeLabelIds: ["INBOX"] });
+      done += part.length;
+    }
+    return done;
+  }
+  return { archive, markRead, inboxIds, peek, archiveMany, search, read, propose, answered, sweep, _mime: mime };
 };

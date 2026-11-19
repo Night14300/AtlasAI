@@ -521,9 +521,9 @@ It only widens READING of Gmail, Google Calendar and Todoist, and Atlas stops as
   - Email: 40 results per search instead of 15, and it can keep going page after page through the whole inbox. Long emails are
     read 12,000 characters at a time instead of cut at 7,000.
   - Calendar: up to 1,100 days (about 3 years) at once, 80 events per look with more on request, free-time search up to 60 days.
-  - Todoist: all to-dos, 80 at a time.
+  - Atlas has no step limit in one reply (it used to stop at 40): it keeps going until the task is done or you press Stop. 6 tool calls at a time instead of 3.
   - Atlas may make up to 40 lookups in one reply instead of 5, and 6 tool calls at a time instead of 3.
-It does NOT loosen anything else. Sending email still needs your Send tap. Adding, changing and deleting work exactly as they did
+It does NOT loosen anything else, except email clean-up (section 54). Sending email still needs your Send tap. Adding, changing and deleting work exactly as they did
 before, and every safety rule about untrusted email, invitations and web pages still applies.
 Long reading sessions: the newest results are kept and the oldest are shrunk to save room, so Atlas works from running counts.
 If you often scan very large piles, raise "numCtx" in config.json (for example 32768) if your video memory allows.
@@ -780,3 +780,27 @@ The Notification manager now lists only suggested to-dos and calendar events tha
 Add and Dismiss. The phone notification with the same buttons still works, and answering either one clears both.
 The Notification manager has its own full screen. Open it with the bell at the top right, next to the gear (Settings > Notification
 manager > Open works too). The bell shows how many suggestions are waiting for you.
+
+
+53. FULL ACCESS HAS NO STEP LIMIT
+In Full access mode Atlas no longer stops after 40 lookups in one reply. It keeps working, step after step, until the task is done
+or you press Stop (the Send button turns into Stop while Atlas works, on the phone and in the control center).
+ - Every 10 steps it shows "Still working. Step N. Press Stop to end it."
+ - If it makes the exact same lookup over and over, it is told to try something else, and after 6 identical lookups in a row it
+   has to answer with what it has.
+ - On very long tasks the oldest steps are dropped to make room, so it keeps working from the most recent ones.
+ - While a long task runs, Atlas is busy: notifications are sorted and other replies start once it finishes.
+Normal mode is unchanged (5 lookups per reply). Work session turns are unchanged too.
+
+
+54. MASS ARCHIVE EMAIL IN FULL ACCESS
+In Full access mode Atlas can archive lots of email at once. Ask things like "archive all my promotions older than a month" or
+"clear everything from deals@shop.com out of my inbox".
+ - Atlas turns it into a Gmail search, finds every matching email in your inbox (up to 5,000 at a time) and asks you first:
+   "Archive 1,200 inbox emails matching ...? They stay in All Mail." with Archive and Cancel, plus the search and a few examples.
+   The approval shows in the control center, in the phone app and as a phone notification with the buttons on it.
+ - Nothing moves until you tap Archive. Only the emails counted in that approval are archived, never mail that arrives later.
+ - Archiving only takes emails out of the inbox. Nothing is deleted; everything stays in All Mail and can be found by search.
+ - One-by-one archiving and marking read also go up in Full access: 40 at a time and up to 500 in one reply (10 and 20 normally).
+ - You still have to ask for it: Atlas will not archive anything unless your message asks to archive, clear or clean up email.
+Needs the gmail.modify permission (see the email tidying section). Outside Full access, nothing about archiving changes.

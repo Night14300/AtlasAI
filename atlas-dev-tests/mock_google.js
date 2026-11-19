@@ -43,8 +43,13 @@ http.createServer((q,r)=>{let d="";q.on("data",c=>d+=c);q.on("end",()=>{
     if(q.method==="DELETE"){r.statusCode=204;return r.end();}
   }
   const p=u.pathname.replace("/gmail/v1/users/me","");
+  // 1,200 promotions, 500 per page, for mass archive tests.
+  if(q.method==="GET"&&p==="/messages"&&/category:promotions/.test(u.searchParams.get("q")||"")){const start=Number(u.searchParams.get("pageToken")||0),per=Math.min(500,Number(u.searchParams.get("maxResults"))||100);fs.appendFileSync(LOG,JSON.stringify({search:u.searchParams.get("q"),page:start})+"\n");const ids=[];for(let i=start;i<Math.min(1200,start+per);i++)ids.push({id:"bulk"+String(i).padStart(5,"0"),threadId:"tb"+i});return send(200,Object.assign({messages:ids},start+per<1200?{nextPageToken:String(start+per)}:{}));}
+  if(q.method==="GET"&&p==="/messages"&&/nothingmatches/.test(u.searchParams.get("q")||"")){fs.appendFileSync(LOG,JSON.stringify({search:u.searchParams.get("q")})+"\n");return send(200,{resultSizeEstimate:0});}
   if(q.method==="GET"&&p==="/messages"){fs.appendFileSync(LOG,JSON.stringify({search:u.searchParams.get("q")})+"\n");return send(200,{messages:Object.keys(msgs).map(id=>({id,threadId:msgs[id].thread}))});}
+  if(q.method==="POST"&&p==="/messages/batchModify"){const b=JSON.parse(d);fs.appendFileSync(LOG,JSON.stringify({batch:b.ids.length,ids:b.ids,remove:b.removeLabelIds,add:b.addLabelIds||null})+"\n");r.statusCode=204;return r.end();}
   let m=/^\/messages\/(\w+)$/.exec(p);
+  if(q.method==="GET"&&m&&/^bulk\d+$/.test(m[1]))return send(200,{id:m[1],labelIds:["INBOX","CATEGORY_PROMOTIONS"],snippet:"sale",payload:{headers:[{name:"From",value:"Shop <deals@shop.example>"},{name:"Subject",value:"Sale number "+Number(m[1].slice(4))}]}});
   if(q.method==="GET"&&m&&msgs[m[1]])return send(200,full(m[1]));
   let mm=/^\/messages\/(\w+)\/modify$/.exec(p);
   if(q.method==="POST"&&mm){fs.appendFileSync(LOG,JSON.stringify({modify:mm[1],body:JSON.parse(d)})+"\n");return send(200,{id:mm[1]});}

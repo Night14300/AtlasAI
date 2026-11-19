@@ -30,6 +30,7 @@ suite calendar       cal_run.sh       120 ''
 suite todoist        todo_run.sh      120 ''
 suite gmail          gmail_run.sh     120 ''
 suite gmail-ui       gmail_ui_run.sh  120 ''
+suite mass-archive   bulk_run.sh      180 ''
 suite notes          notes_run.sh     120 ''
 suite notes-ui       notes_ui_run.sh  120 ''
 suite weather        weather_run.sh   120 '' TESTJS=weather_test.js
@@ -64,6 +65,7 @@ suite personality2   p_run.sh         120 '' M=mock10.js T=p2_test.js
 suite personality-ui p_run.sh         120 '' M=mock10.js T=p_ui.js
 suite ratings-ui     p_run.sh         120 '' M=mock10.js T=r_ui.js
 suite rest-mode-ui   p_run.sh         120 '' M=mock9.js T=rest9_ui.js
+suite full-steps     p_run.sh         240 '' M=mock13.js T=full_rounds_test.js
 suite ui-limp        rest_run.sh      120 '' UI=limp_ui.js NET=down
 suite ui-limp2       rest_run.sh      120 '' UI=limp2_ui.js NET=down
 for ui in rest_ui hud_ui full_ui style_ui pair_ui pair2_ui pages_ui emo_ui holo_test holo2_test; do suite "ui-$ui" rest_run.sh 120 '' "UI=$ui.js"; done
