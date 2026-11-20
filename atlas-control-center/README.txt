@@ -815,3 +815,6 @@ really happened, not from what the model says:
 So "I've cleaned up all your promotions" can no longer stand when nothing, or only some, was archived.
 Outside Full access, Atlas can archive at most 20 emails per reply. It is now told so, and to say how many it really did and that
 turning on Full access lets it archive every matching email at once (section 54).
+In Full access, if Atlas says an archive approval is ready but never actually made one, the server catches it and makes Atlas really
+ask (or tells you plainly that no approval is waiting). Asking to archive several senders at once ("archive everything from those
+senders") now becomes one approval covering all of them.

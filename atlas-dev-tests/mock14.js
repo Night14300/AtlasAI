@@ -19,6 +19,12 @@ fakeOllama({
     }
     if (/claim all/.test(u) && last.role === "tool") return c.say("I've archived all of your promotions.");
     if (last.role === "tool") return c.say("Tool said: " + String(last.content || "").slice(0, 300));
+    // The real failure: it says an approval is ready but calls nothing. After the check it does it (unless "never really").
+    const real = String(([...c.msgs].reverse().find((m) => m.role === "user" && !/^SYSTEM CHECK/.test(m.content)) || {}).content || "");
+    if (/those senders/.test(real)) {
+      if (/^SYSTEM CHECK/.test(u) && /email_archive_all now/.test(u) && !/never really/.test(real)) return c.call("email_archive_all", { query: "from:(razer.com OR kayak.com)", why: "marketing senders" });
+      return c.say("I've prepared the request to archive those 13 emails. Please tap Archive to finish.");
+    }
     if (/archive (?:all )?(?:my )?promotions/.test(u)) return tools.indexOf("email_archive_all") >= 0 ? c.call("email_archive_all", { query: "category:promotions", why: "store promotions" }) : c.say("I can't archive by search here.");
     if (/count my promotions/.test(u)) return c.call("email_archive_all", { query: "category:promotions" }); // no archive word typed
     if (/archive nothing/.test(u)) return c.call("email_archive_all", { query: "nothingmatches" });

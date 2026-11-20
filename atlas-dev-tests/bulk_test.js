@@ -71,6 +71,18 @@ async function say(text) {
   reply = await say("archive nothing please");
   ok("no matches means no approval", /No inbox emails match/.test(reply) && !(await pings()).some((x) => x.status === "open" && /Archive/.test(x.text)), reply);
 
+  // The real failure: the model said "tap Archive" without ever calling the tool, for a list of senders.
+  reply = await say("archive all emails from those senders");
+  const n = lines("mock14.log").filter((x) => x.u === "archive all emails from those senders" || /^SYSTEM CHECK/.test(x.u));
+  ok("a made-up approval is caught and the model is told to use email_archive_all", n.some((x) => /^SYSTEM CHECK/.test(x.u) && /email_archive_all now/.test(x.lastText)), JSON.stringify(n.map((x) => x.lastText.slice(0, 80))));
+  ok("several senders go in one bracketed inbox search", lines("mock_google.log").some((x) => x.search === "in:inbox (from:(razer.com OR kayak.com))"));
+  p = (await pings()).find((x) => x.status === "open" && /razer\.com OR kayak\.com/.test(x.text));
+  ok("the person really gets an approval for those senders", p && p.options.join() === "Archive,Cancel", JSON.stringify(await pings()));
+  ok("the reply no longer pretends", !/prepared the request/.test(reply) && /asked you to approve archiving/.test(reply), reply);
+  if (p) { await req("POST", "/api/pings/" + p.id + "/answer", { choice: "Cancel" }); await sleep(300); }
+  reply = await say("archive all emails from those senders but never really");
+  ok("if the model still won't call the tool, Atlas says no approval is waiting", /there's no approval waiting/.test(reply), reply);
+
   reply = await say("archive forty promotions");
   const s = await until(() => singles().length >= before + 40 && singles());
   ok("full access archives 40 ids at once", s && s.length === before + 40 && /Archived 40 emails/.test(reply), reply);

@@ -148,8 +148,9 @@ module.exports = function createMail(o) {
   /* ---------- mass archive (Full access mode, after the person approves). Only ever removes the INBOX label. ---------- */
   // Every inbox email matching a Gmail search, up to cap. Only ids are fetched, so nothing is read.
   async function inboxIds(query, cap) {
-    const rest = oneLine(query, 200).replace(/(^|\s)-?in:inbox\b/gi, " ").replace(/\s+/g, " ").trim();
-    const q = "in:inbox" + (rest ? " " + rest : "");
+    const rest = oneLine(query, 1000).replace(/(^|\s)-?in:inbox\b/gi, " ").replace(/\s+/g, " ").trim();
+    // Brackets keep "from:a OR from:b" inside the inbox as a whole.
+    const q = "in:inbox" + (rest ? " " + (/\bOR\b|[{}]/.test(rest) && !/^\(.*\)$/.test(rest) ? "(" + rest + ")" : rest) : "");
     const ids = []; let page = "", more = false;
     do {
       const l = await google.api("GET", base() + "/messages?maxResults=500&q=" + encodeURIComponent(q) + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
