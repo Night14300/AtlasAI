@@ -206,6 +206,83 @@
   A.on("notify", function (d) { if (!notifsEl.hidden) loadNm(); else if (d && typeof d.waiting === "number") setBell(d.waiting); });
   A.on("link", function (up) { if (up) loadNm(); });
 
+  /* ---------- email clean-up: marketing senders -> checklist -> approve -> archive (same API as the PC tab) ---------- */
+  var mt = { picked: {}, view: null, timer: 0, el: $("mailtidy") };
+  function mtFmt(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function mtPickedList() { return Object.keys(mt.picked).filter(function (k) { return mt.picked[k]; }); }
+  function mtBar() {
+    var v = mt.view || {}, p = v.pending, n = mtPickedList().length, emails = 0;
+    (v.senders || []).forEach(function (s) { if (mt.picked[s.key]) emails += s.count; });
+    $("mtBar").hidden = !p && !n;
+    $("mtCount").hidden = !!p; $("mtYes").hidden = !p; $("mtNo").hidden = !p;
+    $("mtCount").disabled = !n || !v.modify;
+    $("mtCount").textContent = n ? "Archive " + n + " sender" + (n === 1 ? "" : "s") : "Archive selected";
+    if (p) {
+      $("mtConfirmText").textContent = "Archive " + mtFmt(p.n) + " inbox email" + (p.n === 1 ? "" : "s") + " from " + (p.senders.length === 1 ? p.senders[0] : p.senders.length + " senders") + "? They stay in All Mail." + (p.more ? " More match than this; only these " + mtFmt(p.n) + " would be archived." : "");
+      $("mtYes").dataset.token = p.token;
+    } else {
+      $("mtConfirmText").textContent = n ? n + " ticked (" + mtFmt(emails) + "+ emails found so far)" : "";
+      delete $("mtYes").dataset.token;
+    }
+    $("mtPicked").textContent = "";
+    Array.prototype.forEach.call($("mtList").children, function (row) { row.classList.toggle("on", !!mt.picked[row.dataset.key]); });
+  }
+  function renderMt(v) {
+    mt.view = v;
+    var st = "";
+    if (!v.ready) st = "Connect Google with Gmail first (on the PC: Notes tab).";
+    else if (v.scanning) st = v.total ? "Reading senders: " + mtFmt(v.done) + " of " + mtFmt(v.total) + " emails..." : "Searching your inbox...";
+    else if (v.error) st = v.error;
+    else if (v.last) st = v.last;
+    else if (v.scannedAt) st = "Found " + v.senders.length + " sender" + (v.senders.length === 1 ? "" : "s") + " in " + mtFmt(v.scanned) + " emails" + (v.more ? " (the newest " + mtFmt(v.scanned) + " only; search again after archiving to find more)" : "") + "." + (v.missed ? " Gmail was busy, so " + mtFmt(v.missed) + " email" + (v.missed === 1 ? " wasn't" : "s weren't") + " read and " + (v.missed === 1 ? "isn't" : "aren't") + " counted here; search again to include them. Archiving still finds every email from a sender." : "");
+    if (v.ready && !v.modify) st += (st ? " " : "") + "To archive, Atlas needs permission to change email: press Connect Google again on the PC (Notes tab).";
+    $("mtStatus").textContent = st;
+    $("mtScan").disabled = !v.ready || v.scanning;
+    $("mtScan").textContent = v.scannedAt ? "Search again" : "Find marketing senders";
+    var known = {}; v.senders.forEach(function (s) { known[s.key] = 1; });
+    Object.keys(mt.picked).forEach(function (k) { if (!known[k]) delete mt.picked[k]; });
+    var list = $("mtList"); list.textContent = "";
+    v.senders.forEach(function (s) {
+      var row = document.createElement("label"); row.className = "mtRow"; row.dataset.key = s.key; row.title = s.emails.join(", ");
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!mt.picked[s.key];
+      cb.addEventListener("change", function () {
+        mt.picked[s.key] = cb.checked;
+        if (mt.view && mt.view.pending) { mt.view.pending = null; mtCmd({ action: "cancel" }); } // ticks changed, so the old count is wrong
+        mtBar();
+      });
+      var who = document.createElement("div"); who.className = "mtWho";
+      var b = document.createElement("b"); b.textContent = s.name || s.key;
+      [[s.edu, "College", "edu"], [s.promo, "Promo", ""], [s.unsub, "Unsub", ""]].forEach(function (t) { if (t[0]) { var g = document.createElement("span"); g.className = "mtTag " + t[2]; g.textContent = t[1]; b.appendChild(g); } });
+      var sub = document.createElement("span"); sub.textContent = (s.emails.length > 1 ? s.emails.length + " addresses at " + s.domains.join(", ") : s.emails[0]) + " · " + s.subject;
+      who.appendChild(b); who.appendChild(sub);
+      if (s.otherNames && s.otherNames.length) { var al = document.createElement("span"); al.className = "mtAlso"; al.textContent = "Also as: " + s.otherNames.join(", ") + (s.moreNames ? " + " + s.moreNames + " more" : ""); who.appendChild(al); }
+      var n = document.createElement("span"); n.className = "mtN"; n.textContent = mtFmt(s.count);
+      row.appendChild(cb); row.appendChild(who); row.appendChild(n); list.appendChild(row);
+    });
+    $("mtListWrap").hidden = !v.senders.length;
+    mtBar();
+    clearTimeout(mt.timer);
+    if (v.scanning && !mt.el.hidden) mt.timer = setTimeout(loadMt, 1000);
+  }
+  function mtErr(e) { $("mtStatus").textContent = e.message; }
+  function mtCmd(body) { return A.api("/api/mailtidy", { body: body }).then(renderMt); }
+  function loadMt() { return A.api("/api/mailtidy").then(renderMt).catch(function () { $("mtStatus").textContent = "Couldn't reach Atlas."; }); }
+  $("mtOpen").addEventListener("click", function () { mt.el.hidden = false; mt.el.scrollTop = 0; loadMt(); });
+  $("closeMt").addEventListener("click", function () { mt.el.hidden = true; clearTimeout(mt.timer); });
+  $("mtScan").addEventListener("click", function () { mt.picked = {}; mtCmd({ action: "scan" }).catch(mtErr); });
+  $("mtAll").addEventListener("click", function () { ((mt.view && mt.view.senders) || []).forEach(function (s) { mt.picked[s.key] = true; }); renderMt(mt.view); });
+  $("mtNone").addEventListener("click", function () { mt.picked = {}; renderMt(mt.view); });
+  $("mtCount").addEventListener("click", function () {
+    $("mtCount").disabled = true; $("mtConfirmText").textContent = "Counting every inbox email from those senders...";
+    mtCmd({ action: "count", senders: mtPickedList() }).catch(function (e) { mtErr(e); mtBar(); });
+  });
+  $("mtYes").addEventListener("click", function () {
+    var token = $("mtYes").dataset.token; if (!token) return;
+    $("mtYes").disabled = true; $("mtConfirmText").textContent = "Archiving...";
+    mtCmd({ action: "archive", token: token }).catch(function (e) { mtErr(e); mtBar(); }).then(function () { $("mtYes").disabled = false; });
+  });
+  $("mtNo").addEventListener("click", function () { mtCmd({ action: "cancel" }).catch(mtErr); });
+
   /* ---------- settings ---------- */
   var settingsEl = $("settings");
   $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });

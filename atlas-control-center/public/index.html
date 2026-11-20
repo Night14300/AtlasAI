@@ -177,6 +177,21 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(
 .chip[aria-pressed="true"] { border-color: var(--dot); background: rgb(var(--dot-rgb) / .15); color: #fff; box-shadow: 0 0 14px rgb(var(--dot-rgb) / .25); }
 .chip:focus-visible { outline-offset: -2px; }
 .note { margin: 0; font-size: 12px; color: var(--dim); }
+/* email clean-up checklist */
+.mtList { display: grid; gap: 4px; }
+.mtRow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--deep); cursor: pointer; min-width: 0; }
+.mtRow:hover { border-color: var(--dim); }
+.mtRow.on { border-color: var(--accent); }
+.mtRow input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.mtWho { min-width: 0; display: grid; gap: 2px; }
+.mtWho b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtWho span { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtWho .mtAlso { white-space: normal; overflow-wrap: anywhere; font-style: italic; }
+.mtN { font-size: 13px; color: var(--dim); white-space: nowrap; text-align: right; }
+.mtTag { display: inline-block; margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); vertical-align: 1px; }
+.mtTag.edu { border-color: #c9a23a; color: #e3c46a; }
+.mtConfirm { padding: 10px 12px; border: 1px solid var(--accent); background: var(--deep); display: grid; gap: 8px; }
+.mtConfirm p { margin: 0; font-size: 14px; }
 
 @media (min-width: 600px) {
   .tag { font-size: 11px; }
@@ -371,6 +386,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <button class="ghost" id="modelsBtn" type="button" aria-expanded="false">Models</button>
         <button class="ghost" id="notesBtn" type="button" aria-expanded="false">Notes</button>
         <button class="ghost" id="voiceBtn" type="button" aria-expanded="false">Voice</button>
+        <button class="ghost" id="emailBtn" type="button" aria-expanded="false">Email</button>
         <button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button>
         <button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button>
         <button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button>
@@ -473,6 +489,24 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <label class="check"><input type="checkbox" id="fullAccess"> Full access mode</label>
           <p class="note">Off by default. When it is on, Atlas reads Gmail, Calendar and Todoist as much as a question needs, with no limit on how far back or ahead or how many emails, and does not ask first. It can only READ. Sending, adding, changing and deleting work exactly as before. A red "Full access" tag shows at the top while it is on.</p>
           <p class="note">To connect Todoist, add your token to config.json as "todoistToken" (Todoist, Settings, Integrations, Developer) and restart Atlas.</p>
+        </div>
+      </div>
+
+      <div class="states" id="emailPanel" hidden>
+        <div class="group stack">
+          <h2>Email clean-up</h2>
+          <p class="note">Atlas looks through your inbox for marketing and spam senders (Gmail's Promotions, plus anything with an unsubscribe link) and lists them. Tick the ones you want gone, press Archive selected, check the number, and approve. Every inbox email from those senders is archived: out of the inbox, still in All Mail, never deleted.</p>
+          <div class="row"><button class="btn" id="mtScan" type="button">Find marketing senders</button><span class="note" id="mtStatus" role="status"></span></div>
+        </div>
+        <div class="group stack" id="mtListWrap" hidden>
+          <h2>Senders</h2>
+          <div class="row"><button class="ghost" id="mtAll" type="button">Tick all</button><button class="ghost" id="mtNone" type="button">Untick all</button><span class="note" id="mtPicked"></span></div>
+          <div class="mtList" id="mtList"></div>
+          <div class="row"><button class="btn" id="mtCount" type="button" disabled>Archive selected</button></div>
+          <div class="mtConfirm" id="mtConfirm" hidden>
+            <p id="mtConfirmText"></p>
+            <div class="row"><button class="btn" id="mtYes" type="button">Archive</button><button class="ghost" id="mtNo" type="button">Cancel</button></div>
+          </div>
         </div>
       </div>
 

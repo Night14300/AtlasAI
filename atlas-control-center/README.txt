@@ -818,3 +818,23 @@ turning on Full access lets it archive every matching email at once (section 54)
 In Full access, if Atlas says an archive approval is ready but never actually made one, the server catches it and makes Atlas really
 ask (or tells you plainly that no approval is waiting). Asking to archive several senders at once ("archive everything from those
 senders") now becomes one approval covering all of them.
+
+
+56. EMAIL CLEAN-UP TAB
+The dashboard has an Email tab for clearing out marketing and spam senders yourself. On the phone it is in Settings, Email clean-up
+(the Archive button and the approval stay pinned to the bottom of the screen while you scroll):
+ 1. Press "Find marketing senders". Atlas searches your inbox for Gmail's Promotions and anything with an unsubscribe link (up to
+    the newest 2,000) and lists every sender with how many emails it found and an example subject. It only reads the From and
+    Subject lines. Tags show Promotions, Unsubscribe link, and College for .edu addresses, so school email is easy to leave alone.
+    A company that mails from several addresses is one row: every address on the same main domain (news@e.nytimes.com and
+    cooking@nytimes.com), and domains that send under the same name (nytimes.com and newyorktimes.com as "The New York Times").
+    Ticking it archives inbox email from those whole domains, so addresses the search didn't see are included too. People on
+    Gmail, Outlook, iCloud and similar, and newsletters on Substack and similar, stay one address each, so two unrelated people
+    on gmail.com are never joined.
+ 2. Tick the senders you want gone (Tick all / Untick all help), then press "Archive selected".
+ 3. Atlas counts EVERY inbox email from those senders, not just the ones it found, and asks "Archive 800 inbox emails from
+    2 senders?". Nothing moves until you press Archive. Cancel drops it. The approval only works once and lasts 10 minutes.
+ 4. Those emails are archived: out of the inbox, still in All Mail, never deleted. The chat notes what was archived and the
+    senders drop off the list. Press "Search again" to find more.
+This works without Full access, because you are choosing and approving every sender yourself; the model is not involved.
+It needs Gmail connected with permission to change email (Notes tab, Connect Google).

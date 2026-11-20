@@ -96,6 +96,9 @@ module.exports = function createGoogle(o) {
     const data = body ? JSON.stringify(body) : null;
     const r = await raw(method, url, Object.assign({ Authorization: "Bearer " + t }, data ? { "Content-Type": "application/json" } : {}), data);
     if (r.status === 401) { access = { token: null, exp: 0 }; throw new Error("Google rejected the sign-in. Press Connect Google again."); }
+    // Google also answers 403 when a per-minute quota is used up. That is "wait a minute", not a permission problem.
+    const why = r.json && r.json.error ? String(r.json.error.message || "") + " " + JSON.stringify(r.json.error.errors || "") : "";
+    if (r.status === 403 && /quota exceeded|rate ?limit|userRateLimitExceeded|rateLimitExceeded|too many/i.test(why)) throw new Error("Google says to slow down. Try again in a minute.");
     if (r.status === 403) throw new Error("Google says Atlas isn't allowed to do that" + (r.json && r.json.error && r.json.error.message ? " (" + String(r.json.error.message).slice(0, 100) + ")" : ".") + " Check that Gmail and Calendar are enabled in your Google Cloud project, and press Connect Google again.");
     if (r.status === 429) throw new Error("Google says to slow down. Try again in a minute.");
     if (r.status >= 400) throw new Error("Google said no (" + r.status + ")" + (r.json && r.json.error && r.json.error.message ? ": " + String(r.json.error.message).slice(0, 120) : "."));

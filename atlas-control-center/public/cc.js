@@ -138,6 +138,75 @@
   $("wxUnits").addEventListener("change", function () { wxSave({ units: $("wxUnits").value }); });
   $("wxProv").addEventListener("change", function () { wxSave({ provider: $("wxProv").value }); });
   $("wxAlerts").addEventListener("change", function () { wxSave({ alerts: $("wxAlerts").checked }); });
+  /* ---------- email clean-up: marketing senders -> checklist -> approve -> archive ---------- */
+  var mt = { picked: {}, view: null, timer: 0 };
+  function mtFmt(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function mtPickedList() { return Object.keys(mt.picked).filter(function (k) { return mt.picked[k]; }); }
+  function mtRenderPicked() {
+    var n = mtPickedList().length, emails = 0;
+    ((mt.view && mt.view.senders) || []).forEach(function (s) { if (mt.picked[s.key]) emails += s.count; });
+    $("mtPicked").textContent = n ? n + " ticked (" + mtFmt(emails) + "+ emails found so far)" : "";
+    $("mtCount").disabled = !n || !(mt.view && mt.view.modify) || !$("mtConfirm").hidden;
+    Array.prototype.forEach.call($("mtList").children, function (row) { row.classList.toggle("on", !!mt.picked[row.dataset.key]); });
+  }
+  function mtRender(v) {
+    mt.view = v;
+    var st = "";
+    if (!v.ready) st = "Connect Google with Gmail first (Notes tab).";
+    else if (v.scanning) st = v.total ? "Reading senders: " + mtFmt(v.done) + " of " + mtFmt(v.total) + " emails..." : "Searching your inbox...";
+    else if (v.error) st = v.error;
+    else if (v.last) st = v.last;
+    else if (v.scannedAt) st = "Found " + v.senders.length + " sender" + (v.senders.length === 1 ? "" : "s") + " in " + mtFmt(v.scanned) + " emails" + (v.more ? " (the newest " + mtFmt(v.scanned) + " only; run it again after archiving to find more)" : "") + "." + (v.missed ? " Gmail was busy, so " + mtFmt(v.missed) + " email" + (v.missed === 1 ? " wasn't" : "s weren't") + " read and " + (v.missed === 1 ? "isn't" : "aren't") + " counted here; search again to include them. Archiving still finds every email from a sender." : "");
+    if (v.ready && !v.modify) st += (st ? " " : "") + "To archive, Atlas needs permission to change email: press Connect Google again in the Notes tab.";
+    $("mtStatus").textContent = st;
+    $("mtScan").disabled = !v.ready || v.scanning;
+    $("mtScan").textContent = v.scannedAt ? "Search again" : "Find marketing senders";
+    var known = {}; v.senders.forEach(function (s) { known[s.key] = 1; });
+    Object.keys(mt.picked).forEach(function (k) { if (!known[k]) delete mt.picked[k]; });
+    var list = $("mtList"); list.textContent = "";
+    v.senders.forEach(function (s) {
+      var row = document.createElement("label"); row.className = "mtRow"; row.dataset.key = s.key; row.title = s.emails.join(", ");
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!mt.picked[s.key];
+      cb.addEventListener("change", function () { mt.picked[s.key] = cb.checked; mtHideConfirm(); mtRenderPicked(); });
+      var who = document.createElement("div"); who.className = "mtWho";
+      var b = document.createElement("b"); b.textContent = s.name || s.key;
+      [[s.edu, "College", "edu"], [s.promo, "Promotions", ""], [s.unsub, "Unsubscribe link", ""]].forEach(function (t) { if (t[0]) { var g = document.createElement("span"); g.className = "mtTag " + t[2]; g.textContent = t[1]; b.appendChild(g); } });
+      var sub = document.createElement("span"); sub.textContent = (s.emails.length > 1 ? s.emails.length + " addresses at " + s.domains.join(", ") : s.emails[0]) + " · " + s.subject;
+      who.appendChild(b); who.appendChild(sub);
+      if (s.otherNames && s.otherNames.length) { var al = document.createElement("span"); al.className = "mtAlso"; al.textContent = "Also as: " + s.otherNames.join(", ") + (s.moreNames ? " + " + s.moreNames + " more" : ""); who.appendChild(al); }
+      var n = document.createElement("span"); n.className = "mtN"; n.textContent = mtFmt(s.count);
+      row.appendChild(cb); row.appendChild(who); row.appendChild(n); list.appendChild(row);
+    });
+    $("mtListWrap").hidden = !v.senders.length;
+    if (v.pending) mtShowConfirm(v.pending); else mtHideConfirm();
+    mtRenderPicked();
+    clearTimeout(mt.timer);
+    if (v.scanning) mt.timer = setTimeout(loadMt, 1000);
+  }
+  function mtShowConfirm(p) {
+    $("mtConfirmText").textContent = "Archive " + mtFmt(p.n) + " inbox email" + (p.n === 1 ? "" : "s") + " from " + (p.senders.length === 1 ? p.senders[0] : p.senders.length + " senders") + "? They stay in All Mail." + (p.more ? " More match than this; only these " + mtFmt(p.n) + " would be archived." : "");
+    var fresh = $("mtConfirm").hidden;
+    $("mtYes").dataset.token = p.token; $("mtConfirm").hidden = false; $("mtCount").disabled = true;
+    if (fresh && $("mtConfirm").scrollIntoView) $("mtConfirm").scrollIntoView({ block: "nearest" });
+  }
+  function mtHideConfirm() { $("mtConfirm").hidden = true; delete $("mtYes").dataset.token; }
+  function mtErr(e) { $("mtStatus").textContent = e.message; }
+  function mtPost(body) { return A.api("/api/mailtidy", { body: body }).then(mtRender); }
+  function loadMt() { return A.api("/api/mailtidy").then(mtRender).catch(function () { $("mtStatus").textContent = "Couldn't load email clean-up."; }); }
+  $("mtScan").addEventListener("click", function () { mt.picked = {}; mtPost({ action: "scan" }).catch(mtErr); });
+  $("mtAll").addEventListener("click", function () { ((mt.view && mt.view.senders) || []).forEach(function (s) { mt.picked[s.key] = true; }); mtRender(mt.view); });
+  $("mtNone").addEventListener("click", function () { mt.picked = {}; mtRender(mt.view); });
+  $("mtCount").addEventListener("click", function () {
+    $("mtCount").disabled = true; $("mtStatus").textContent = "Counting every inbox email from those senders...";
+    mtPost({ action: "count", senders: mtPickedList() }).catch(function (e) { mtErr(e); mtRenderPicked(); });
+  });
+  $("mtYes").addEventListener("click", function () {
+    var token = $("mtYes").dataset.token; if (!token) return;
+    $("mtYes").disabled = true; $("mtStatus").textContent = "Archiving...";
+    mtPost({ action: "archive", token: token }).catch(mtErr).then(function () { $("mtYes").disabled = false; });
+  });
+  $("mtNo").addEventListener("click", function () { mtPost({ action: "cancel" }).catch(mtErr); });
+
   $("wxShow").addEventListener("click", function () { A.api("/api/weather", { body: { action: "show" } }).then(function (v) { renderWx(v); $("wxStatus").textContent = "Posted in the chat."; }).catch(function (e) { $("wxStatus").textContent = e.message; }); });
 
   /* ---------- morning summary ---------- */
@@ -232,7 +301,7 @@
   A.on("personality", function (d) { if (!persPanel.hidden) loadPers(); });
 
   /* ---------- panels ---------- */
-  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel");
+  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel"), emailBtn = $("emailBtn"), emailPanel = $("emailPanel");
   var panels = [
     { panel: statesPanel, btn: statesBtn, label: "States" },
     { panel: phonePanel, btn: phoneBtn, label: "Phone" },
@@ -242,7 +311,8 @@
     { panel: persPanel, btn: persBtn, label: "Personality" },
     { panel: workPanel, btn: workBtn, label: "Work" },
     { panel: morningPanel, btn: morningBtn, label: "Morning" },
-    { panel: weatherPanel, btn: weatherBtn, label: "Weather" }
+    { panel: weatherPanel, btn: weatherBtn, label: "Weather" },
+    { panel: emailPanel, btn: emailBtn, label: "Email" }
   ];
   function toggle(which) {
     var show = which.panel.hidden;
@@ -255,6 +325,7 @@
   voiceBtn.addEventListener("click", function () { if (toggle(panels[2])) V.refresh(); });
   modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
   weatherBtn.addEventListener("click", function () { if (toggle(panels[8])) loadWx(); });
+  emailBtn.addEventListener("click", function () { if (toggle(panels[9])) loadMt(); });
   morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
   workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });

@@ -1160,6 +1160,57 @@ async function runCalCall(c, r) {
     return { status: "Calendar problem.", content: "That didn't work: " + e.message + " Tell the person plainly." };
   }
 }
+/* ---------- Email tab: find marketing senders, tick some, approve, archive every inbox email from them ---------- */
+// The person drives this from the dashboard; the model is never involved. Two steps: "count" fixes the exact ids and
+// shows the number, and only "archive" with that token moves anything (out of the inbox only, still in All Mail).
+const TIDY_SCAN_CAP = 2000, TIDY_TOKEN_MS = 10 * 60 * 1000;
+const tidy = { scanning: false, done: 0, total: 0, senders: [], scannedAt: 0, scanned: 0, more: false, error: "", pending: null, last: "" };
+function tidyView() {
+  const pend = tidy.pending && Date.now() - tidy.pending.at < TIDY_TOKEN_MS ? tidy.pending : null;
+  return { ready: !!mailOn(), modify: !!google.status().gmailModify, scanning: tidy.scanning, done: tidy.done, total: tidy.total, senders: tidy.senders, scannedAt: tidy.scannedAt, scanned: tidy.scanned, missed: tidy.missed || 0, more: tidy.more, error: tidy.error, last: tidy.last,
+    pending: pend ? { token: pend.token, n: pend.ids.length, senders: pend.senders, more: pend.more } : null };
+}
+async function tidyAction(b) {
+  if (!mailOn()) throw new Error("Connect Google with Gmail first (Notes tab).");
+  if (b.action === "scan") {
+    if (!tidy.scanning) {
+      Object.assign(tidy, { scanning: true, done: 0, total: 0, error: "", pending: null, last: "" });
+      mail.marketingSenders(TIDY_SCAN_CAP, (d, t) => { tidy.done = d; tidy.total = t; })
+        .then((r) => Object.assign(tidy, { senders: r.senders, scanned: r.scanned, missed: r.missed || 0, more: r.more, scannedAt: Date.now() }))
+        .catch((e) => { tidy.error = "The search didn't finish: " + e.message; })
+        .then(() => { tidy.scanning = false; });
+    }
+    return tidyView();
+  }
+  if (b.action === "cancel") { tidy.pending = null; return tidyView(); }
+  if (!google.status().gmailModify) throw new Error("Atlas doesn't have permission to archive email. Press Connect Google again (Notes tab) and allow it.");
+  if (b.action === "count") {
+    // Only senders from the list Atlas found can be ticked. A company covers its whole domains plus every address seen.
+    const want = new Set((Array.isArray(b.senders) ? b.senders : []).map((x) => String(x).toLowerCase()));
+    const groups = tidy.senders.filter((s) => want.has(s.key));
+    if (!groups.length) throw new Error("Tick at least one sender from the list first.");
+    const terms = [].concat(...groups.map((g) => g.domains.concat(g.emails)));
+    const f = await mail.idsFromSenders(terms, BULK_ARCHIVE_CAP);
+    tidy.pending = f.ids.length ? { token: crypto.randomBytes(9).toString("hex"), ids: f.ids, keys: groups.map((g) => g.key), senders: groups.map((g) => g.name || g.key), more: f.more, at: Date.now() } : null;
+    const v = tidyView();
+    if (!f.ids.length) v.last = "None of those senders have email in your inbox any more, so there's nothing to archive.";
+    return v;
+  }
+  if (b.action === "archive") {
+    const pend = tidy.pending;
+    if (!pend || typeof b.token !== "string" || b.token !== pend.token) throw new Error("That approval is no longer valid. Tick the senders and press Archive selected again.");
+    if (Date.now() - pend.at > TIDY_TOKEN_MS) { tidy.pending = null; throw new Error("That approval waited too long. Press Archive selected again to recount."); }
+    tidy.pending = null;
+    const n = await mail.archiveMany(pend.ids);
+    const who = pend.senders.length === 1 ? pend.senders[0] : pend.senders.length + " senders";
+    tidy.last = "Archived " + n.toLocaleString("en-US") + " email" + (n === 1 ? "" : "s") + " from " + who + ". They are out of the inbox and still in All Mail.";
+    tidy.senders = tidy.senders.filter((s) => pend.keys.indexOf(s.key) < 0);
+    addMessage("event", tidy.last + (pend.senders.length > 1 ? " (" + pend.senders.join(", ") + ")" : ""));
+    return tidyView();
+  }
+  throw new Error("Unknown action.");
+}
+
 // Full access mode: find every inbox email matching a search and ask the person to approve archiving that exact set.
 // The ids are fixed now, so mail that arrives later is never swept up, and nothing moves until they tap Archive.
 const BULK_ARCHIVE_CAP = 5000;
@@ -2201,6 +2252,12 @@ const server = http.createServer((req, res) => {
         persist.settings(); weather.clearCache();
         json(res, 200, await weatherView(true));
       } catch (e) { json(res, 400, { error: e.message }); }
+    });
+  }
+  if (req.method === "GET" && p === "/api/mailtidy") return json(res, 200, tidyView());
+  if (req.method === "POST" && p === "/api/mailtidy") {
+    return readBody(req, res, async (b) => {
+      try { json(res, 200, await tidyAction(b || {})); } catch (e) { json(res, 400, { error: e.message }); }
     });
   }
   if (req.method === "GET" && p === "/api/morning") return json(res, 200, morningView());

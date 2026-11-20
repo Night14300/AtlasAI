@@ -147,13 +147,24 @@ module.exports = function createMail(o) {
 
   /* ---------- mass archive (Full access mode, after the person approves). Only ever removes the INBOX label. ---------- */
   // Every inbox email matching a Gmail search, up to cap. Only ids are fetched, so nothing is read.
+  // Gmail refuses when too much is asked at once or a per-minute quota is used up. Wait and try again, for up to about a
+  // minute in all, instead of failing a long job. Anything else (sign-in, permission) fails straight away.
+  async function patient(fn) {
+    const waits = [1, 2, 4, 8, 16, 30];
+    for (let t = 0; ; t++) {
+      try { return await fn(); } catch (e) {
+        if (t >= waits.length || !/slow down|Google said no \((?:429|5\d\d)\)/.test(e.message)) throw e;
+        await new Promise((r) => setTimeout(r, waits[t] * (o.retryMs || 1000)));
+      }
+    }
+  }
   async function inboxIds(query, cap) {
     const rest = oneLine(query, 1000).replace(/(^|\s)-?in:inbox\b/gi, " ").replace(/\s+/g, " ").trim();
     // Brackets keep "from:a OR from:b" inside the inbox as a whole.
     const q = "in:inbox" + (rest ? " " + (/\bOR\b|[{}]/.test(rest) && !/^\(.*\)$/.test(rest) ? "(" + rest + ")" : rest) : "");
     const ids = []; let page = "", more = false;
     do {
-      const l = await google.api("GET", base() + "/messages?maxResults=500&q=" + encodeURIComponent(q) + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
+      const l = await patient(() => google.api("GET", base() + "/messages?maxResults=500&q=" + encodeURIComponent(q) + (page ? "&pageToken=" + encodeURIComponent(page) : "")));
       for (const m of (l && l.messages) || []) { if (ids.length >= cap) { more = true; break; } if (ids.indexOf(String(m.id)) < 0) ids.push(String(m.id)); }
       page = l && l.nextPageToken ? String(l.nextPageToken) : "";
       if (page && ids.length >= cap) more = true;
@@ -171,10 +182,94 @@ module.exports = function createMail(o) {
     let done = 0;
     for (let i = 0; i < list.length; i += 1000) { // Gmail's batch limit
       const part = list.slice(i, i + 1000);
-      await google.api("POST", base() + "/messages/batchModify", { ids: part, removeLabelIds: ["INBOX"] });
+      await patient(() => google.api("POST", base() + "/messages/batchModify", { ids: part, removeLabelIds: ["INBOX"] })); // safe to repeat
       done += part.length;
     }
     return done;
   }
-  return { archive, markRead, inboxIds, peek, archiveMany, search, read, propose, answered, sweep, _mime: mime };
+  /* ---------- Email tab: find marketing senders, then every inbox email from the ones the person ticks ---------- */
+  // Promotions, plus anything with an unsubscribe line. Only headers are read, never the body.
+  async function marketingSenders(cap, progress) {
+    const f = await inboxIds("(category:promotions OR unsubscribe)", cap);
+    const by = new Map(); // one entry per address
+    let missed = 0;
+    // 10 at a time, waiting out "slow down". A sign-in or permission problem stops the search; any other single
+    // failure only skips that email, and the count of skipped ones is reported.
+    const meta = (id) => patient(() => google.api("GET", base() + "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe"))
+      .catch((e) => { if (/sign-in|isn't allowed/.test(e.message)) throw e; missed++; return null; });
+    for (let i = 0; i < f.ids.length; i += 10) {
+      const got = await Promise.all(f.ids.slice(i, i + 10).map(meta));
+      for (const m of got) {
+        if (!m) continue;
+        const from = header(m, "From"), addr = addrsIn(from)[0];
+        if (!addr) continue;
+        let s = by.get(addr);
+        if (!s) by.set(addr, s = { email: addr, names: {}, count: 0, subject: oneLine(header(m, "Subject"), 90) || "(no subject)", promo: false, unsub: false });
+        const name = oneLine(from.replace(/<[^>]*>/g, " ").replace(/["']/g, ""), 60);
+        if (name && name.toLowerCase() !== addr) s.names[name] = (s.names[name] || 0) + 1;
+        s.count++;
+        if ((m.labelIds || []).indexOf("CATEGORY_PROMOTIONS") >= 0) s.promo = true;
+        if (header(m, "List-Unsubscribe")) s.unsub = true;
+      }
+      if (progress) progress(Math.min(i + 10, f.ids.length), f.ids.length);
+    }
+    return { senders: groupSenders([...by.values()]), scanned: f.ids.length, missed, more: f.more };
+  }
+  // One company often mails from many addresses (nytdirect@nytimes.com, cooking@nytimes.com, news@e.newyorktimes.com).
+  // Addresses on the same main domain are one sender, and domains that send under the same name are joined too.
+  // Mail providers and newsletter platforms are shared by unrelated senders, so those stay one address each.
+  const SHARED_DOMAINS = /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|yandex|fastmail|hey|substack|beehiiv|mailchimpapp|mcsv|convertkit|ck|buttondown|ghost|medium|patreon|sendgrid|mailgun|amazonses|sparkpostmail|constantcontact|hubspotemail|klaviyomail|groups\.google|googlegroups)\.[a-z.]+$/;
+  const GENERIC_NAMES = /^(?:no ?reply|do ?not ?reply|info|news|newsletter|team|support|hello|hi|notifications?|alerts?|updates?|admin|mailer|marketing|sales|service|customer service|store|shop|deals|offers)$/;
+  function mainDomain(d) {
+    const p = d.split(".");
+    if (p.length > 2 && p[p.length - 1].length === 2 && /^(?:co|com|org|net|ac|gov|edu|ne|or)$/.test(p[p.length - 2])) return p.slice(-3).join(".");
+    return p.slice(-2).join(".");
+  }
+  function groupSenders(addrs) {
+    const parent = {}, find = (k) => { while (parent[k] !== k) k = parent[k] = parent[parent[k]]; return k; };
+    const join = (a, b) => { parent[a] = parent[a] || a; parent[b] = parent[b] || b; const x = find(a), y = find(b); if (x !== y) parent[y] = x; };
+    addrs.forEach((s) => {
+      const dom = s.email.split("@")[1], main = mainDomain(dom), shared = SHARED_DOMAINS.test(main) || SHARED_DOMAINS.test(dom);
+      s.dom = dom; s.main = main; s.shared = shared;
+      s.key = shared ? "a:" + s.email : "d:" + main;
+      join(s.key, s.key);
+      if (shared) return; // a person's or a newsletter's own name never joins two domains together
+      Object.keys(s.names).forEach((n) => {
+        const k = n.toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]+/g, " ").trim();
+        if (k.length >= 4 && !GENERIC_NAMES.test(k)) join(s.key, "n:" + k);
+      });
+    });
+    const groups = new Map();
+    addrs.forEach((s) => {
+      const root = find(s.key);
+      let g = groups.get(root);
+      if (!g) groups.set(root, g = { key: "", names: {}, emails: [], domains: [], count: 0, subject: s.subject, top: 0, promo: false, unsub: false, edu: false, shared: s.shared });
+      g.emails.push(s.email); g.count += s.count;
+      if (!s.shared && g.domains.indexOf(s.main) < 0) g.domains.push(s.main);
+      if (s.count > g.top) { g.top = s.count; g.subject = s.subject; }
+      Object.keys(s.names).forEach((n) => { g.names[n] = (g.names[n] || 0) + s.names[n]; });
+      g.promo = g.promo || s.promo; g.unsub = g.unsub || s.unsub; g.edu = g.edu || /\.edu$/.test(s.dom);
+    });
+    return [...groups.values()].map((g) => {
+      g.emails.sort(); g.domains.sort();
+      const ranked = Object.keys(g.names).sort((a, b) => g.names[b] - g.names[a] || a.length - b.length), name = ranked[0] || "";
+      // The key names exactly what gets archived: whole domains for a company, the one address otherwise.
+      g.key = g.shared ? g.emails[0] : g.domains.join(",");
+      const out = { key: g.key, name: name || (g.shared ? "" : g.domains[0]), email: g.shared ? g.emails[0] : "", emails: g.emails, domains: g.domains, otherNames: ranked.slice(1, 4), moreNames: Math.max(0, ranked.length - 4), count: g.count, subject: g.subject, promo: g.promo, unsub: g.unsub, edu: g.edu };
+      return out;
+    }).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+  }
+  // Every inbox email from these senders: exact addresses, or whole domains (which Gmail also matches on subdomains,
+  // and the addresses seen are passed too in case it doesn't). 15 to a search so the query stays short.
+  async function idsFromSenders(terms, cap) {
+    const list = [...new Set((terms || []).map((a) => String(a).toLowerCase()))].filter((a) => /^(?:[a-z0-9._%+\-]+@)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,}$/.test(a));
+    const ids = new Set(); let more = false;
+    for (let i = 0; i < list.length && !more; i += 15) {
+      const f = await inboxIds("from:(" + list.slice(i, i + 15).join(" OR ") + ")", cap - ids.size);
+      f.ids.forEach((id) => ids.add(id));
+      if (f.more || ids.size >= cap) more = true;
+    }
+    return { ids: [...ids], more };
+  }
+  return { archive, markRead, inboxIds, peek, archiveMany, marketingSenders, idsFromSenders, search, read, propose, answered, sweep, _mime: mime };
 };

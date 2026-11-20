@@ -7,8 +7,8 @@ Atlas is Quinn's personal assistant running on local Ollama (default model gemma
 - Emotions: normal and limp "angry" keep the original look. Only full-access angry is the aggressive red. No "Limp happy"-style labels.
 - Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
 - API keys live only in config.json. Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
-- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-51").
-- Add a numbered section to README.txt for every user-visible feature (last is 55).
+- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-55").
+- Add a numbered section to README.txt for every user-visible feature (last is 56).
 - Quinn's old install flow was "unzip over the folder". Working in place in this folder replaces that. Keep node_modules/ and data/ out of any zip.
 
 ## Run
@@ -27,7 +27,7 @@ Sections (search the `/* ---------- ... ---------- */` banners): storage layer (
 - Modes: rest mode (wantsRest, restWithReflection, goRest), full access (read-only wide limits), limp mode (offline). Emotions render in public/shared/holo.js.
 - `/api/send` order: busy checks -> weather -> morning -> work session -> rest -> normal chat.
 Modules: personality.js (growing personality: persona.txt foundation + data/personality-grown.md, versions, revert), weather.js (Open-Meteo default, NWS alerts, optional Google Weather key), calendar.js, google.js, mail.js, notes.js, todoist.js, web.js, files.js, pages.js, reservations.js, phone.js, voice.js, notifications.js (forwarded phone notifications: filtered, sorted by the model with no tools, and only acted on after approval).
-UI: public/index.html + cc.js (control center tabs incl. Personality, Work, Morning, Weather), public/m/ (phone PWA, network-first service worker), public/shared/atlas-client.js (SSE `fire(...)` handlers: personality, rated, session, morning).
+UI: public/index.html + cc.js (control center tabs incl. Personality, Work, Morning, Weather, Email clean-up via /api/mailtidy), public/m/ (phone PWA, network-first service worker), public/shared/atlas-client.js (SSE `fire(...)` handlers: personality, rated, session, morning).
 
 ## Features built
 ElevenLabs cloud voice (voice.js `elevenSay`, optional, config-only; falls back to local Kokoro) with v3 audio tags (styles + one-off cues like [laughs]; tagged sentences route to `elevenLabsTagModel`, default eleven_v3; tag lists duplicated in voice.js and public/shared/voice.js, keep in sync; prompt text from `voice.tagHelp()`), Personality that grows, Good/Bad reply rating + training export (/api/training-export), autonomous work sessions (default 30 min, no step limit, pings at milestones, approval for calls/texts, ping when finished; organizing only for now), morning summary, weather connector, rest mode with reflection, full access, notes, Todoist, Gmail, Google Calendar, web search, reservations/calls, voice, "Hey Atlas".
