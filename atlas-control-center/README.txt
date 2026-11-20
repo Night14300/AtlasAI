@@ -804,3 +804,14 @@ In Full access mode Atlas can archive lots of email at once. Ask things like "ar
  - One-by-one archiving and marking read also go up in Full access: 40 at a time and up to 500 in one reply (10 and 20 normally).
  - You still have to ask for it: Atlas will not archive anything unless your message asks to archive, clear or clean up email.
 Needs the gmail.modify permission (see the email tidying section). Outside Full access, nothing about archiving changes.
+
+
+55. ATLAS SAYS WHAT REALLY HAPPENED TO YOUR EMAIL
+When you ask Atlas to archive, clear, clean up or mark email read, its reply now ends with one line written by the server from what
+really happened, not from what the model says:
+  (Email changes in this reply: archived 10 emails.)
+  (Email changes in this reply: asked you to approve archiving 1,200 emails; nothing moves until you tap Archive.)
+  (No email was archived or changed in this reply.)
+So "I've cleaned up all your promotions" can no longer stand when nothing, or only some, was archived.
+Outside Full access, Atlas can archive at most 20 emails per reply. It is now told so, and to say how many it really did and that
+turning on Full access lets it archive every matching email at once (section 54).

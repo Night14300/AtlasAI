@@ -29,6 +29,15 @@ async function say(text) {
 
   let reply = await say("archive my promotions");
   ok("mass archive is not offered outside full access", !lines("mock14.log").some((x) => x.tools.indexOf("email_archive_all") >= 0) && /can't archive by search/.test(reply), reply);
+  ok("a reply that archived nothing says so", /\(No email was archived or changed in this reply\.\)$/.test(reply), reply);
+  ok("outside full access Atlas is told about the 20-email limit", lines("mock14.log").some((x) => x.u === "archive my promotions" && x.limitPrompt));
+  reply = await say("clean up my newsletters");
+  ok("a made-up clean-up with no tool is exposed", /tidy now\.\s+\(No email was archived or changed in this reply\.\)$/.test(reply), reply);
+  reply = await say("archive ten and claim all my promotions");
+  ok("archiving 10 and claiming all shows the real count", /archived all of your promotions\.\s+\(Email changes in this reply: archived 10 emails\.\)$/.test(reply) && singles().length === 10, reply);
+  reply = await say("clean up my notes");
+  ok("a clean-up that is not about email gets no email line", reply === "Your notes look tidy.", reply);
+  const before = singles().length;
 
   await req("POST", "/api/fullaccess", { on: true });
   reply = await say("archive all my promotions");
@@ -39,7 +48,8 @@ async function say(text) {
   ok("the approval shows the search and examples", p && /in:inbox category:promotions/.test(p.detail) && /Sale number 0/.test(p.detail) && /1,192 more/.test(p.detail), p && p.detail);
   ok("the search only looks in the inbox, through every page", lines("mock_google.log").filter((x) => x.search === "in:inbox category:promotions").map((x) => x.page).join() === "0,500,1000");
   ok("the model is told nothing is archived yet", /NOTHING has been archived yet/.test(reply), reply);
-  ok("nothing is archived before approval", !batches().length && !singles().length);
+  ok("the reply says it is waiting for approval", /\(Email changes in this reply: asked you to approve archiving 1,200 emails; nothing moves until you tap Archive\.\)$/.test(reply), reply);
+  ok("nothing is archived before approval", !batches().length && singles().length === before);
   ok("the approval is not marked as a phone-notification suggestion", p && !p.fromNotify);
 
   await req("POST", "/api/pings/" + p.id + "/answer", { choice: "Cancel" }); await sleep(400);
@@ -62,8 +72,8 @@ async function say(text) {
   ok("no matches means no approval", /No inbox emails match/.test(reply) && !(await pings()).some((x) => x.status === "open" && /Archive/.test(x.text)), reply);
 
   reply = await say("archive forty promotions");
-  const s = await until(() => singles().length >= 40 && singles());
-  ok("full access archives 40 ids at once", s && s.length === 40 && /Archived 40 emails/.test(reply), reply);
+  const s = await until(() => singles().length >= before + 40 && singles());
+  ok("full access archives 40 ids at once", s && s.length === before + 40 && /Archived 40 emails/.test(reply), reply);
 
   await req("POST", "/api/fullaccess", { on: false });
   console.log(bad ? bad + " failed" : "all passed"); process.exit(0);
