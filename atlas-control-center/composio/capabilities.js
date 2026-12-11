@@ -1,0 +1,105 @@
+"use strict";
+/*
+  What Atlas can do through Composio right now. Asked again on start and every few minutes (later: every heartbeat),
+  so connecting a new account in Composio makes its tools available on the next refresh with no code or config change.
+
+  It provides:
+    - a short capability summary for the system prompt (never full schemas)
+    - which services Atlas may reach through find_tools / run_tool
+    - cached tool schemas, the optional pinned tools, and a compact form of tool results for a small model
+*/
+const short = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n || 200);
+function firstSentence(s, n) { const t = short(s, 400); const m = /^(.{20,}?[.!?])\s/.exec(t + " "); return short(m ? m[1] : t, n || 110); }
+
+module.exports = function createCapabilities(o) {
+  // o.gateway; o.settings() -> composio section; o.mode(toolkit) -> "legacy" | "composio"
+  let state = { at: 0, error: null, connected: [], reconnect: [], pinned: [] };
+  const about = new Map();   // toolkit slug -> { name, line }
+  const schemas = new Map(); // tool slug -> { at, res }
+  let busy = null;
+
+  async function schemaOf(slug) {
+    slug = String(slug || "").trim().toUpperCase();
+    const hit = schemas.get(slug), ttl = o.settings().schemaCacheMinutes * 60000;
+    if (hit && Date.now() - hit.at < ttl) return hit.res;
+    const res = await o.gateway.getToolSchema(slug);
+    if (res.ok) { schemas.set(slug, { at: Date.now(), res }); if (schemas.size > 300) schemas.delete(schemas.keys().next().value); }
+    return res;
+  }
+
+  async function refresh() {
+    if (busy) return busy;
+    busy = (async () => {
+      const conns = await o.gateway.listConnections();
+      if (!conns.ok) { state = Object.assign({}, state, { at: Date.now(), error: conns.error }); return state; }
+      const tks = await o.gateway.listToolkits({ connected: true, all: true });
+      const names = {}; if (tks.ok) tks.data.forEach((t) => { names[t.slug] = t.name; });
+      const active = Array.from(new Set(conns.data.filter((c) => c.state === "active").map((c) => c.toolkit))).sort();
+      for (const slug of active) {
+        if (about.has(slug)) continue;
+        const i = await o.gateway.toolkitInfo(slug);
+        about.set(slug, { name: (i.ok && i.data.name) || names[slug] || slug, line: i.ok ? firstSentence(i.data.description) : "" });
+      }
+      const connected = active.map((slug) => ({ slug, name: (about.get(slug) || {}).name || names[slug] || slug, line: (about.get(slug) || {}).line || "", mode: o.mode(slug) }));
+      // A service needs reconnecting when it has an expired or failed account and no working one.
+      const reconnect = Array.from(new Set(conns.data.filter((c) => (c.state === "expired" || c.state === "failed") && active.indexOf(c.toolkit) < 0).map((c) => c.toolkit))).sort()
+        .map((slug) => ({ slug, name: (about.get(slug) || {}).name || names[slug] || slug }));
+      const pinned = [];
+      for (const slug of (o.settings().pinnedTools || []).slice(0, 8)) {
+        const sc = await schemaOf(slug);
+        if (sc.ok && active.indexOf(sc.data.toolkit) >= 0 && o.mode(sc.data.toolkit) === "composio") pinned.push(sc.data);
+      }
+      state = { at: Date.now(), error: null, connected, reconnect, pinned };
+      return state;
+    })();
+    try { return await busy; } finally { busy = null; }
+  }
+
+  // Services Atlas reaches with find_tools / run_tool (connected, and not still on the old built-in code).
+  function usable() { return state.connected.filter((c) => c.mode === "composio"); }
+  function usableSlugs() { return usable().map((c) => c.slug); }
+
+  function promptBlock() {
+    if (!state.at) return "";
+    const use = usable(), old = state.connected.filter((c) => c.mode !== "composio");
+    if (!use.length && !state.reconnect.length) return "";
+    const L = ["OUTSIDE SERVICES (through Composio). Connected: " + (state.connected.map((c) => c.name).join(", ") || "none") + "."];
+    use.forEach((c) => L.push("- " + c.name + (c.line ? ": " + c.line : "")));
+    if (old.length) L.push("For " + old.map((c) => c.name).join(", ") + " use your built-in tools, not find_tools.");
+    if (use.length) L.push("To use " + use.map((c) => c.name).join(", ") + ": call find_tools with a few words about the task, pick the best slug from the result, then call run_tool with that slug and arguments using exactly the input names find_tools showed. Never guess a slug. If run_tool reports an error, read it and fix the arguments or try another tool. list_connections shows what is connected." + (state.pinned.length ? " Some tools are also offered directly by their slug." : ""));
+    if (state.reconnect.length) L.push("Needs reconnecting (tell the person if they ask for it): " + state.reconnect.map((c) => c.name).join(", ") + ".");
+    return L.join("\n");
+  }
+
+  // Tool results can be huge (whole emails, long lists). Keep what a small model needs, within maxResultChars.
+  function compact(data, maxChars) {
+    const limit = maxChars || o.settings().maxResultChars;
+    const SKIP = /^(?:raw|payload|html|htmlBody|body_html|bodyHtml|attachments?Data|thumbnail|icon|logo|etag|kind|selfLink|iCalUID|sequence|nextSyncToken|next_sync_token|display_url|reminders|conferenceData|hangoutLink)$/i;
+    function walk(v, depth) {
+      if (v == null || v === "") return undefined;
+      if (typeof v === "string") { if (/^[A-Za-z0-9+/=_-]{400,}$/.test(v)) return "(encoded data left out)"; return v.length > 1500 ? v.slice(0, 1500) + "… (cut)" : v; }
+      if (typeof v !== "object") return v;
+      if (depth > 6) return "(nested data left out)";
+      if (Array.isArray(v)) {
+        const items = v.slice(0, 25).map((x) => walk(x, depth + 1)).filter((x) => x !== undefined);
+        if (v.length > 25) items.push("(" + (v.length - 25) + " more not shown)");
+        return items.length ? items : undefined;
+      }
+      const out = {};
+      Object.keys(v).forEach((k) => { if (SKIP.test(k)) return; const w = walk(v[k], depth + 1); if (w !== undefined && !(Array.isArray(w) && !w.length) && !(typeof w === "object" && !Array.isArray(w) && !Object.keys(w).length)) out[k] = w; });
+      return Object.keys(out).length ? out : undefined;
+    }
+    let text = JSON.stringify(walk(data, 0) || {});
+    if (text.length > limit) text = text.slice(0, limit) + "… (the rest was cut to fit; ask for fewer results or a narrower search if you need more)";
+    return text;
+  }
+
+  return {
+    refresh, schemaOf, usable, usableSlugs, promptBlock, compact,
+    state: () => state,
+    pinned: () => state.pinned,
+    isPinned: (name) => state.pinned.some((p) => p.slug === String(name || "").toUpperCase()),
+    nameOf: (slug) => { const c = state.connected.find((x) => x.slug === slug); return c ? c.name : slug; }
+  };
+};
+module.exports.firstSentence = firstSentence;

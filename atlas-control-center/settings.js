@@ -16,8 +16,14 @@ const DEFAULTS = {
     readRetries: 2,               // extra tries for READ-ONLY calls after a network failure (never for changes)
     searchLimit: 6,               // most tools returned by one find_tools search
     searchCacheSeconds: 120,      // how long the same search is answered from memory
-    pinnedTools: []               // tool slugs offered directly every turn (empty = off)
-  }
+    schemaCacheMinutes: 10,       // how long a tool's schema is kept before asking Composio again
+    refreshMinutes: 15,           // how often Atlas re-asks Composio what is connected (also on start)
+    maxResultChars: 6000,         // longest tool result handed to the model (bigger ones are shortened)
+    pinnedTools: []               // tool slugs offered directly every turn, max 8 (empty = off)
+  },
+  // TEMPORARY, removed in Step 5: which services still use Atlas's old built-in code ("legacy") and which go
+  // through Composio ("composio"). Each one is switched only after the side-by-side comparison on real data.
+  integrations: { todoist: "legacy", googlecalendar: "legacy", gmail: "legacy" }
 };
 
 function isObj(v) { return v && typeof v === "object" && !Array.isArray(v); }

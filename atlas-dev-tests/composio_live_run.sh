@@ -1,0 +1,12 @@
+# LIVE: real Ollama model and the real Composio account (read-only). The key is passed to the server process only, never printed.
+cd "$(dirname "$0")"; D=atlas-control-center
+REAL_CFG="$(cd .. && pwd)/atlas-control-center/config.json"
+cp $D/config.json config.bak; rm -rf $D/data $D/notes_test_vault; mkdir -p $D/data
+node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync("config.bak","utf8"));Object.assign(c,{ollamaUrl:"http://127.0.0.1:11434",model:"gemma4:26b",port:3122,voicePort:5122,webSearch:false,notesDir:"notes_test_vault"});fs.writeFileSync("'$D'/config.json",JSON.stringify(c))'
+printf '{"integrations":{"todoist":"composio","googlecalendar":"composio","gmail":"composio"}}' > $D/atlas-settings.json
+KEY="$(REAL_CFG="$REAL_CFG" node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.env.REAL_CFG,"utf8")).composioApiKey||""))}catch(e){}')"
+(cd $D; COMPOSIO_API_KEY="$KEY" ATLAS_NET=up ATLAS_VOICE_FAKE=1 node server.js >server.log 2>&1 & echo $! > ../srv.pid); unset KEY; sleep 4
+node composio_live_test.js
+kill $(cat srv.pid) 2>/dev/null; sleep 1
+grep -i "composio" $D/server.log | head -5
+cp config.bak $D/config.json; rm -rf $D/data $D/server.log $D/notes_test_vault $D/atlas-settings.json

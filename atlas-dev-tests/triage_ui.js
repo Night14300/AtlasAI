@@ -44,7 +44,7 @@ const hits = [];
   await p.click("#closeNotifs");
   p.once("dialog", (d) => d.dismiss()); await p.click("#rsBtn"); await p.waitForTimeout(400);
   ok("cancelling the confirmation does not restart", hits.length === 0);
-  ok("the app cache version was bumped", /atlas-m-51/.test(fs.readFileSync("atlas-control-center/public/m/sw.js", "utf8")));
+  ok("the app cache version was bumped", Number((/atlas-m-(\d+)/.exec(fs.readFileSync("atlas-control-center/public/m/sw.js", "utf8")) || [])[1]) >= 51);
   ok("no page errors", !errs.length, errs.join("; "));
   await b.close(); console.log(bad ? bad + " failed" : "all passed"); process.exit(0);
 })().catch((e) => { console.log("ERROR", e.message); process.exit(1); });

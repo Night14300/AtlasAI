@@ -122,11 +122,16 @@ module.exports = function createGateway(o) {
   // Only the required inputs and the few most useful optional ones, with short descriptions, so a small model copes.
   function trimSchema(schema, maxOptional) {
     const props = (schema && schema.properties) || {}, req = Array.isArray(schema && schema.required) ? schema.required.slice() : [];
-    const out = { required: req, inputs: {} };
+    const out = { required: req, inputs: {}, params: { type: "object", properties: {}, required: req.slice() } };
     const keep = (k) => {
       const p = props[k] || {};
       const t = p.type || (p.anyOf ? p.anyOf.map((x) => x.type).filter(Boolean).join("|") : "") || "any";
       out.inputs[k] = short((t + (p.enum ? " one of " + p.enum.slice(0, 8).join("/") : "") + (p.description ? ": " + p.description : "")), 160);
+      // a plain JSON schema for the same inputs, for tools offered to the model directly (pinned tools)
+      const js = { type: typeof p.type === "string" ? p.type : "string", description: short(p.description, 160) };
+      if (p.enum) js.enum = p.enum.slice(0, 20);
+      if (js.type === "array") js.items = p.items && typeof p.items.type === "string" ? { type: p.items.type } : { type: "string" };
+      out.params.properties[k] = js;
     };
     req.forEach(keep);
     Object.keys(props).filter((k) => req.indexOf(k) < 0).slice(0, maxOptional == null ? 4 : maxOptional).forEach(keep);
@@ -232,8 +237,19 @@ module.exports = function createGateway(o) {
     });
   }
 
+  // A service's name and what it is for, in one short line (used in Atlas's capability summary).
+  async function toolkitInfo(slug) {
+    slug = String(slug || "").trim().toLowerCase();
+    if (!/^[a-z0-9_-]{2,60}$/.test(slug)) return fail("That isn't a service name.", false, "bad_args");
+    return guarded(async (s, signal) => {
+      const t = await client.toolkits.get(slug, { signal });
+      const m = (t && t.meta) || {};
+      return result(true, { slug: t.slug || slug, name: t.name || slug, description: short(m.description, 300), toolsCount: m.toolsCount || 0, categories: (m.categories || []).map((c) => c.name).slice(0, 4) });
+    });
+  }
+
   function status() { return { configured: !!o.apiKey(), started: !!session, lastError, userId: S().userId }; }
   function clearCache() { searchCache.clear(); }
 
-  return { listToolkits, searchTools, getToolSchema, execute, listConnections, connect, status, clearCache, _explain: explain, _trimSchema: trimSchema };
+  return { listToolkits, searchTools, getToolSchema, execute, listConnections, connect, toolkitInfo, status, clearCache, _explain: explain, _trimSchema: trimSchema };
 };

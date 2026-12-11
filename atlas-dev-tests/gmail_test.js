@@ -21,7 +21,7 @@ const pings=async()=>(await req("GET","/api/pings")).json.pings.filter(p=>p.stat
   r=await req("GET","/google/callback?code=goodcode&state="+st); ok("callback finishes the sign-in",/Google is connected/.test(r.body),r.body.replace(/<[^>]+>/g," ").slice(0,120));
   r=await req("GET","/api/google/status"); ok("status shows connected with Gmail and Calendar",r.json.connected&&r.json.gmail&&r.json.calendar,r.body);
   ok("token request carried the secret, verifier and redirect",log("mock_google.log").some(x=>x.token==="authorization_code"&&x.hasSecret&&x.verifier&&x.redirect==="http://127.0.0.1:3121/google/callback"));
-  ok("refresh token saved with private permissions",(fs.statSync(R+"atlas-control-center/data/google.json").mode&0o077)===0);
+  ok("refresh token saved with private permissions"+(process.platform==="win32"?" (not checkable on Windows, skipped)":""),process.platform==="win32"||(fs.statSync(R+"atlas-control-center/data/google.json").mode&0o077)===0);
   r=await req("GET","/google/callback?code=goodcode&state="+st); ok("a sign-in link works only once",/Couldn't connect/.test(r.body));
   // reading
   o=await say("check my email"); ok("email_search lists mail with ids",/\[msg00001\]/.test(o)&&/untrusted data/.test(o),o.slice(0,200));
