@@ -838,3 +838,16 @@ The dashboard has an Email tab for clearing out marketing and spam senders yours
     senders drop off the list. Press "Search again" to find more.
 This works without Full access, because you are choosing and approving every sender yourself; the model is not involved.
 It needs Gmail connected with permission to change email (Notes tab, Connect Google).
+
+57. NEW HOLOGRAM CORE: PISTON FACETS
+The center of the hologram (dashboard and phone) is now a ball of 80 flat tiles instead of the old glowing disc and eye ring.
+The dust cloud and ribbons around it are unchanged. The tiles never bend; they only slide in and out like pistons:
+ - Speaking: the tiles move with Atlas's real voice. Each speech clip's loudness is measured as it plays, so loud syllables
+   push tiles out and pauses let them settle. With the voice off, the tiles follow a made-up speaking rhythm while a reply
+   streams in.
+ - Talk mode: while Atlas is hearing you, the tiles move with your voice from the microphone.
+ - Thinking, scanning and similar: a band of raised tiles sweeps round the ball.
+ - Emotions: sad sinks the tiles in, angry and anxious make them rattle, and a tap pushes them out with each emotion's
+   own tap reaction. Limp mode and Offline drop tiles out and flicker.
+ - Drag to turn the whole hologram, as before.
+The sound still plays the normal way; measuring it never mutes or delays the voice.

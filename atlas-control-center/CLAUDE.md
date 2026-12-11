@@ -7,8 +7,8 @@ Atlas is Quinn's personal assistant running on local Ollama (default model gemma
 - Emotions: normal and limp "angry" keep the original look. Only full-access angry is the aggressive red. No "Limp happy"-style labels.
 - Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
 - API keys live only in config.json. Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
-- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-55").
-- Add a numbered section to README.txt for every user-visible feature (last is 56).
+- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-56").
+- Add a numbered section to README.txt for every user-visible feature (last is 57).
 - Quinn's old install flow was "unzip over the folder". Working in place in this folder replaces that. Keep node_modules/ and data/ out of any zip.
 
 ## Run
@@ -24,7 +24,7 @@ Sections (search the `/* ---------- ... ---------- */` banners): storage layer (
 - `r.untrusted`: once web/email/attachment/foreign-calendar content is read, action tools are blocked for that run. Sessions go read-only the same way.
 - `maxRounds()`: 5 normal, unlimited in full access (Stop ends it; repeat guard and step trimming in doWeb/round), 30 in sessions.
 - Guards/nudges: claimsUnbackedChange, ungrounded, aboutCalTodo (ACK regex so "Thanks" doesn't trigger a re-check), stripCheckApology, gemmaClean (strips the leaked `thought` label).
-- Modes: rest mode (wantsRest, restWithReflection, goRest), full access (read-only wide limits), limp mode (offline). Emotions render in public/shared/holo.js.
+- Modes: rest mode (wantsRest, restWithReflection, goRest), full access (read-only wide limits), limp mode (offline). Emotions render in public/shared/holo.js (core = piston facets: 80 tiles driven by voice level from voice.js `V.level()` / listen.js `T.level()`).
 - `/api/send` order: busy checks -> weather -> morning -> work session -> rest -> normal chat.
 Modules: personality.js (growing personality: persona.txt foundation + data/personality-grown.md, versions, revert), weather.js (Open-Meteo default, NWS alerts, optional Google Weather key), calendar.js, google.js, mail.js, notes.js, todoist.js, web.js, files.js, pages.js, reservations.js, phone.js, voice.js, notifications.js (forwarded phone notifications: filtered, sorted by the model with no tools, and only acted on after approval).
 UI: public/index.html + cc.js (control center tabs incl. Personality, Work, Morning, Weather, Email clean-up via /api/mailtidy), public/m/ (phone PWA, network-first service worker), public/shared/atlas-client.js (SSE `fire(...)` handlers: personality, rated, session, morning).
