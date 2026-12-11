@@ -8,6 +8,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@composio/core": "0.34.0",
     "mammoth": "1.8.0",
     "pdfjs-dist": "4.10.38",
     "web-push": "3.6.7",
