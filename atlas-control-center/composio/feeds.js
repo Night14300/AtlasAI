@@ -59,10 +59,10 @@ function line(item, fields) {
 
 module.exports = function createFeeds(o) {
   // o.gateway; o.connected(toolkit) -> true when the service is connected
-  async function read(feed, now) {
+  async function read(feed, now, source) {
     const toolkit = String(feed.slug || "").split("_")[0].toLowerCase();
     if (!o.connected(toolkit)) return { skipped: true };
-    const r = await o.gateway.execute(feed.slug, fill(feed.args || {}, stamps(now)), { maxTier: "green" });
+    const r = await o.gateway.execute(feed.slug, fill(feed.args || {}, stamps(now)), { maxTier: "green", source: source || "auto" });
     if (!r.ok) return { title: feed.title, error: r.error, lines: [feed.title + ": couldn't read it (" + short(r.error, 140) + ")"] };
     const items = itemsOf(r.data, feed.itemsAt), lim = Number(feed.limit) || 12;
     const lines = items.slice(0, lim).map((it) => line(it, feed.show)).filter(Boolean);

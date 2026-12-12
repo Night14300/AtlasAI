@@ -21,6 +21,14 @@ const DEFAULTS = {
     maxResultChars: 6000,         // longest tool result handed to the model (bigger ones are shortened)
     pinnedTools: []               // tool slugs offered directly every turn, max 8 (empty = off)
   },
+  // Composio calls (tool runs and searches; Composio's free plan allows 10,000 a month). Over a limit a call is refused
+  // before anything is sent. Approved actions are counted but never stopped. The call log keeps argument NAMES only.
+  limits: {
+    dailyCalls: 400,              // all calls in a day (about 12,000 a month at most)
+    dailyAutoCalls: 150,          // calls Atlas makes on its own in a day (heartbeat, morning summary, work sessions)
+    perTickCalls: 25,             // calls in one heartbeat tick
+    logMaxKb: 2048                // the call log (data/composio-calls.jsonl) starts a new file past this size
+  },
   chat: {
     maxSteps: 8                   // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },

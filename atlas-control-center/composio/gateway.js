@@ -180,6 +180,10 @@ module.exports = function createGateway(o) {
     const toolkits = Array.isArray(opts.toolkits) && opts.toolkits.length ? opts.toolkits.map((t) => String(t).toLowerCase()) : null;
     const key = JSON.stringify([query.toLowerCase(), toolkits]), hit = searchCache.get(key);
     if (hit && Date.now() - hit.at < S().searchCacheSeconds * 1000) return hit.res;
+    const why = blocked(opts);
+    if (why) { U.refused(); note({ kind: "refused", slug: null, ok: false, code: "limit", source: opts.source, tickId: opts.tickId, error: why }); return fail(why, false, "limit"); }
+    if (U) U.count(opts);
+    const t0 = Date.now();
     const res = await guarded(async (s, signal) => {
       const r = await s.search(Object.assign({ query }, toolkits ? { toolkits } : {}), { signal });
       if (r && r.success === false) return fail("Composio couldn't search: " + short(r.error, 160), true, "search_failed");
@@ -201,6 +205,7 @@ module.exports = function createGateway(o) {
       const connections = ((r && r.toolkitConnectionStatuses) || []).map((c) => ({ toolkit: String(c.toolkit).toLowerCase(), connected: !!c.hasActiveConnection, paid: !!c.instantAccount }));
       return result(true, { tools, guidance, plan, pitfalls, connections });
     }, { retries: 0 });
+    note({ kind: "search", ok: res.ok, code: res.code, ms: Date.now() - t0, source: opts.source, tickId: opts.tickId, error: res.error });
     if (res.ok) { searchCache.set(key, { at: Date.now(), res }); if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value); }
     return res;
   }
@@ -239,6 +244,11 @@ module.exports = function createGateway(o) {
   }
   const apprMs = () => Math.max(1, Number(o.tierSettings && o.tierSettings().approvalMinutes) || 120) * 60000;
 
+  // Usage limits and the call log (composio/usage.js). Optional, so the gateway also works without them.
+  const U = o.usage || null;
+  const blocked = (opts) => (U ? U.check(opts || {}) : null);
+  function note(e) { if (U) U.log(e); }
+
   // Run a tool. Every call is classified first (composio/tiers.js) and the tier is enforced here, whatever the prompt says:
   //   green -> runs; yellow -> runs (the caller tells the person); red -> does NOT run: an approval record is made and returned.
   // opts.untrusted: content from other people or the web was read earlier in this task (raises yellow to red when set up so).
@@ -257,7 +267,7 @@ module.exports = function createGateway(o) {
     if (unknown.length) return fail(slug + " has no input called " + unknown.join(", ") + ". Its inputs are: " + known.slice(0, 40).join(", ") + ". Use exactly these names.", false, "bad_args");
     const t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
     const meta = { tier: t.tier, tierReason: t.reason, toolkit: sc.data.toolkit, toolName: sc.data.name };
-    if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta);
+    if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) { note({ kind: "refused", slug, tier: t.tier, ok: false, code: "tier_blocked", source: opts.source, tickId: opts.tickId, args: a, error: "above " + opts.maxTier }); return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta); }
     // opts.forceApproval: never run now, whatever the tier; make an approval the person confirms (used where a screen of
     // Atlas's own shows the exact count first, like the Email clean-up tab).
     if (t.tier === "red" || opts.forceApproval) {
@@ -265,9 +275,15 @@ module.exports = function createGateway(o) {
       const target = await previewTarget(slug, sc.data, a).catch(() => null);
       approvals[id] = { slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target, created: Date.now(), used: false };
       saveApprovals();
+      note({ kind: "approval", slug, tier: t.tier, ok: true, code: "needs_approval", source: opts.source, tickId: opts.tickId, args: a });
       return Object.assign(fail("This is a RED action (" + t.reason + "), so it needs the person's approval before it can run. Nothing has happened yet.", false, "needs_approval"), meta, { approval: { id, slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target } });
     }
+    const why = blocked(opts);
+    if (why) { U.refused(); note({ kind: "refused", slug, tier: t.tier, ok: false, code: "limit", source: opts.source, tickId: opts.tickId, args: a, error: why }); return Object.assign(fail(why, false, "limit"), meta); }
+    const t0 = Date.now();
+    if (U) U.count(opts);
     const out = await run(slug, a, t.tier === "green");
+    note({ kind: "run", slug, tier: t.tier, ok: out.ok, code: out.code, ms: Date.now() - t0, source: opts.source, tickId: opts.tickId, args: a, error: out.error });
     return Object.assign(out, meta);
   }
   // What a RED action would affect, so the approval can show a real title instead of an opaque id. Generic: for
@@ -313,7 +329,11 @@ module.exports = function createGateway(o) {
     if (ap.used) return fail("That approval was already used.", false, "approval_used");
     if (Date.now() - ap.created > apprMs()) { ap.used = true; ap.outcome = "expired"; saveApprovals(); return fail("That approval request expired. Ask Atlas again if you still want it.", false, "approval_expired"); }
     ap.used = true; ap.outcome = "approved"; ap.answered = Date.now(); saveApprovals();
+    // The person approved this exact action, so the daily limits count it but never stop it.
+    const t0 = Date.now();
+    if (U) U.count({ source: "approved" });
     const out = await run(ap.slug, ap.args, false);
+    note({ kind: "run", slug: ap.slug, tier: "red", ok: out.ok, code: out.code, ms: Date.now() - t0, source: "approved", args: ap.args, error: out.error });
     ap.result = out.ok ? "done" : out.error; saveApprovals();
     return Object.assign(out, { tier: "red", toolkit: ap.toolkit, toolName: ap.name, slug: ap.slug });
   }
@@ -368,8 +388,8 @@ module.exports = function createGateway(o) {
     });
   }
 
-  function status() { return { configured: !!o.apiKey(), started: !!session, lastError, userId: S().userId }; }
+  function status() { return { configured: !!o.apiKey(), started: !!session, lastError, userId: S().userId, usage: U ? U.stats() : null }; }
   function clearCache() { searchCache.clear(); }
 
-  return { listToolkits, searchTools, getToolSchema, execute, runApproved, cancelApproval, approvalInfo, tierOf, tierOfFresh, listTools, listConnections, connect, toolkitInfo, status, clearCache, _explain: explain, _trimSchema: trimSchema };
+  return { scrub, listToolkits, searchTools, getToolSchema, execute, runApproved, cancelApproval, approvalInfo, tierOf, tierOfFresh, listTools, listConnections, connect, toolkitInfo, status, clearCache, _explain: explain, _trimSchema: trimSchema };
 };

@@ -890,3 +890,15 @@ What changed in behaviour:
 You can now remove from config.json: googleClientId, googleClientSecret, todoistToken, emailsPerDay and emailFooter. You can
 delete data/google.json (the old Google sign-in), remove "Atlas" at myaccount.google.com/permissions, and delete the OAuth
 client (or the whole Google Cloud project, if nothing else uses it). Composio's own sign-in is used instead.
+
+60. COMPOSIO CALL LIMITS AND THE CALL LOG
+Every call Atlas makes to an outside service through Composio is counted and logged.
+ - Limits (atlas-settings.json, "limits"): 400 calls a day in all, 150 a day for work Atlas does on its own (morning summary,
+   work sessions, and the heartbeat to come), and 25 per heartbeat round. Past a limit, a call is refused before anything is
+   sent, and Atlas says so. Actions you approved still run. Composio's free plan allows 10,000 calls a month, and 400 a day
+   keeps you under it. Only tool runs and searches count; checking what is connected doesn't.
+ - The call log is data/composio-calls.jsonl: one line per call with the time, the tool, its tier, whether it worked, how long
+   it took and who asked (chat, you, approved, morning, session, heartbeat). Arguments are logged by name only, never their
+   values, so email text, addresses, titles and search words stay out of it. It starts a new file past 2 MB.
+ - Check it against your account any time with: node tools/composio-check.js (read-only; add --tiers to list every tool of
+   each connected service with its tier).

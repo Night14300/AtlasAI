@@ -65,7 +65,7 @@ module.exports = function createMailTidy(o) {
     const sc = S().scan, cap = S().scanCap, by = new Map();
     let page = "", seen = 0, more = false;
     do {
-      const r = await o.gateway.execute(sc.slug, Object.assign({}, sc.args, page ? { [sc.pageArg]: page } : {}), { maxTier: "green" });
+      const r = await o.gateway.execute(sc.slug, Object.assign({}, sc.args, page ? { [sc.pageArg]: page } : {}), { maxTier: "green", source: "user" });
       if (!r.ok) throw new Error(r.error);
       const list = (r.data && r.data.messages) || [];
       for (const m of list) {
@@ -95,7 +95,7 @@ module.exports = function createMailTidy(o) {
     for (let i = 0; i < list.length && !more; i += 15) {
       let page = "";
       do {
-        const r = await o.gateway.execute(ls.slug, Object.assign({}, ls.args, { [ls.queryArg]: "in:inbox from:(" + list.slice(i, i + 15).join(" OR ") + ")" }, page ? { [ls.pageArg]: page } : {}), { maxTier: "green" });
+        const r = await o.gateway.execute(ls.slug, Object.assign({}, ls.args, { [ls.queryArg]: "in:inbox from:(" + list.slice(i, i + 15).join(" OR ") + ")" }, page ? { [ls.pageArg]: page } : {}), { maxTier: "green", source: "user" });
         if (!r.ok) throw new Error(r.error);
         for (const m of (r.data && r.data.messages) || []) { if (ids.size >= cap) { more = true; break; } ids.add(String(m.id || m.messageId)); }
         page = pageOf(r.data);
@@ -108,7 +108,7 @@ module.exports = function createMailTidy(o) {
   async function proposeArchive(ids) {
     const ar = S().archive, out = [];
     for (let i = 0; i < ids.length; i += ar.batch) {
-      const r = await o.gateway.execute(ar.slug, Object.assign({}, ar.args, { [ar.idsArg]: ids.slice(i, i + ar.batch) }), { forceApproval: true });
+      const r = await o.gateway.execute(ar.slug, Object.assign({}, ar.args, { [ar.idsArg]: ids.slice(i, i + ar.batch) }), { forceApproval: true, source: "user" });
       if (r.code !== "needs_approval") { out.forEach((id) => o.gateway.cancelApproval(id)); throw new Error(r.error || "Couldn't prepare the archive."); }
       out.push(r.approval.id);
     }

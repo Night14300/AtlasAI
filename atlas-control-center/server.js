@@ -101,7 +101,9 @@ const weather = createWeather({ cfg, settings: () => store.settings.weather });
 const settings = createSettings(path.join(root, "atlas-settings.json"), path.join(dataDir, "atlas-settings-defaults.json"));
 const composioKey = () => String(cfg.composioApiKey || process.env.COMPOSIO_API_KEY || "").trim();
 const tiers = require("./composio/tiers")({ settings: () => settings.get().tiers, overridesFile: path.join(root, "tier-overrides.json") });
-const gateway = createGateway({ apiKey: composioKey, settings: () => settings.get().composio, tiers, tierSettings: () => settings.get().tiers, dataDir });
+// Call limits and the call log (composio/usage.js); the log keeps argument names only, never values.
+const usage = require("./composio/usage")({ countsFile: path.join(dataDir, "composio-usage.json"), logFile: path.join(dataDir, "composio-calls.jsonl"), settings: () => settings.get().limits, scrub: (t) => gateway.scrub(t) });
+const gateway = createGateway({ apiKey: composioKey, settings: () => settings.get().composio, tiers, tierSettings: () => settings.get().tiers, usage, dataDir });
 const caps = createCapabilities({ gateway, settings: () => settings.get().composio, mode: () => "composio" });
 // A service counts as reachable when it is connected through Composio (and the internet is up).
 const connectedTo = (tk) => netState.up && caps.state().connected.some((c) => c.slug === tk);
@@ -443,7 +445,7 @@ async function generateMorning(source) {
     }
     // Calendar, to-dos and email come from the feeds in atlas-settings.json (read-only, straight from the services).
     for (const f of morningFeeds()) {
-      const got = await feeds.read(f, now).catch((e) => ({ title: f.title, error: e.message, lines: [f.title + ": couldn't read it (" + e.message + ")"] }));
+      const got = await feeds.read(f, now, "morning").catch((e) => ({ title: f.title, error: e.message, lines: [f.title + ": couldn't read it (" + e.message + ")"] }));
       if (got.skipped) continue;
       if (!got.error) anyOk = true;
       if (!got.error && !got.count && f.empty === "") continue; // an empty optional section (like Tomorrow) is left out
@@ -962,7 +964,7 @@ async function runAction(name, vars) {
   if (!act) throw new Error("There is no action called " + name + " in atlas-settings.json.");
   const fillIn = (v) => (typeof v === "string" ? v.replace(/\{(\w+)\}/g, (m, k) => (vars[k] == null ? "" : String(vars[k]))) : v);
   const args = {}; Object.keys(act.args || {}).forEach((k) => { const v = fillIn(act.args[k]); if (v !== "" && v != null) args[k] = v; });
-  let r = await gateway.execute(act.slug, args);
+  let r = await gateway.execute(act.slug, args, { source: "user" });
   if (r.code === "needs_approval") r = await gateway.runApproved(r.approval.id);
   if (!r.ok) throw new Error(r.error);
   return r;
@@ -1024,7 +1026,7 @@ async function runComposioCall(c, r) {
       const m = caps.usable().find((x) => x.name.toLowerCase().replace(/[\s_-]+/g, "") === svc || x.slug.indexOf(svc) === 0);
       svc = m ? m.slug : "";
     }
-    const res = await gateway.searchTools(String(a.query || ""), { toolkits: svc ? [svc] : allowed });
+    const res = await gateway.searchTools(String(a.query || ""), { toolkits: svc ? [svc] : allowed, source: r.session ? "session" : "chat" });
     if (!res.ok) return { status: "Tool search failed.", content: "find_tools failed: " + res.error + (res.retryable ? " You can try once more." : "") };
     const tools = res.data.tools.filter((t) => allowed.indexOf(t.toolkit) >= 0);
     if (!tools.length) return { status: "No matching tools.", content: "No tool matched \"" + short(a.query, 80) + "\" in " + (svc ? caps.nameOf(svc) : caps.usable().map((x) => x.name).join(", ")) + ". Try different words, or tell the person it can't be done with what is connected." };
@@ -1051,7 +1053,7 @@ async function runComposioCall(c, r) {
   const pre = gateway.tierOf(slug, sc.data.toolkit, args, { untrusted: r.untrusted });
   if (pre.tier === "yellow" && (r.changes || []).length >= settings.get().tiers.maxChangesPerReply) return { status: "Change limit reached.", content: "That's already " + r.changes.length + " changes in one reply, the most allowed. Tell the person what you changed and ask whether to continue." };
   emit("working", { id: r.id, text: "Using " + svcName + "." });
-  const out = await gateway.execute(slug, args, { untrusted: !!r.untrusted });
+  const out = await gateway.execute(slug, args, { untrusted: !!r.untrusted, source: r.session ? "session" : "chat" });
   // Reading another person's text (email, invitations) means no action tools for the rest of this reply. Trusted services
   // (the person's own to-do list) don't count.
   if (out.tier === "green" && settings.get().tiers.trustedToolkits.indexOf(sc.data.toolkit) < 0) r.untrusted = true;
@@ -2307,6 +2309,10 @@ const server = http.createServer((req, res) => {
     // ?refresh=1 asks Composio again right away (at most every 4 seconds), e.g. while waiting for a sign-in to finish.
     if (new URL(req.url, "http://x").searchParams.get("refresh") && Date.now() - lastRefresh > 4000) return refreshCapabilities().then(send, send);
     return send();
+  }
+  if (req.method === "GET" && p === "/api/composio/log") { // today's call counts and limits, and the newest call log entries (argument names only)
+    const n = Math.max(1, Math.min(500, Number(new URL(req.url, "http://x").searchParams.get("n")) || 50));
+    return json(res, 200, { usage: usage.stats(), entries: usage.recent(n) });
   }
   if (req.method === "GET" && p === "/api/composio/browse") { // every service Composio offers, or those matching ?q=
     if (!gateway.status().configured) return json(res, 400, { error: "Composio isn't set up yet: add composioApiKey to config.json and restart Atlas." });
