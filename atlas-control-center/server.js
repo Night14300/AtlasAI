@@ -19,6 +19,7 @@ const createPersonality = require("./personality");
 const createJournal = require("./journal");
 const createActivity = require("./activity");
 const createHeartbeat = require("./heartbeat");
+const createAskGate = require("./askgate");
 const createWeather = require("./weather");
 const createSettings = require("./settings");
 const createGateway = require("./composio/gateway");
@@ -116,6 +117,8 @@ const mailtidy = createMailTidy({ gateway, settings: () => settings.get().emailT
 const activity = createActivity({ file: path.join(dataDir, "activity.jsonl"), scrub: (t) => gateway.scrub(t), onEntry: (e) => emit("activity", e) });
 // Atlas's journal (journal.js) in <notes>/journal; the harness decides when it is written and shows it in every call.
 const journal = createJournal({ notesDir: notes.dir, dataDir, settings: () => settings.get().journal, log: (k, t) => activity.log(k, t) });
+// The ask gate (askgate.js): Atlas tries to solve things itself before handing them back to the person.
+const askgate = createAskGate({ settings: () => settings.get().askGate, statsFile: path.join(dataDir, "gate-stats.json"), log: (k, t) => activity.log(k, t) });
 const journalFolderOf = (title) => { const f = String(settings.get().journal.folder || "journal").toLowerCase(); return String(title || "").replace(/\\/g, "/").replace(/^\/+/, "").trim().toLowerCase().split("/")[0] === f; };
 const persist = {
   history() { if (store.history.length > cfg.historyLimit) store.history = store.history.slice(-cfg.historyLimit); save("history.json", store.history); },
@@ -1387,6 +1390,7 @@ function buildSystem() {
     "If asked to show or demonstrate your emotions, call show_emotions (it plays every state on your face), then say in a sentence what you did. Do not say you cannot show them. " +
     "If the person tells you to rest, sleep, power down or go into rest mode, call rest_mode and say a short goodbye; your models unload until their next message. " +
     "Write your reply on the next line. Never explain this line. Example of a complete reply:\n[state:happy]\nDone. I added it to your list." +
+    (settings.get().askGate.on && !(run && run.spoken) ? "\n\nSolve problems yourself before handing them back. Before asking the person anything about a task, think of three ways to resolve it with your own tools and try the cheapest; if a tool fails, read the exact error and try a different way. Ask the person only when something can't be undone, costs money, involves another person, or is a preference only they know. Then say what you tried, what failed and what you recommend, and ask one yes/no question." : "") +
     "\n\nReply directly to the person. Never write notes to yourself, reasoning, or lines starting with // or \"Since...\". Never say something is on their calendar, in Todoist, in their notes or in their email unless a tool result in this reply showed it; to compare two sources, look up both first, then answer from what the results say." +
     (netState.up ? "" : "\n\nLIMP MODE: the internet is down right now, so every online function is temporarily disabled: web search, reading web pages, email, Google Calendar, Todoist, finding and booking restaurants, and calls. Chatting, notes, reminders and your memory still work. If the person asks for something online, tell them briefly it is off until the internet is back, which will happen by itself. Do not pretend to do it.") +
     "\n\n" + voice.tagHelp() +
@@ -1700,6 +1704,55 @@ function startChat(sessionMode) {
     finish((text && text.trim() ? text.trim() + "\n\n" : "") + "Here's " + meta.title + ". Built with " + model + ".");
   }
 
+  // Failed tool attempts (ask gate): the exact error goes back to Atlas; the same failing call is not run twice; after
+  // askGate.attempts different failures Atlas must stop and escalate.
+  const FAILED = /^(?:run_tool failed|[A-Z][A-Z0-9_]+ failed:|run_tool needs these inputs|That didn't work|That failed|The lookup failed|I couldn't)/;
+  const attemptKey = (c) => c.function.name + " " + JSON.stringify(parseArgs(c));
+  function attemptBefore(c) {
+    const prev = (r.fails || {})[attemptKey(c)];
+    if (!prev) return null;
+    askgate.noteRepeat(c.function.name);
+    return "Not run: you already tried exactly this (same tool, same inputs) and it failed with: " + prev + " Doing it again would fail the same way. Try a different approach: change the inputs, use a different tool, or look the item up first.";
+  }
+  function attemptAfter(c, content) {
+    content = String(content == null ? "" : content);
+    if (!settings.get().askGate.on || !FAILED.test(content)) return content;
+    r.fails = r.fails || {}; r.fails[attemptKey(c)] = short(content, 300);
+    const n = Object.keys(r.fails).length, max = Math.max(1, Number(settings.get().askGate.attempts) || 4);
+    if (n >= max) {
+      if (!r.failOut) { r.failOut = true; askgate.noteAttemptsUsed(n); }
+      return content + "\n\nThat was attempt " + n + " of " + max + ", and every approach so far failed. Stop trying now. Give your final answer: what you tried, what failed (with the exact error), your recommendation, and one yes/no question for the person.";
+    }
+    return content + "\n\n(Attempt " + n + " of " + max + " failed. Read the exact error above, then try a different approach.)";
+  }
+  // The ask gate on a reply that hands the problem back (or an ask_user call): send Atlas back, or escalate properly.
+  async function runGate(text, gateCall, gateText) {
+    r.gateChecks = (r.gateChecks || 0) + 1;
+    emit("working", { id: r.id, text: "Checking whether I can sort this out myself." });
+    const ask = (messages, schema) => chatOnce({ model: store.settings.model, messages, format: schema, temperature: 0.2, maxTokens: 700, noWake: true });
+    const g = await askgate.check(ask, contextMessages().concat(r.extra), gateCall ? "(ask_user) " + gateText : (r.raw || text), !!r.failOut, { tried: r.rounds > 0, n: r.gateChecks });
+    if (!one(g.form.tried) && r.rounds > 0) g.form.tried = toolTrace(r).map((t) => t.name + (t.result ? " (" + short(t.result, 90) + ")" : "")).join("; "); // what it really ran
+    if (r.aborted) return finish("");
+    if (!g.escalate && g.done) { askgate.noteAllowed(gateText); return complete(text); }
+    if (!g.escalate) {
+      if (r.gateChecks < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) && r.rounds < maxRounds() - 1) {
+        askgate.noteSentBack((g.lookupFirst ? "[look it up first] " : "") + gateText); r.gateSentBack = true; r.rounds++;
+        r.extra.push({ role: "assistant", content: r.raw || text });
+        r.extra.push({ role: "user", content: askgate.sendBackNote(g) });
+        return round();
+      }
+      g.escalate = true; g.reason = "attempts_used"; // sent back as often as allowed and still stuck
+    }
+    const e = askgate.escalation(g, gateText);
+    askgate.noteEscalated(g.reason, e.question);
+    createPing(e.card, ["Yes", "No"], { gate: true });
+    r.gateSentBack = false;
+    const out = r.spoken ? "I need your call on one thing. " + (one(g.form.recommendation) ? "I'd suggest: " + one(g.form.recommendation, 200) + " " : "") + e.question
+      : changeFacts(e.text, r);
+    finish(out);
+  }
+  function one(s, n) { return short(s, n || 300); }
+  function complete(text) { const note = handleToolCalls(r, text); if (note !== null) text = note; finish(text); }
   async function doWeb(calls) {
     r.rounds++;
     const webCalls = calls.filter(isInfoCall).slice(0, fullOn() ? 6 : 3);
@@ -1712,11 +1765,13 @@ function startChat(sessionMode) {
     for (const c of webCalls) {
       if (r.aborted) break;
       const a = parseArgs(c);
+      const tried = attemptBefore(c);
+      if (tried) { r.extra.push({ role: "tool", tool_name: c.function.name, content: tried }); continue; }
       if (isComposioName(c.function.name)) {
         if (c.function.name === "find_tools") emit("working", { id: r.id, text: "Looking for the right tool." });
         const o8 = await runComposioCall(c, r).catch((e) => ({ status: "Tool problem.", content: "That failed: " + e.message + " Tell the person plainly." }));
         emit("working", { id: r.id, text: o8.status });
-        r.extra.push({ role: "tool", tool_name: c.function.name, content: o8.content });
+        r.extra.push({ role: "tool", tool_name: c.function.name, content: attemptAfter(c, o8.content) });
         continue;
       }
       if (WEATHER_NAMES[c.function.name]) {
@@ -1735,17 +1790,18 @@ function startChat(sessionMode) {
       if (NOTES_NAMES[c.function.name]) {
         const o2 = runNotesCall(c, r.untrusted);
         emit("working", { id: r.id, text: o2.status });
-        r.extra.push({ role: "tool", tool_name: c.function.name, content: o2.content });
+        r.extra.push({ role: "tool", tool_name: c.function.name, content: attemptAfter(c, o2.content) });
         continue;
       }
       emit("working", { id: r.id, text: c.function.name === "web_search" ? "Searching the web for “" + String(a.query || "").slice(0, 60) + "”."
         : c.function.name === "find_restaurant" ? "Looking up " + String(a.name || "the restaurant").slice(0, 50) + "." : "Reading a web page." });
       const out = await runWebCall(c);
-      r.extra.push({ role: "tool", tool_name: c.function.name, content: out.content });
+      r.extra.push({ role: "tool", tool_name: c.function.name, content: attemptAfter(c, out.content) });
     }
     if (r.aborted) return finish("");
     if (r.session && sess && sess.doneReport) return finish(sess.doneReport);
-    if (r.forceAnswer) r.extra.push({ role: "user", content: "SYSTEM NOTE: you keep making the same call and getting the same result. Stop calling tools. Give your final answer now from what you have, and say plainly what you could not finish. Do not mention this note." });
+    if (r.failOut && !r.failOutSaid) { r.failOutSaid = true; r.forceAnswer = true; }
+    else if (r.forceAnswer) r.extra.push({ role: "user", content: "SYSTEM NOTE: you keep making the same call and getting the same result. Stop calling tools. Give your final answer now from what you have, and say plainly what you could not finish. Do not mention this note." });
     else if (r.repeats >= 2) r.extra.push({ role: "user", content: "SYSTEM NOTE: you have now made this exact call " + (r.repeats + 1) + " times in a row and the result does not change. Do not repeat it. Try something different, or give your final answer if you are done. Do not mention this note." });
     if (fullOn() && !r.session) { r.steps = (r.steps || 0) + 1; if (r.steps % 10 === 0) emit("working", { id: r.id, text: "Still working. Step " + r.steps + ". Press Stop to end it." }); }
     round();
@@ -1881,6 +1937,13 @@ function startChat(sessionMode) {
         if (!r.session && composioOn() && !(r.approvals || []).length && !callsOf(r, text).calls.length && claimsPendingApproval(text)) text = "I didn't actually set that up, so nothing is waiting for your approval and nothing was sent or changed. Please ask me again.";
         if (!r.session && !callsOf(r, text).calls.length) text = changeFacts(stripFactLines(text), r); // a fact line the model wrote itself is never trusted
         if (r.nudged || r.approvalNudged) text = stripCheckApology(text);
+        if (!r.session) {
+          const gateCall = callsOf(r, text).calls.find((c) => c && c.function && c.function.name === "ask_user");
+          const gateText = gateCall ? String(parseArgs(gateCall).question || "") : stripFactLines(text);
+          const needs = settings.get().askGate.on && (r.failOut || askgate.applies(gateText, lastUserText(), r.rounds > 0 || !!gateCall)) && (r.gateChecks || 0) < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) + 1;
+          if (needs && !r.gateEscalated) { r.gateEscalated = r.failOut; runGate(text, gateCall, gateText).catch((e) => { activity.log("gate", "The gate check failed: " + e.message); complete(text); }); return; }
+          if (r.gateSentBack) { r.gateSentBack = false; askgate.noteResolved(lastUserText()); }
+        }
         const note = handleToolCalls(r, text);
         if (note !== null) text = note;
       }
@@ -1970,6 +2033,7 @@ function answerPing(id, choice) {
   emit("pingupdate", publicPing(p));
   if (p.notifyId) notifications.answered(p.notifyId, choice).catch((e) => console.warn("Notification action failed: " + e.message));
   else addMessage("event", "You answered \"" + choice + "\" to: " + p.text);
+  if (p.gate && !run && !sess && !resting && live.online && store.settings.model) setTimeout(() => { if (!run && !sess && !resting) startChat(); }, 300); // Atlas carries on with your answer
   if (p.reservationId) reservations.answered(p.reservationId, choice);
   if (p.composioApproval) { // a RED action through Composio: only this tap can make it run, exactly as it was shown
     const id = p.composioApproval, what = p.actionLabel || "that action";
@@ -2350,6 +2414,7 @@ const server = http.createServer((req, res) => {
       json(res, 200, Object.assign(journal.view(), { busy: jBusy, pending: !!(jKind || jQueue.length), activity: activity.recent(15, "journal"), message: msg }));
     });
   }
+  if (req.method === "GET" && p === "/api/gate") return json(res, 200, askgate.stats());
   if (req.method === "GET" && p === "/api/heartbeat") return json(res, 200, Object.assign(heartbeat.view(), { autonomyOn: autonomyOn() }));
   if (req.method === "POST" && p === "/api/heartbeat") {
     return readBody(req, res, async (b) => {

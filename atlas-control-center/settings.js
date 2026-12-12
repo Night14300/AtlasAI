@@ -76,8 +76,16 @@ const DEFAULTS = {
       { title: "Unread email from the last day", slug: "GMAIL_FETCH_EMAILS", args: { query: "in:inbox is:unread newer_than:1d", max_results: 10, include_payload: false, verbose: false }, show: ["sender", "subject"], empty: "No new unread email.", limit: 10 }
     ]
   },
+  // The ask gate (askgate.js): before Atlas hands a task back to you, it must list three ways to solve it itself and try
+  // the cheapest. It may only ask you when something is irreversible, costs money, involves another person, or is your
+  // personal preference; then it says what it tried, what failed, what it recommends, and asks one yes/no question.
+  askGate: {
+    on: true,
+    attempts: 4,                  // different failed tool attempts in one reply before Atlas must stop and escalate
+    maxChecksPerReply: 2          // times one reply can be sent back to try again before it escalates
+  },
   chat: {
-    maxSteps: 8                 // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8                // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.

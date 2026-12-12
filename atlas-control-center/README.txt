@@ -941,3 +941,17 @@ Atlas now works a little on its own between conversations.
    automatic morning summary at once, until you switch it back on), the heartbeat status with Run a tick now, the recent
    ticks, and the activity log (everything Atlas did on its own, from data/activity.jsonl).
  - Settings: atlas-settings.json, "heartbeat" (every setting is explained there). Set a limit to 0 for "none".
+
+63. THE ASK GATE (ATLAS TRIES BEFORE IT ASKS)
+Atlas no longer hands problems back to you when it could solve them itself.
+ - When a reply on a task asks you something or hands the problem back (or Atlas tries to send you a question card),
+   it first fills in a hidden check: three ways it could solve it with its own tools, and the cheapest one. Unless the
+   issue can't be undone, costs money, involves another person, or is a preference only you know, it is sent back to try
+   the cheapest way. If it hasn't tried anything yet and the cheapest way is a lookup, it always looks first.
+ - Tool errors: Atlas gets the exact error and tries a different approach. The same failing call is never run twice,
+   and after 4 different failed attempts it must stop and ask you.
+ - When it does ask, the message always says what it tried, what failed, what it recommends, and one yes/no question.
+   The question is also a Yes/No card on your phone. One tap answers it, and Atlas carries on from your answer.
+ - Optional offers after a finished task ("Want me to add eggs too?") and casual chat are left alone.
+ - Every decision is in the activity log (Autonomy tab), and the counts (sent back, solved alone, escalated and why)
+   are in the Autonomy tab from Step 11 on. Settings: atlas-settings.json, "askGate".
