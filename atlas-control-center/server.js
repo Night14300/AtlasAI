@@ -1150,12 +1150,34 @@ function composioToolDefs() {
   return COMPOSIO_TOOLS.concat(caps.pinned().map((p) => ({ type: "function", function: { name: p.slug, description: short(p.description, 300) + " (" + caps.nameOf(p.toolkit) + ")", parameters: p.params } })));
 }
 function short(s, n) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n); }
-async function refreshCapabilities() {
-  if (!gateway.status().configured || !netState.up) return;
-  const before = JSON.stringify(caps.state().connected.map((c) => c.slug + c.mode));
-  const s = await caps.refresh().catch((e) => ({ error: e.message }));
-  if (s.error) return console.warn("Composio: couldn't refresh what is connected: " + s.error);
-  if (JSON.stringify(s.connected.map((c) => c.slug + c.mode)) !== before) console.log("Composio: connected " + (s.connected.map((c) => c.slug + (c.mode === "legacy" ? " (old code)" : "")).join(", ") || "nothing") + (s.reconnect.length ? "; needs reconnecting: " + s.reconnect.map((c) => c.slug).join(", ") : ""));
+// Connection health: runs on start, on every refresh (later: every heartbeat) and right after a tool hits an expired sign-in.
+// A service whose sign-in expired gets ONE short phone ping and a chat note, instead of failing silently; the warning resets once
+// it is reconnected.
+const health = load("composio-health.json", { warned: {} });
+let refreshing = null, lastRefresh = 0;
+function refreshCapabilities() {
+  if (!gateway.status().configured || !netState.up) return Promise.resolve(caps.state());
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const before = JSON.stringify(caps.state().connected.map((c) => c.slug + c.mode));
+    const s = await caps.refresh().catch((e) => ({ error: e.message }));
+    lastRefresh = Date.now();
+    if (s.error) { console.warn("Composio: couldn't refresh what is connected: " + s.error); return s; }
+    if (JSON.stringify(s.connected.map((c) => c.slug + c.mode)) !== before) console.log("Composio: connected " + (s.connected.map((c) => c.slug + (c.mode === "legacy" ? " (old code)" : "")).join(", ") || "nothing") + (s.reconnect.length ? "; needs reconnecting: " + s.reconnect.map((c) => c.slug).join(", ") : ""));
+    let changed = false;
+    s.reconnect.forEach((c) => {
+      if (health.warned[c.slug]) return;
+      health.warned[c.slug] = Date.now(); changed = true;
+      console.log("Composio: " + c.slug + " needs reconnecting");
+      addMessage("event", c.name + " needs reconnecting: its sign-in expired, so Atlas can't use it. Open Connections and press Reconnect.");
+      sendPush({ title: "Atlas", body: c.name + " needs reconnecting. Open Connections to fix it.", url: "/m/" });
+    });
+    Object.keys(health.warned).forEach((slug) => { if (s.connected.some((c) => c.slug === slug)) { delete health.warned[slug]; changed = true; } });
+    if (changed) save("composio-health.json", health);
+    emit("connections", { at: s.at });
+    return s;
+  })();
+  return refreshing.finally(() => { refreshing = null; });
 }
 // "Todoist: Create Task (content: Buy milk, due_string: tomorrow)": what an action is, in a line the person can read.
 function actionLabel(svcName, toolName, args) {
@@ -1224,6 +1246,7 @@ async function runComposioCall(c, r) {
     (r.approvals = r.approvals || []).push(label); r.looked = true; // a real tool call happened
     return { status: "Asked for approval.", content: "This is a RED action (" + out.tierReason + "), so it did NOT happen. The person has been sent an approval request for: " + label + ". Tell them it is waiting for their OK. Never say it was done or sent." };
   }
+  if (!out.ok && (out.code === "auth_expired" || out.code === "no_connection")) refreshCapabilities(); // warn now, not at the next refresh
   if (!out.ok) return { status: svcName + " problem.", content: slug + " failed: " + out.error + (out.code === "bad_args" ? " Check the input names and values and try again." : out.retryable ? " This may work if you try once more." : " Try a different approach, or tell the person plainly what went wrong.") };
   r.looked = true; // a real lookup or change happened, so a reply about this data is grounded
   const data = caps.compact(out.data, fullOn() ? Math.max(settings.get().composio.maxResultChars, 20000) : 0);
@@ -2127,7 +2150,7 @@ function answerPing(id, choice) {
   if (p.composioApproval) { // a RED action through Composio: only this tap can make it run, exactly as it was shown
     const id = p.composioApproval, what = p.actionLabel || "that action";
     if (choice === "Approve") gateway.runApproved(id)
-      .then((res) => addMessage("event", res.ok ? "Done, as you approved: " + what + "." : "You approved it, but it didn't work: " + res.error))
+      .then((res) => { if (!res.ok && (res.code === "auth_expired" || res.code === "no_connection")) refreshCapabilities(); addMessage("event", res.ok ? "Done, as you approved: " + what + "." : "You approved it, but it didn't work: " + res.error); })
       .catch((e) => addMessage("event", "You approved it, but it didn't work: " + e.message));
     else { gateway.cancelApproval(id); addMessage("event", "Declined, so nothing was done: " + what + "."); }
   }
@@ -2634,9 +2657,28 @@ const server = http.createServer((req, res) => {
     return json(res, 404, { error: "Not found" });
   }
   if (req.method === "GET" && p === "/api/composio/status") { // what is connected through Composio (never the key)
-    const st = caps.state(), g = gateway.status();
-    return json(res, 200, { configured: g.configured, lastError: g.lastError, refreshedAt: st.at || null, error: st.error || null,
-      connected: st.connected.map((c) => ({ slug: c.slug, name: c.name, mode: c.mode, about: c.line })), reconnect: st.reconnect, pinned: st.pinned.map((x) => x.slug) });
+    const send = () => {
+      const st = caps.state(), g = gateway.status();
+      return json(res, 200, { configured: g.configured, internet: netState.up, lastError: g.lastError, refreshedAt: st.at || null, error: st.error || null,
+        connected: st.connected.map((c) => ({ slug: c.slug, name: c.name, mode: c.mode, about: c.line })), reconnect: st.reconnect, pinned: st.pinned.map((x) => x.slug),
+        services: (st.services || []).map((c) => ({ slug: c.slug, name: c.name, state: c.state, mode: c.mode, about: c.line })) });
+    };
+    // ?refresh=1 asks Composio again right away (at most every 4 seconds), e.g. while waiting for a sign-in to finish.
+    if (new URL(req.url, "http://x").searchParams.get("refresh") && Date.now() - lastRefresh > 4000) return refreshCapabilities().then(send, send);
+    return send();
+  }
+  if (req.method === "GET" && p === "/api/composio/browse") { // every service Composio offers, or those matching ?q=
+    if (!gateway.status().configured) return json(res, 400, { error: "Composio isn't set up yet: add composioApiKey to config.json and restart Atlas." });
+    const q = String(new URL(req.url, "http://x").searchParams.get("q") || "").trim().slice(0, 60);
+    return gateway.listToolkits(q ? { search: q } : {}).then((r) => r.ok
+      ? json(res, 200, { items: r.data.slice(0, 50).map((t) => ({ slug: t.slug, name: t.name, connected: t.connected, noAuth: t.noAuth })) })
+      : json(res, 502, { error: r.error }));
+  }
+  if (req.method === "POST" && p === "/api/composio/connect") { // a Composio sign-in link for one service
+    return readBody(req, res, (b) => {
+      const tk = String(b.toolkit || "").trim().toLowerCase();
+      gateway.connect(tk).then((r) => r.ok ? json(res, 200, { url: r.data.url, toolkit: tk }) : json(res, 400, { error: r.error }));
+    });
   }
   if (req.method === "GET" && p === "/api/todoist/status") {
     if (!local) return json(res, 403, { error: "Only from the control center on the PC." });

@@ -268,6 +268,9 @@
   function mtCmd(body) { return A.api("/api/mailtidy", { body: body }).then(renderMt); }
   function loadMt() { return A.api("/api/mailtidy").then(renderMt).catch(function () { $("mtStatus").textContent = "Couldn't reach Atlas."; }); }
   $("mtOpen").addEventListener("click", function () { mt.el.hidden = false; mt.el.scrollTop = 0; loadMt(); });
+  var connEl = $("connections"), conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "btn plain", isOpen: function () { return !connEl.hidden; } });
+  $("connOpen").addEventListener("click", function () { connEl.hidden = false; connEl.scrollTop = 0; conn.open(); });
+  $("closeConn").addEventListener("click", function () { connEl.hidden = true; conn.close(); });
   $("closeMt").addEventListener("click", function () { mt.el.hidden = true; clearTimeout(mt.timer); });
   $("mtScan").addEventListener("click", function () { mt.picked = {}; mtCmd({ action: "scan" }).catch(mtErr); });
   $("mtAll").addEventListener("click", function () { ((mt.view && mt.view.senders) || []).forEach(function (s) { mt.picked[s.key] = true; }); renderMt(mt.view); });

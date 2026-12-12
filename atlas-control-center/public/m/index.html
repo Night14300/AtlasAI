@@ -56,6 +56,17 @@ body {
 #mailtidy > .inner { padding-bottom: 16px; }
 #mtListWrap[hidden] { display: none !important; }
 .mtList { display: grid; gap: 6px; }
+.connList { display: grid; gap: 6px; }
+.connRow { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.connInfo { display: grid; gap: 2px; min-width: 0; }
+.connInfo small { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.connRight { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-start; }
+.connInfo small.connLegacy { color: var(--text); opacity: .75; }
+#connSearch { height: 44px; padding: 0 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line); font: 16px var(--mono); }
+.connPill { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.connPill.ok { border-color: rgb(var(--accent-rgb) / .8); color: var(--accent); }
+.connPill.bad { border-color: #e2554f; color: #ff8a84; }
+.connNote { margin: 0; font-size: 13px; color: var(--dim); }
 .mtRow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; min-width: 0; }
 .mtRow.on { border-color: var(--accent); background: rgb(var(--accent-rgb) / .08); }
 .mtRow input { margin: 0; width: 22px; height: 22px; accent-color: var(--accent); }
@@ -282,6 +293,7 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
     <div class="row" style="display:block"><div><strong>Work session</strong><small id="wsNote">Give Atlas a goal and let it work on its own. It pings you at milestones and when it is done.</small></div>
       <textarea id="wsGoal" rows="3" maxlength="2000" placeholder="What should Atlas work on?" aria-label="Work session goal" style="width:100%;box-sizing:border-box;margin-top:8px;font-size:16px"></textarea>
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><label style="font-size:13px">Minutes <input id="wsMin" type="number" min="1" max="720" value="30" style="width:64px;font-size:16px"></label><button class="btn" id="wsStart" type="button">Start</button><button class="btn plain" id="wsStop" type="button" hidden>Stop</button></div></div>
+    <div class="row"><div><strong>Connections</strong><small id="connNote">Gmail, Calendar, Todoist and any other service Atlas can reach. Reconnect or add services here.</small></div><button class="btn plain" id="connOpen" type="button">Open</button></div>
     <div class="row"><div><strong>Email clean-up</strong><small>Find marketing and spam senders, tick the ones you want gone, and archive all their email.</small></div><button class="btn plain" id="mtOpen" type="button">Open</button></div>
     <div class="row"><div><strong>Notification manager</strong><small>Suggestions from forwarded notifications, and setup.</small></div><button class="btn plain" id="nmOpen" type="button">Open</button></div>
     <div class="row"><div><strong>Clear conversation</strong><small>Removes the chat history on the PC.</small></div><button class="btn plain" id="clearBtn" type="button">Clear</button></div>
@@ -303,6 +315,19 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
     <p>Send to: <span id="nmUrl" style="word-break:break-all;user-select:all;color:var(--text)">address not found yet</span></p>
     <p>Atlas reads every app you forward. Choose the apps in MacroDroid. Banking, password and login-code notifications are always dropped. Ignored, cleared and attention-only notifications stay on your phone and are not listed here.</p>
     <button class="btn" id="closeNotifs" type="button">Done</button>
+  </div>
+</div>
+
+<div class="sheet" id="connections" hidden>
+  <div class="inner">
+    <h2>Connections</h2>
+    <p>Atlas reaches your outside services through Composio. Connect a service here and Atlas can use it right away. What Atlas reads and does in them passes through Composio's servers.</p>
+    <p id="connStatus" role="status">Checking...</p>
+    <div class="connList" id="connList"></div>
+    <h3>Add a service</h3>
+    <div style="display:flex;gap:8px"><input id="connSearch" placeholder="Search, like github or notion" maxlength="60" aria-label="Search services" autocomplete="off" style="flex:1;min-width:0;font-size:16px"><button class="btn" id="connGo" type="button">Search</button></div>
+    <div class="connList" id="connResults"></div>
+    <button class="btn plain" id="closeConn" type="button">Done</button>
   </div>
 </div>
 
@@ -328,6 +353,7 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
 
 <script src="../shared/holo.js"></script>
 <script src="../shared/atlas-client.js"></script>
+<script src="../shared/connections-ui.js"></script>
 <script src="../shared/voice.js"></script>
 <script src="../shared/listen.js"></script>
 <script src="../shared/reservations-ui.js"></script>

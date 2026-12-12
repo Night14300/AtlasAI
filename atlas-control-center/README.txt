@@ -851,3 +851,19 @@ The dust cloud and ribbons around it are unchanged. The tiles never bend; they o
    own tap reaction. Limp mode and Offline drop tiles out and flicker.
  - Drag to turn the whole hologram, as before.
 The sound still plays the normal way; measuring it never mutes or delays the voice.
+
+58. CONNECTIONS PANEL (COMPOSIO)
+Atlas is moving its outside services (Gmail, Google Calendar, Todoist and anything else) to Composio, one gateway for all of
+them. The dashboard has a Connections tab, and the phone has Settings, Connections.
+ - Connected services lists every service Atlas reaches through Composio with its status: Connected, Expired, Failed,
+   Waiting for sign-in or Paused. Expired and failed ones have a Reconnect button.
+ - Add a service: search Composio's catalogue (github, slack, notion, ...) and press Connect. Composio's sign-in page opens
+   in a new tab; sign in there and come back. The panel checks every few seconds and shows Connected when it is done.
+   Atlas can use a new service on the next check, with no other setup.
+ - If a sign-in expires, Atlas pings your phone once ("Gmail needs reconnecting") and notes it in the chat, instead of
+   failing silently. The warning resets once it is reconnected. Atlas checks on start and every 15 minutes, and right away
+   when a tool runs into an expired sign-in.
+ - Until the switch-over, Gmail, Calendar and Todoist still use Atlas's built-in connections; their rows say so. The old
+   box in the Notes panel is now called "Built-in Google and Todoist".
+What Atlas reads and does in these services passes through Composio's servers.
+The Composio key goes in config.json as "composioApiKey" (a key with full project access), never anywhere else.

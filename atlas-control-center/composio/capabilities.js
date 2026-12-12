@@ -9,11 +9,18 @@
     - cached tool schemas, the optional pinned tools, and a compact form of tool results for a small model
 */
 const short = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n || 200);
-function firstSentence(s, n) { const t = short(s, 400); const m = /^(.{20,}?[.!?])\s/.exec(t + " "); return short(m ? m[1] : t, n || 110); }
+// The first sentence, and never cut mid-word: a long one ends at a word with "…".
+function firstSentence(s, n) {
+  n = n || 110;
+  const t = short(s, 400), m = /^(.{20,}?[.!?])\s/.exec(t + " "), one = m ? m[1] : t;
+  if (one.length <= n) return one;
+  const cut = one.slice(0, n), sp = cut.lastIndexOf(" ");
+  return (sp > n * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:.-]+$/, "") + "…";
+}
 
 module.exports = function createCapabilities(o) {
   // o.gateway; o.settings() -> composio section; o.mode(toolkit) -> "legacy" | "composio"
-  let state = { at: 0, error: null, connected: [], reconnect: [], pinned: [] };
+  let state = { at: 0, error: null, connected: [], reconnect: [], pinned: [], services: [] };
   const about = new Map();   // toolkit slug -> { name, line }
   const schemas = new Map(); // tool slug -> { at, res }
   let busy = null;
@@ -32,10 +39,13 @@ module.exports = function createCapabilities(o) {
     busy = (async () => {
       const conns = await o.gateway.listConnections();
       if (!conns.ok) { state = Object.assign({}, state, { at: Date.now(), error: conns.error }); return state; }
+      // Test hook (sandbox only): pretend these services' sign-ins expired, to check the reconnect warning end to end.
+      const fakeExpired = String(process.env.ATLAS_TEST_EXPIRED || "").toLowerCase().split(",").filter(Boolean);
+      if (fakeExpired.length) conns.data.forEach((c) => { if (fakeExpired.indexOf(c.toolkit) >= 0) { c.state = "expired"; c.status = "EXPIRED"; } });
       const tks = await o.gateway.listToolkits({ connected: true, all: true });
       const names = {}; if (tks.ok) tks.data.forEach((t) => { names[t.slug] = t.name; });
       const active = Array.from(new Set(conns.data.filter((c) => c.state === "active").map((c) => c.toolkit))).sort();
-      for (const slug of active) {
+      for (const slug of Array.from(new Set(conns.data.map((c) => c.toolkit).filter(Boolean)))) {
         if (about.has(slug)) continue;
         const i = await o.gateway.toolkitInfo(slug);
         about.set(slug, { name: (i.ok && i.data.name) || names[slug] || slug, line: i.ok ? firstSentence(i.data.description) : "" });
@@ -49,7 +59,11 @@ module.exports = function createCapabilities(o) {
         const sc = await schemaOf(slug);
         if (sc.ok && active.indexOf(sc.data.toolkit) >= 0 && o.mode(sc.data.toolkit) === "composio") pinned.push(sc.data);
       }
-      state = { at: Date.now(), error: null, connected, reconnect, pinned };
+      // Every service with any account, with its best state (active wins), for the Connections panel.
+      const RANK = { active: 5, "waiting for sign-in": 4, paused: 3, expired: 2, failed: 1, unknown: 0 }, best = {};
+      conns.data.forEach((c) => { if (!best[c.toolkit] || (RANK[c.state] || 0) > (RANK[best[c.toolkit]] || 0)) best[c.toolkit] = c.state; });
+      const services = Object.keys(best).sort().map((slug) => ({ slug, name: (about.get(slug) || {}).name || names[slug] || slug, state: best[slug], mode: o.mode(slug), line: (about.get(slug) || {}).line || "" }));
+      state = { at: Date.now(), error: null, connected, reconnect, pinned, services };
       return state;
     })();
     try { return await busy; } finally { busy = null; }

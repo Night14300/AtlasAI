@@ -301,7 +301,7 @@
   A.on("personality", function (d) { if (!persPanel.hidden) loadPers(); });
 
   /* ---------- panels ---------- */
-  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel"), emailBtn = $("emailBtn"), emailPanel = $("emailPanel");
+  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel"), emailBtn = $("emailBtn"), emailPanel = $("emailPanel"), connBtn = $("connBtn"), connPanel = $("connPanel");
   var panels = [
     { panel: statesPanel, btn: statesBtn, label: "States" },
     { panel: phonePanel, btn: phoneBtn, label: "Phone" },
@@ -312,7 +312,8 @@
     { panel: workPanel, btn: workBtn, label: "Work" },
     { panel: morningPanel, btn: morningBtn, label: "Morning" },
     { panel: weatherPanel, btn: weatherBtn, label: "Weather" },
-    { panel: emailPanel, btn: emailBtn, label: "Email" }
+    { panel: emailPanel, btn: emailBtn, label: "Email" },
+    { panel: connPanel, btn: connBtn, label: "Connections" }
   ];
   function toggle(which) {
     var show = which.panel.hidden;
@@ -326,6 +327,9 @@
   modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
   weatherBtn.addEventListener("click", function () { if (toggle(panels[8])) loadWx(); });
   emailBtn.addEventListener("click", function () { if (toggle(panels[9])) loadMt(); });
+  var conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "ghost", isOpen: function () { return !connPanel.hidden; } });
+  connBtn.addEventListener("click", function () { if (toggle(panels[10])) conn.open(); else conn.close(); });
+  $("connRefresh").addEventListener("click", function () { conn.refresh(); });
   morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
   workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
