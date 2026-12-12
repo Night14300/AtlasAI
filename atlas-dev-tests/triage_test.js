@@ -23,9 +23,8 @@ const pingFor = (match) => until(async () => (await pings()).find((p) => p.statu
 const answer = (p, choice) => req("POST", "/api/pings/" + p.id + "/answer", { choice });
 
 (async () => {
-  let r = await req("POST", "/api/google/connect", {}); const u = new URL(r.json.url);
-  await new Promise((res) => http.get("http://127.0.0.1:4999/challenge?c=" + encodeURIComponent(u.searchParams.get("code_challenge")), (x) => { x.resume(); x.on("end", res); }));
-  await req("GET", "/google/callback?code=goodcode&state=" + u.searchParams.get("state"));
+  let r; await until(async () => { const s = (await req("GET", "/api/composio/status")).json; return s && s.refreshedAt; }, 20000); // services come from the fake Composio
+  const execs = (slug) => lines("fake_composio.log").filter((x) => x.exec && (!slug || x.exec === slug));
 
   r = await inbound({ app: "Messages", title: "Sam", text: "hi" }, "");
   ok("no token is refused", r.status === 401, r.status);
@@ -74,30 +73,30 @@ const answer = (p, choice) => req("POST", "/api/pings/" + p.id + "/answer", { ch
   p = await pingFor(/Add to Todoist/); ok("a task becomes a suggestion", p && /Buy milk/.test(p.text) && p.options.join() === "Add,Dismiss", JSON.stringify(p));
   ok("the suggestion is marked for the phone only", p && p.fromNotify === true, JSON.stringify(p));
   v = await view(); ok("the waiting suggestion is listed", v.log.length === 1 && v.log[0].outcome === "todo" && v.log[0].proposal.title === "Buy milk", JSON.stringify(v.log));
-  ok("nothing is added before approval", !lines("todo_mock.log").some((x) => x.m === "POST"));
+  ok("nothing is added before approval", !execs("TODOIST_CREATE_TASK").length);
   await answer(p, "Add"); await sleep(200);
   ok("an answered suggestion leaves the list", !(await view()).log.length);
-  const t = await until(() => lines("todo_mock.log").find((x) => x.m === "POST" && x.p === "/api/v1/tasks")); ok("Add creates the to-do", t && t.b.content === "Buy milk" && t.b.due_string === "tomorrow 5pm", JSON.stringify(t));
+  const t = await until(() => execs("TODOIST_CREATE_TASK")[0]); ok("Add creates the to-do", t && t.args.content === "Buy milk" && t.args.due_string === "tomorrow 5pm", JSON.stringify(t));
 
-  const posted = (title) => until(() => lines("todo_mock.log").filter((x) => x.m === "POST" && x.p === "/api/v1/tasks" && x.b.content === title).slice(-1)[0]);
+  const posted = (title) => until(() => execs("TODOIST_CREATE_TASK").filter((x) => x.args.content === title).slice(-1)[0]);
   await inbound({ app: "Messages", title: "Home", text: "no date task" }); p = await pingFor(/Call plumber/);
   ok("a task with no date is offered for today at 7 PM", p && /due today at 7 PM/.test(p.text), p && p.text); await answer(p, "Add");
-  let tk = await posted("Call plumber"); ok("a task with no date is due today at 7pm", tk && tk.b.due_string === "today at 7pm", JSON.stringify(tk));
+  let tk = await posted("Call plumber"); ok("a task with no date is due today at 7pm", tk && tk.args.due_string === "today at 7pm", JSON.stringify(tk));
   await inbound({ app: "Messages", title: "Pharmacy", text: "asap task" }); p = await pingFor(/Order medicine/);
   ok("a vague date is treated as no date", p && /due today at 7 PM/.test(p.text) && !/as soon/.test(p.text), p && p.text); await answer(p, "Add");
-  tk = await posted("Order medicine"); ok("the vague task is added for today at 7pm", tk && tk.b.due_string === "today at 7pm", JSON.stringify(tk));
+  tk = await posted("Order medicine"); ok("the vague task is added for today at 7pm", tk && tk.args.due_string === "today at 7pm", JSON.stringify(tk));
   await inbound({ app: "Messages", title: "Home", text: "odd date task" }); p = await pingFor(/Odd task/); await answer(p, "Add");
-  tk = await until(async () => { const l = lines("todo_mock.log").filter((x) => x.m === "POST" && x.b && x.b.content === "Odd task"); return l.length >= 2 ? l : null; });
-  ok("a date Todoist rejects falls back to today at 7pm", tk && tk[0].b.due_string === "xyz day" && tk[1].b.due_string === "today at 7pm", JSON.stringify(tk && tk.map((x) => x.b.due_string)));
+  tk = await until(async () => { const l = execs("TODOIST_CREATE_TASK").filter((x) => x.args.content === "Odd task"); return l.length >= 2 ? l : null; });
+  ok("a date Todoist rejects falls back to today at 7pm", tk && tk[0].args.due_string === "xyz day" && tk[1].args.due_string === "today at 7pm", JSON.stringify(tk && tk.map((x) => x.args.due_string)));
   ok("the fallback is reported", await until(async () => (await req("GET", "/api/history")).json.messages.some((x) => /Odd task/.test(x.text) && /could not read/.test(x.text))));
 
   await inbound({ app: "Messages", title: "Clinic", text: "Your dentist visit is tomorrow at 3" });
   p = await pingFor(/Add to your calendar/); ok("an appointment becomes a suggestion", p && /Dentist/.test(p.text), JSON.stringify(p));
-  ok("no event is created before approval", !lines("mock_google.log").some((x) => x.cal === "POST"));
-  await answer(p, "Dismiss"); await sleep(300); ok("Dismiss creates nothing", !lines("mock_google.log").some((x) => x.cal === "POST"));
+  ok("no event is created before approval", !execs("GOOGLECALENDAR_CREATE_EVENT").length);
+  await answer(p, "Dismiss"); await sleep(300); ok("Dismiss creates nothing", !execs("GOOGLECALENDAR_CREATE_EVENT").length);
   await inbound({ app: "Messages", title: "Clinic", text: "Second dentist visit tomorrow" });
   p = await pingFor(/Add to your calendar/); await answer(p, "Add");
-  const c = await until(() => lines("mock_google.log").find((x) => x.cal === "POST")); ok("Add creates the event with no guests", c && c.body.summary === "Dentist" && !c.body.attendees && c.query.sendUpdates === "none", JSON.stringify(c));
+  const c = await until(() => execs("GOOGLECALENDAR_CREATE_EVENT")[0]); ok("Add creates the event, at a local time, with no guests", c && c.args.summary === "Dentist" && !c.args.attendees && /T\d\d:\d\d:00[+-]\d\d:\d\d$/.test(c.args.start_datetime || ""), JSON.stringify(c));
 
   await inbound({ app: "Messages", title: "x", text: "garbage reply" }); e = await entry(/garbage reply/); ok("an unreadable decision is logged, not acted on", e && e.outcome === "failed", JSON.stringify(e));
   await inbound({ app: "Messages", title: "x", text: "unknown action" }); e = await entry(/unknown action/); ok("an action outside the list is refused", e && e.outcome === "failed", JSON.stringify(e));
@@ -118,9 +117,9 @@ const answer = (p, choice) => req("POST", "/api/pings/" + p.id + "/answer", { ch
   v = await view(); ok("a waiting one is listed even before its ping", v.log.some((x) => x.id === held.id), JSON.stringify(v.log));
   r = await cmd({ action: "answer", id: held.id, choice: "Dismiss" });
   ok("Dismiss in the panel removes it and adds nothing", r.status === 200 && !r.json.log.some((x) => x.id === held.id) && (await stored()).find((x) => x.id === held.id).action === "dismissed", r.body);
-  const pe = (await stored()).find((x) => x.pingId === p1.id), before2 = lines("todo_mock.log").filter((x) => x.m === "POST").length;
+  const pe = (await stored()).find((x) => x.pingId === p1.id), before2 = execs("TODOIST_CREATE_TASK").length;
   r = await cmd({ action: "answer", id: pe.id, choice: "Add" });
-  ok("Add in the panel adds the to-do", r.status === 200 && lines("todo_mock.log").filter((x) => x.m === "POST").length > before2, r.body);
+  ok("Add in the panel adds the to-do", r.status === 200 && (await until(() => execs("TODOIST_CREATE_TASK").length > before2)), r.body);
   ok("Add in the panel closes the phone ping", (await pings()).find((x) => x.id === p1.id).status !== "open");
   r = await cmd({ action: "answer", id: pe.id, choice: "Add" }); ok("a second answer is refused", r.status === 400, r.body);
   await cmd({ action: "settings", on: false }); r = await inbound({ app: "Messages", title: "Off", text: "are you free for off" }); ok("the off switch stops new ones", r.json.status === "off", r.body);

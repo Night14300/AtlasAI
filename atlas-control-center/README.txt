@@ -867,3 +867,26 @@ them. The dashboard has a Connections tab, and the phone has Settings, Connectio
    box in the Notes panel is now called "Built-in Google and Todoist".
 What Atlas reads and does in these services passes through Composio's servers.
 The Composio key goes in config.json as "composioApiKey" (a key with full project access), never anywhere else.
+
+59. GMAIL, CALENDAR AND TODOIST NOW GO THROUGH COMPOSIO
+Atlas no longer has its own code for Gmail, Google Calendar or Todoist. Everything goes through Composio (section 58), the
+same way as any other service you connect. This replaces sections 15, 16, 17, 22, 36, 37, 47, 54 and 55, which describe the
+old built-in connections and their setup.
+ - Chat: Atlas finds the right tool for each request and runs it. Reading just happens. Changes to your own data (adding a
+   to-do, a private calendar event, a draft) happen and the reply ends with a "(Changed: ...)" line written by Atlas's
+   server, not the model. Anything that sends, deletes, changes an existing calendar event or involves other people waits
+   for your approval, which shows exactly what would be sent and the item it affects. Nothing happens unless you tap Approve.
+ - Morning summary: the same facts as before (today's events, tomorrow, to-dos due or overdue, unread email), read straight
+   from the services. Which tools it reads is listed in atlas-settings.json under "feeds", and can be changed there.
+ - Notification manager: Add still adds the to-do or event (and a to-do with no date is due today at 7 PM).
+ - Email clean-up tab: works as before. A 2,000-email scan is about 4 Composio calls; the archive is an approval only your
+   Archive tap runs.
+ - Full access mode: Atlas reads your connected services as much as a question needs; changes keep their tiers.
+What changed in behaviour:
+ - "What's due today?" lists only today's to-dos (overdue ones are a separate question).
+ - Adding a calendar event no longer warns about overlaps; ask Atlas if you're free first if it matters.
+ - Sending email always needs your approval in place of the old daily limit, recipient check and email footer.
+ - Each request to a service takes about half a second to a second longer, because it goes through Composio.
+You can now remove from config.json: googleClientId, googleClientSecret, todoistToken, emailsPerDay and emailFooter. You can
+delete data/google.json (the old Google sign-in), remove "Atlas" at myaccount.google.com/permissions, and delete the OAuth
+client (or the whole Google Cloud project, if nothing else uses it). Composio's own sign-in is used instead.

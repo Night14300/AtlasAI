@@ -88,7 +88,8 @@ module.exports = function createGateway(o) {
     starting = (async () => {
       const key = o.apiKey();
       if (!key) { const e = new Error("no key"); e.gw = fail("Composio isn't set up yet: add composioApiKey to config.json (or the COMPOSIO_API_KEY environment variable) and restart Atlas.", false, "no_key"); throw e; }
-      if (!sdk) sdk = await import("@composio/core");
+      // ATLAS_COMPOSIO_FAKE (tests in the sandbox only): a fake SDK module, so the real gateway code runs offline.
+      if (!sdk) sdk = process.env.ATLAS_COMPOSIO_FAKE ? require(process.env.ATLAS_COMPOSIO_FAKE) : await import("@composio/core");
       // allowTracking off: no anonymous usage analytics. disableVersionCheck: no version lookups on start.
       if (!client) client = new sdk.Composio({ apiKey: key, allowTracking: false, disableVersionCheck: true });
       const userId = S().userId, st = readState();
@@ -257,7 +258,9 @@ module.exports = function createGateway(o) {
     const t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
     const meta = { tier: t.tier, tierReason: t.reason, toolkit: sc.data.toolkit, toolName: sc.data.name };
     if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta);
-    if (t.tier === "red") {
+    // opts.forceApproval: never run now, whatever the tier; make an approval the person confirms (used where a screen of
+    // Atlas's own shows the exact count first, like the Email clean-up tab).
+    if (t.tier === "red" || opts.forceApproval) {
       const id = require("crypto").randomBytes(8).toString("hex");
       const target = await previewTarget(slug, sc.data, a).catch(() => null);
       approvals[id] = { slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target, created: Date.now(), used: false };

@@ -2,14 +2,12 @@ const {chromium}=require("playwright");const http=require("http");const sleep=ms
 function req(method,path,body){return new Promise((res,rej)=>{const d=body?JSON.stringify(body):"";const r=http.request({host:"127.0.0.1",port:3121,path,method,headers:{"Content-Type":"application/json","Content-Length":Buffer.byteLength(d)}},x=>{let t="";x.on("data",c=>t+=c);x.on("end",()=>{let j={};try{j=JSON.parse(t)}catch(e){}res({s:x.statusCode,json:j})})});r.on("error",rej);r.end(d)})}
 let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?"PASS ":"FAIL ")+n+(c?"":" | "+x))};
 (async()=>{
- let r=await req("POST","/api/google/connect",{});const u=new URL(r.json.url);
- await new Promise(res=>http.get("http://127.0.0.1:4999/challenge?c="+encodeURIComponent(u.searchParams.get("code_challenge")),x=>{x.resume();x.on("end",res)}));
- await req("GET","/google/callback?code=goodcode&state="+u.searchParams.get("state"));
+ for(let i=0;i<40;i++){const s=(await req("GET","/api/composio/status")).json;if(s&&s.refreshedAt)break;await sleep(500);}
  await req("POST","/api/morning",{action:"settings",on:false,time:"07:30"});
  const b=await chromium.launch();const pg=await b.newPage({viewport:{width:1280,height:800}});const errs=[];pg.on("pageerror",e=>errs.push(e.message));
  await pg.goto("http://127.0.0.1:3121/");await sleep(1200);
  await pg.click("#morningBtn");await sleep(600);
- ok("panel shows, reads Calendar and Gmail",await pg.isVisible("#morningPanel")&&/Calendar, Gmail/.test(await pg.textContent("#mnStatus")),await pg.textContent("#mnStatus"));
+ ok("panel shows, reads Calendar, Todoist and Gmail",await pg.isVisible("#morningPanel")&&/Calendar, Todoist, Gmail/.test(await pg.textContent("#mnStatus")),await pg.textContent("#mnStatus"));
  ok("toggle off reflects server",!(await pg.isChecked("#mnOn")),"");
  await pg.check("#mnOn");await pg.fill("#mnTime","06:45");await pg.dispatchEvent("#mnTime","change");await sleep(600);
  let m=(await req("GET","/api/morning")).json;ok("settings saved from the page",m.settings.on===true&&m.settings.time==="06:45",JSON.stringify(m.settings));

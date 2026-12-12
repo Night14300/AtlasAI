@@ -6,6 +6,11 @@ const crypto = require("crypto");
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const clean = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n);
+// A local time with its offset, like 2026-12-12T15:00:00-08:00, for calendar tools.
+function localIsoOf(d) {
+  const pad = (n) => String(n).padStart(2, "0"), off = -d.getTimezoneOffset();
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":00" + (off >= 0 ? "+" : "-") + pad(Math.floor(Math.abs(off) / 60)) + ":" + pad(Math.abs(off) % 60);
+}
 const unfilled = (s) => (/^(?:\{[\w.:-]+\}|\[[\w.:-]+\]|%\w+)$/.test(s) ? "" : s); // a variable the phone app did not fill in
 
 const SENSITIVE_APP = /\b(?:bank|banking|credit union|chase|wells fargo|capital one|citi|amex|american express|paypal|venmo|cash app|zelle|authenticator|authy|duo mobile|1password|lastpass|bitwarden|dashlane|keeper|okta|password)\b/i;
@@ -161,10 +166,26 @@ module.exports = function createNotifications(d) {
     if (choice !== "Add") { e.action = choice === "Dismiss" ? "dismissed" : "seen"; return changed(); }
     const p = e.proposal;
     try {
-      if (e.outcome === "todo") { const t = await d.todoist.add({ content: p.title, due: p.due || undefined }); d.addMessage("event", "Added \"" + p.title + "\" to Todoist from a notification" + (t.due ? ", due " + t.due : "") + "." + (t.dueChanged ? " Todoist could not read the suggested date." : "")); }
+      // Through the actions in atlas-settings.json (Composio). The Add tap is the approval.
+      if (e.outcome === "todo") {
+        // As the suggestion says: no date means today at 7 PM, and a date the service can't read falls back to that too.
+        const due = p.due || "today at 7pm";
+        let fell = false;
+        try { await d.runAction("addTodo", { title: p.title, due }); }
+        catch (err) { if (!p.due) throw err; fell = true; await d.runAction("addTodo", { title: p.title, due: "today at 7pm" }); }
+        d.addMessage("event", "Added \"" + p.title + "\" to Todoist from a notification, due " + (fell ? "today at 7pm" : due) + "." + (fell ? " Todoist could not read the suggested date, so it is due today at 7 PM instead." : ""));
+      }
       else {
-        const r = await d.calendar.add({ title: p.title, start: p.start, duration_minutes: p.minutes });
-        d.addMessage("event", "Added \"" + p.title + "\" to your calendar from a notification." + (r && r.clash && r.clash.length ? " It overlaps something else." : ""));
+        const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(p.start || ""));
+        if (!m) throw new Error("the suggested time couldn't be read");
+        if (m[4] != null) {
+          const st = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]), en = new Date(st.getTime() + (Number(p.minutes) || 60) * 60000);
+          await d.runAction("addEvent", { title: p.title, start: localIsoOf(st), end: localIsoOf(en) });
+        } else {
+          const day = new Date(+m[1], +m[2] - 1, +m[3]), next = new Date(+m[1], +m[2] - 1, +m[3] + 1), ymd = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+          await d.runAction("addAllDayEvent", { title: p.title, startDate: ymd(day), endDate: ymd(next) });
+        }
+        d.addMessage("event", "Added \"" + p.title + "\" to your calendar from a notification.");
       }
       e.action = "added";
     } catch (err) { e.action = "failed"; e.reason = clean(err.message, 140); d.addMessage("event", "I couldn't add \"" + p.title + "\": " + clean(err.message, 140)); }

@@ -493,13 +493,9 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <p class="note">Atlas reads and writes these as plain .md files, so you can also open the folder in Obsidian. Deleting moves a note to the _trash folder inside it.</p>
         </div>
         <div class="group stack">
-          <h2>Built-in Google and Todoist</h2>
-          <div class="note" id="todoNote">Checking Todoist...</div>
-          <div class="note" id="googleNote">Checking Google...</div>
-          <div class="row"><button class="btn" id="googleConnect" type="button" hidden>Connect Google</button><button class="ghost" id="googleOff" type="button" hidden>Disconnect</button></div>
+          <h2>Full access</h2>
           <label class="check"><input type="checkbox" id="fullAccess"> Full access mode</label>
-          <p class="note">Off by default. When it is on, Atlas reads Gmail, Calendar and Todoist as much as a question needs, with no limit on how far back or ahead or how many emails, and does not ask first. It can only READ. Sending, adding, changing and deleting work exactly as before. A red "Full access" tag shows at the top while it is on.</p>
-          <p class="note">To connect Todoist, add your token to config.json as "todoistToken" (Todoist, Settings, Integrations, Developer) and restart Atlas.</p>
+          <p class="note">Off by default. When it is on, Atlas reads your connected services (Gmail, Calendar, Todoist and the rest) as much as a question needs, with no limit on how far back or ahead, and does not ask first. It only widens READING: changes keep their tiers, so anything that sends, deletes or involves other people still needs your approval. A red "Full access" tag shows at the top while it is on. Services are connected in the Connections tab.</p>
         </div>
       </div>
 

@@ -4,9 +4,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SHOTS = process.env
 function rq(m, p, b) { return new Promise((res) => { const r = http.request({ host: "127.0.0.1", port: 3121, path: p, method: m, headers: { "Content-Type": "application/json" } }, (x) => { const c = []; x.on("data", (d) => c.push(d)); x.on("end", () => res(Buffer.concat(c).toString())); }); if (b) r.write(JSON.stringify(b)); r.end(); }); }
 let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? "PASS " : "FAIL ") + n + (c || x === undefined ? "" : " | " + x)); };
 (async () => {
-  const u = new URL(JSON.parse(await rq("POST", "/api/google/connect", {})).url);
-  await new Promise((res) => http.get("http://127.0.0.1:4999/challenge?c=" + encodeURIComponent(u.searchParams.get("code_challenge")), (x) => { x.resume(); x.on("end", res); }));
-  await rq("GET", "/google/callback?code=goodcode&state=" + u.searchParams.get("state"));
+  for (let i = 0; i < 40; i++) { try { if (JSON.parse(await rq("GET", "/api/composio/status")).refreshedAt) break; } catch (e) { /* not up yet */ } await new Promise((r) => setTimeout(r, 500)); } // services come from the fake Composio
 
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1300, height: 860 } }), errs = [];
   pg.on("pageerror", (e) => errs.push(e.message));
@@ -45,8 +43,8 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? "PASS " :
   await ph.waitForSelector("#mailtidy:not([hidden]) .mtRow");
   ok("phone: the sheet opens with the senders still listed", (await ph.$$(".mtRow")).length === 4 && /Search again/.test(await ph.textContent("#mtScan")));
   await ph.click("#mtScan");
-  await ph.waitForFunction(() => document.querySelectorAll(".mtRow").length === 6 && /Found 6 senders/.test(document.getElementById("mtStatus").textContent), null, { timeout: 30000 });
-  ok("phone: searching again lists every sender", true);
+  await ph.waitForFunction(() => document.querySelectorAll(".mtRow").length === 4 && /Found 4 senders/.test(document.getElementById("mtStatus").textContent), null, { timeout: 30000 });
+  ok("phone: searching again does not bring back the archived senders (their mail left the inbox)", true);
   ok("phone: the bottom bar waits for a tick", await ph.isHidden("#mtBar"));
   await ph.click('.mtRow[data-key="state.edu"]');
   ok("phone: ticking shows the archive button", await ph.isVisible("#mtCount") && /Archive 1 sender/.test(await ph.textContent("#mtCount")));
@@ -59,7 +57,7 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? "PASS " :
   const before = (await rq("GET", "/api/mailtidy")).length;
   await ph.click("#mtYes");
   await ph.waitForFunction(() => /Archived 150 emails from State College/.test(document.getElementById("mtStatus").textContent));
-  ok("phone: after approving, the sender leaves the list and the bar closes", (await ph.$$(".mtRow")).length === 5 && await ph.isHidden("#mtBar"));
+  ok("phone: after approving, the sender leaves the list and the bar closes", (await ph.$$(".mtRow")).length === 3 && await ph.isHidden("#mtBar"), (await ph.$$(".mtRow")).length + " rows");
   await ph.screenshot({ path: path.join(SHOTS, "mailtab_phone_done.png") });
   ok("phone: no sideways scrolling", await ph.evaluate(() => document.getElementById("mailtidy").scrollWidth <= window.innerWidth + 1));
   ok("no page errors", !errs.length, errs.join(" / ") + (before ? "" : ""));

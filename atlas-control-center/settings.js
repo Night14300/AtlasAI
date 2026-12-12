@@ -39,11 +39,37 @@ const DEFAULTS = {
     maxChangesPerReply: 5,        // most yellow changes in one reply
     approvalMinutes: 120          // how long a red approval request stays valid
   },
-  // TEMPORARY, removed in Step 5: which services still use Atlas's old built-in code ("legacy") and which go
-  // through Composio ("composio"). Each one is switched only after the side-by-side comparison on real data.
-  integrations: { todoist: "legacy", googlecalendar: "legacy", gmail: "legacy" }
+  // Read-only snapshots (composio/feeds.js). Each names a GREEN Composio tool, its inputs ({todayStart}, {todayEnd},
+  // {tomorrowStart}, {tomorrowEnd}, {now} become timestamps), the fields to show, the line when nothing comes back, and the
+  // phone-ping count text ({n} is the number; (s) becomes s unless it is 1).
+  // A feed whose service isn't connected is skipped. Add or remove feeds here; no code change is needed.
+  feeds: {
+    morning: [
+      { title: "Today's calendar", slug: "GOOGLECALENDAR_EVENTS_LIST", itemsAt: "items", args: { calendarId: "primary", timeMin: "{todayStart}", timeMax: "{todayEnd}", singleEvents: true, orderBy: "startTime", maxResults: 25 }, show: ["start", "summary", "location"], empty: "Nothing scheduled.", count: "{n} event(s) today", limit: 15 },
+      { title: "Tomorrow", slug: "GOOGLECALENDAR_EVENTS_LIST", itemsAt: "items", args: { calendarId: "primary", timeMin: "{tomorrowStart}", timeMax: "{tomorrowEnd}", singleEvents: true, orderBy: "startTime", maxResults: 10 }, show: ["start", "summary"], empty: "", limit: 5 },
+      { title: "To-dos due today or overdue", slug: "TODOIST_FILTER_TASKS", args: { query: "today | overdue", limit: 50 }, show: ["content", "due"], empty: "Nothing due.", count: "{n} to-do(s) due", limit: 20 },
+      { title: "Unread email from the last day", slug: "GMAIL_FETCH_EMAILS", args: { query: "in:inbox is:unread newer_than:1d", max_results: 12, include_payload: false, verbose: false }, show: ["sender", "subject"], empty: "No new unread email.", count: "{n} unread", limit: 12 }
+    ]
+  },
+  // What the notification manager's Add button does. {title} {due} {start} {end} {startDate} {endDate} are filled in;
+  // an input left empty is dropped. Your Add tap is the approval, so these run whatever their tier.
+  actions: {
+    addTodo: { slug: "TODOIST_CREATE_TASK", args: { content: "{title}", due_string: "{due}" } },
+    addEvent: { slug: "GOOGLECALENDAR_CREATE_EVENT", args: { summary: "{title}", start_datetime: "{start}", end_datetime: "{end}", calendar_id: "primary" } },
+    addAllDayEvent: { slug: "GOOGLECALENDAR_CREATE_EVENT", args: { summary: "{title}", start_date: "{startDate}", end_date: "{endDate}", calendar_id: "primary" } }
+  },
+  // The Email clean-up tab. The archive step is always an approval that only your Archive tap runs.
+  emailTidy: {
+    scan: { slug: "GMAIL_FETCH_EMAILS", args: { query: "in:inbox (category:promotions OR unsubscribe)", include_payload: false, verbose: false, max_results: 500 }, pageArg: "page_token" },
+    list: { slug: "GMAIL_LIST_MESSAGES", queryArg: "q", args: { max_results: 500 }, pageArg: "page_token" },
+    archive: { slug: "GMAIL_BATCH_MODIFY_MESSAGES", idsArg: "messageIds", args: { removeLabelIds: ["INBOX"] }, batch: 1000 },
+    scanCap: 2000,                // most emails looked at in one scan
+    archiveCap: 5000              // most emails archived in one approval
+  }
 };
 
+// Top-level settings from earlier versions that are removed from the file on start.
+const RETIRED = ["integrations"]; // the per-service switch used during the move to Composio
 function isObj(v) { return v && typeof v === "object" && !Array.isArray(v); }
 // Defaults fill every gap; a value of the right type from the file wins. Unknown keys in the file are kept.
 function merge(def, user) {
@@ -78,9 +104,11 @@ module.exports = function createSettings(file, snapFile) {
       if (e.code === "ENOENT") exists = false;
       else { broken = true; console.warn("atlas-settings.json is not valid JSON (" + e.message + "). Using defaults until it is fixed; the file was not changed."); }
     }
+    const asRead = JSON.stringify(user); // the upgrades below change user in place, so compare with the file as it was read
     if (exists && !broken && snapFile) { try { upgrade(user, JSON.parse(fs.readFileSync(snapFile, "utf8")), DEFAULTS); } catch (e) { /* no snapshot yet */ } }
+    if (exists && !broken) RETIRED.forEach((k) => { delete user[k]; }); // settings that no longer do anything
     cur = merge(DEFAULTS, user);
-    if (!broken && (!exists || JSON.stringify(cur) !== JSON.stringify(user))) write(cur);
+    if (!broken && (!exists || JSON.stringify(cur) !== asRead)) write(cur);
     return cur;
   }
   load();

@@ -333,31 +333,10 @@
   morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
   workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
-  notesBtn.addEventListener("click", function () { if (toggle(panels[4])) { loadNotes(); loadTodoist(); loadGoogle(); } });
+  notesBtn.addEventListener("click", function () { if (toggle(panels[4])) loadNotes(); });
 
   /* ---------- notes ---------- */
   var ntOpen = null;
-  function loadGoogle() {
-    A.api("/api/google/status").then(function (s) {
-      var t = !s.configured ? "Google: not set up. Add googleClientId and googleClientSecret to config.json (README section 16)."
-        : !s.connected ? "Google: ready to connect." + (s.error ? " " + s.error : "")
-        : "Google: connected." + (s.gmail ? " Gmail on." + (s.gmailModify ? " Archive on." : " Archive needs Reconnect Google.") : " Gmail NOT allowed.") + (s.calendar ? " Calendar on." : " Calendar NOT allowed.") + (s.error ? " " + s.error : "");
-      $("googleNote").textContent = t;
-      $("googleConnect").hidden = !s.configured; $("googleConnect").textContent = s.connected ? "Reconnect Google" : "Connect Google";
-      $("googleOff").hidden = !s.connected;
-    }).catch(function (e) { $("googleNote").textContent = "Google: " + e.message; });
-  }
-  $("googleConnect").addEventListener("click", function () {
-    A.api("/api/google/connect", { body: {} }).then(function (r) { window.open(r.url, "_blank", "noopener"); $("googleNote").textContent = "Finish signing in in the new tab, then come back here."; })
-      .catch(function (e) { $("googleNote").textContent = e.message; });
-  });
-  $("googleOff").addEventListener("click", function () { A.api("/api/google/disconnect", { body: {} }).then(loadGoogle); });
-  window.addEventListener("focus", function () { if (!notesPanel.hidden) loadGoogle(); });
-  function loadTodoist() {
-    A.api("/api/todoist/status").then(function (s) {
-      $("todoNote").textContent = !s.configured ? "Todoist: not connected." : s.ok ? "Todoist: connected (" + s.projects + (s.projects === 1 ? " project" : " projects") + ")." : "Todoist: " + s.error;
-    }).catch(function (e) { $("todoNote").textContent = "Todoist: " + e.message; });
-  }
   function ntMsg(t) { $("ntMsg").textContent = t || ""; }
   function loadNotes() {
     return A.api("/api/notes").then(function (r) {

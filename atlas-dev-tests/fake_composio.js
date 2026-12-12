@@ -1,0 +1,100 @@
+// A fake @composio/core for offline tests. The REAL gateway (tiers, approvals, input checks) runs against it.
+// Used when the server is started with ATLAS_COMPOSIO_FAKE=<this file>. Every tool run is logged to ATLAS_FAKE_LOG as JSON lines.
+// State: ATLAS_FAKE_STATE (a JSON file) may set { connected: [...], expired: [...] } and is re-read on every call.
+const fs = require("fs");
+const LOG = process.env.ATLAS_FAKE_LOG || "fake_composio.log";
+const log = (o) => { try { fs.appendFileSync(LOG, JSON.stringify(o) + "\n"); } catch (e) { /* ignore */ } };
+function state() { try { return JSON.parse(fs.readFileSync(process.env.ATLAS_FAKE_STATE || "fake_state.json", "utf8")); } catch (e) { return {}; } }
+const connected = () => state().connected || ["todoist", "googlecalendar", "gmail"];
+
+// ---- the data
+const day = (k, h, m) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + k, h, m || 0).toISOString(); };
+const events = () => [
+  { id: "ev1", summary: "Morning standup", start: { dateTime: day(0, 9) }, end: { dateTime: day(0, 9, 30) }, status: "confirmed" },
+  { id: "ev2", summary: "Lunch with Sam", location: "Cafe Nero", start: { dateTime: day(0, 12) }, end: { dateTime: day(0, 13) }, status: "confirmed" },
+  { id: "ev3", summary: "Planning review", start: { dateTime: day(1, 10) }, end: { dateTime: day(1, 11) }, status: "confirmed" }
+];
+const tasks = [{ id: "t1", content: "Pay rent", due: { date: day(0, 0).slice(0, 10), string: "today" } }, { id: "t2", content: "Call mom", due: { date: day(-1, 0).slice(0, 10), string: "yesterday" } }];
+const unread = [{ messageId: "m1", sender: "Sam Lee <sam@example.com>", subject: "Lunch?", labelIds: ["UNREAD", "INBOX"] }];
+// 1,200 marketing emails from 8 rotating addresses (index % 8), like the old Google mock
+// eight addresses, 150 emails each: three are the New York Times (one company), so six senders after grouping
+const PROMO_FROM = ["The New York Times <nytdirect@nytimes.com>", "NYT Cooking <cooking@nytimes.com>", "Shop <deals@shop.example>", "The New York Times <news@e.newyorktimes.com>", "KAYAK <kayak@kayak.example>", "State College <admissions@state.edu>", "Jane Doe <jane.doe@gmail.com>", "Bob Smith <bob.smith@gmail.com>"];
+function promo(i) { const f = PROMO_FROM[i % 8]; return { messageId: "bulk" + String(i).padStart(5, "0"), sender: f, subject: (/kayak/i.test(f) ? "Sale number " : "News ") + i, labelIds: /shop\.example/.test(f) ? ["INBOX"] : ["CATEGORY_PROMOTIONS", "INBOX"] }; }
+const archived = new Set();
+
+// ---- tool schemas (inputs and Composio's hint tags)
+const P = (props, required, tags, name) => ({ properties: Object.fromEntries(props.map((p) => [p, { type: /ids|labels|attendees|Ids$/i.test(p) ? "array" : /max|limit/i.test(p) ? "integer" : /single|payload|verbose/i.test(p) ? "boolean" : "string", description: p }])), required: required || [], tags: tags || [], name });
+const RO = ["readOnlyHint"];
+const TOOLS = {
+  TODOIST_FILTER_TASKS: P(["query", "limit", "cursor"], ["query"], RO, "Filter tasks"),
+  TODOIST_GET_ALL_TASKS: P(["limit"], [], RO, "Get all tasks"),
+  TODOIST_GET_TASK: P(["task_id"], ["task_id"], RO, "Get task"),
+  TODOIST_CREATE_TASK: P(["content", "due_string", "priority"], ["content"], [], "Create task"),
+  TODOIST_CLOSE_TASK: P(["task_id"], ["task_id"], [], "Close task"),
+  TODOIST_DELETE_TASK: P(["task_id"], ["task_id"], ["destructiveHint"], "Delete task"),
+  GOOGLECALENDAR_EVENTS_LIST: P(["calendarId", "timeMin", "timeMax", "singleEvents", "orderBy", "maxResults", "query"], [], RO, "List events"),
+  GOOGLECALENDAR_CREATE_EVENT: P(["summary", "start_datetime", "end_datetime", "start_date", "end_date", "calendar_id", "attendees"], ["summary"], [], "Create event"),
+  GOOGLECALENDAR_DELETE_EVENT: P(["event_id", "calendar_id"], ["event_id"], ["destructiveHint"], "Delete event"),
+  GMAIL_FETCH_EMAILS: P(["query", "max_results", "page_token", "include_payload", "verbose"], [], RO, "Fetch emails"),
+  GMAIL_LIST_MESSAGES: P(["q", "max_results", "page_token"], [], RO, "List messages"),
+  GMAIL_BATCH_MODIFY_MESSAGES: P(["messageIds", "removeLabelIds", "addLabelIds"], ["messageIds"], [], "Batch modify messages"),
+  GMAIL_SEND_EMAIL: P(["recipient_email", "subject", "body"], ["recipient_email"], [], "Send email")
+};
+const toolkitOf = (slug) => slug.split("_")[0].toLowerCase();
+
+function run(slug, a) {
+  const tk = toolkitOf(slug);
+  if (connected().indexOf(tk) < 0) return { data: {}, error: "No connected account found for " + tk, resultType: "failed" };
+  if ((state().expired || []).indexOf(tk) >= 0) return { data: {}, error: "Auth refresh required: the token expired", resultType: "failed" };
+  switch (slug) {
+    case "TODOIST_FILTER_TASKS": case "TODOIST_GET_ALL_TASKS": return { data: { tasks, next_cursor: null } };
+    case "TODOIST_GET_TASK": { const t = tasks.find((x) => x.id === a.task_id); return t ? { data: t } : { data: {}, error: "Task not found", resultType: "failed" }; }
+    case "TODOIST_CREATE_TASK": if (a.due_string === "xyz day") return { data: {}, error: "Date is invalid: invalid argument value", resultType: "failed" }; return { data: { id: "new" + Date.now(), content: a.content, due: a.due_string ? { string: a.due_string } : null } };
+    case "GOOGLECALENDAR_EVENTS_LIST": {
+      const from = a.timeMin ? new Date(a.timeMin) : new Date(0), to = a.timeMax ? new Date(a.timeMax) : new Date(8.64e15);
+      return { data: { items: events().filter((e) => new Date(e.start.dateTime) >= from && new Date(e.start.dateTime) < to) } };
+    }
+    case "GOOGLECALENDAR_CREATE_EVENT": return { data: { id: "evnew", summary: a.summary } };
+    case "GMAIL_FETCH_EMAILS": {
+      const q = String(a.query || "");
+      if (/category:promotions|unsubscribe/.test(q)) {
+        const start = Number(a.page_token || 0), per = Math.min(500, Number(a.max_results) || 100), out = [];
+        for (let i = start; i < Math.min(1200, start + per); i++) if (!archived.has("bulk" + String(i).padStart(5, "0"))) out.push(promo(i));
+        return { data: Object.assign({ messages: out }, start + per < 1200 ? { nextPageToken: String(start + per) } : {}) };
+      }
+      return { data: { messages: /is:unread/.test(q) ? unread : unread } };
+    }
+    case "GMAIL_LIST_MESSAGES": {
+      const terms = (String(a.q || "").match(/from:\(([^)]*)\)/) || ["", ""])[1].split(/\s+OR\s+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+      const hit = (from) => { const addr = from.match(/<(.+)>/)[1].toLowerCase(); return terms.some((t) => t.indexOf("@") >= 0 ? addr === t : addr.endsWith("@" + t) || addr.endsWith("." + t)); };
+      const ids = []; for (let i = 0; i < 1200; i++) { const m = promo(i); if (!archived.has(m.messageId) && hit(m.sender)) ids.push({ id: m.messageId }); }
+      return { data: { messages: ids } };
+    }
+    case "GMAIL_BATCH_MODIFY_MESSAGES": (a.messageIds || []).forEach((id) => { if ((a.removeLabelIds || []).indexOf("INBOX") >= 0) archived.add(id); }); return { data: {} };
+    default: return { data: { ok: true } };
+  }
+}
+
+function session(id) {
+  return {
+    sessionId: id,
+    async toolkits(o) { const list = connected().map((slug) => ({ slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail" }[slug] || slug, isNoAuth: false, connection: { isActive: (state().expired || []).indexOf(slug) < 0, connectedAccount: { status: (state().expired || []).indexOf(slug) < 0 ? "ACTIVE" : "EXPIRED", id: "ca_" + slug } } })); return { items: o && o.isConnected ? list.filter((x) => x.connection.isActive) : list, cursor: undefined, totalPages: 1 }; },
+    async search(p) {
+      const want = String(p.query).toLowerCase(), hits = Object.keys(TOOLS).filter((s) => (!p.toolkits || p.toolkits.indexOf(toolkitOf(s)) >= 0) && want.split(/\s+/).some((w) => w.length > 3 && s.toLowerCase().indexOf(w.replace(/s$/, "")) >= 0));
+      log({ search: p.query });
+      return { success: true, error: null, results: [{ index: 0, useCase: p.query, primaryToolSlugs: hits.slice(0, 3), relatedToolSlugs: hits.slice(3, 6), toolkits: [] }], toolSchemas: Object.fromEntries(hits.map((s) => [s, { toolSlug: s, toolkit: toolkitOf(s), description: TOOLS[s].name, inputSchema: { properties: TOOLS[s].properties, required: TOOLS[s].required } }])), toolkitConnectionStatuses: [] };
+    },
+    async execute(slug, a) { const r = run(slug, a || {}); log({ exec: slug, args: a }); return { data: r.data || {}, error: r.error || null, logId: "log", resultType: r.resultType || "completed" }; },
+    async authorize(tk) { return { id: "cr_" + tk, redirectUrl: "https://connect.composio.dev/link/fake-" + tk }; }
+  };
+}
+
+class Composio {
+  constructor(o) { if (!o || !o.apiKey) throw new Error("no key"); this.tools = { async getRawComposioToolBySlug(slug) { const t = TOOLS[slug]; if (!t) { const e = new Error("Tool " + slug + " not found"); e.name = "ComposioToolNotFoundError"; throw e; } return { slug, name: t.name, description: t.name, inputParameters: { properties: t.properties, required: t.required }, tags: t.tags, toolkit: { slug: toolkitOf(slug) } }; }, async getRawComposioTools(q) { return Object.keys(TOOLS).filter((s) => !q.toolkits || q.toolkits.indexOf(toolkitOf(s)) >= 0).map((s) => ({ slug: s, name: TOOLS[s].name, tags: TOOLS[s].tags })); } };
+    this.toolkits = { async get(slug) { return { slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail" }[slug] || slug, meta: { description: slug + " test service." } }; } };
+    this.connectedAccounts = { async list() { const ex = state().expired || []; return { items: connected().map((slug) => ({ id: "ca_" + slug, toolkit: { slug }, status: ex.indexOf(slug) >= 0 ? "EXPIRED" : "ACTIVE" })) }; } };
+    this.sessions = { async use(id) { return session(id); } };
+  }
+  async create(userId) { return session("sess_fake"); }
+}
+module.exports = { Composio, _tools: TOOLS };
