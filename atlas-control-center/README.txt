@@ -955,3 +955,20 @@ Atlas no longer hands problems back to you when it could solve them itself.
  - Optional offers after a finished task ("Want me to add eggs too?") and casual chat are left alone.
  - Every decision is in the activity log (Autonomy tab), and the counts (sent back, solved alone, escalated and why)
    are in the Autonomy tab from Step 11 on. Settings: atlas-settings.json, "askGate".
+
+64. HONEST INSTEAD OF PEOPLE-PLEASING
+ - Critic pass: when Atlas writes a substantive answer or plan (400+ characters, not casual chat, not a list read out
+   of your apps), a blunt reviewer asks what's wrong with it, what you're missing, and where it is just agreeable
+   instead of true. If it finds something, Atlas rewrites the reply before you see the final version.
+ - Its own position first: on judgment questions ("should I...", "what do you think...", "good idea?") Atlas first
+   writes down its own answer and how sure it is from the bare question, before weighing how you framed it, and
+   answers with that in view. When you push back, it is reminded of that position: it keeps it unless you give a new
+   reason, and says which it was ("I hear you, but I haven't heard a new reason..." / "That's a new reason, so I've
+   changed my mind"). If it ever changes its answer without a reason and doesn't say so, a note is added that says it
+   changed because you pushed.
+ - persona.txt and the personality file now say to give an honest assessment and state disagreement plainly.
+ - Honesty pairs for fine-tuning are saved automatically in data/honesty-pairs.jsonl, separate from Good/Bad ratings:
+   revisions after the critic (the draft is the "rejected" side), held positions and honest disagreements (against a
+   generated people-pleasing reply), and caving (the real reply is "rejected"). Download them in the Personality tab.
+   A reply that caved is left out of the fine-tuning download even if you rated it Good.
+ - Settings: atlas-settings.json, "honesty" (critic, criticMinChars, positions, pairs).

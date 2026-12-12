@@ -281,7 +281,8 @@
       r.appendChild(u); r.appendChild(b); d.appendChild(w); d.appendChild(t); d.appendChild(r); h.appendChild(d);
     });
   }
-  function loadTraining() { A.api("/api/training").then(function (c) { $("trStat").textContent = c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning."; }).catch(function () {}); }
+  function loadTraining() { A.api("/api/training").then(function (c) { $("trStat").textContent = c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning.";
+    var h = c.honesty || { total: 0 }; $("trHonStat").textContent = "Honesty pairs: " + h.total + (h.total ? " (" + ["critic_revision", "held_position", "disagreed", "caved"].filter(function (k) { return h[k]; }).map(function (k) { return h[k] + " " + k.replace("_", " "); }).join(", ") + ")" : "") + "."; }).catch(function () {}); }
   A.on("rated", loadTraining);
   function loadPers() { loadTraining(); return A.api("/api/personality").then(function (v) { persDirty = false; renderPers(v); }).catch(function () { $("persStatus").textContent = "Couldn't load the personality."; }); }
   function persPost(body) {

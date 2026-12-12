@@ -84,8 +84,15 @@ const DEFAULTS = {
     attempts: 4,                  // different failed tool attempts in one reply before Atlas must stop and escalate
     maxChecksPerReply: 2          // times one reply can be sent back to try again before it escalates
   },
+  // Honest instead of people-pleasing (honesty.js).
+  honesty: {
+    critic: true,                 // a blunt reviewer checks substantive replies; Atlas revises when it finds problems
+    criticMinChars: 400,          // replies shorter than this skip the critic pass
+    positions: true,              // on judgment questions, Atlas forms its own position before weighing your framing
+    pairs: true                   // save chosen/rejected preference pairs (data/honesty-pairs.jsonl) for fine-tuning
+  },
   chat: {
-    maxSteps: 8                // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8               // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.

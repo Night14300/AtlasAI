@@ -20,7 +20,7 @@ const today = () => { const d = new Date(); return d.getFullYear() + "-" + Strin
 // The reply asks the person to do or decide something, or gives the problem back.
 const HANDBACK = /\b(?:would you like(?: me)? to|do you want(?: me)? to|want me to|should i|shall i|let me know|can you (?:tell|confirm|provide|check|send|give|share|clarify|specify|let)|could you (?:tell|confirm|provide|check|send|give|share|clarify|specify|let)|please (?:confirm|provide|tell|let me know|check|clarify|specify|share)|which (?:one|of these|would you|do you)|what would you like|how would you like|you(?:'ll|’ll| will) (?:need|have) to|you (?:may|might) (?:need|want) to|you (?:can|could) (?:try|check|do it|go to|open|log in)|i(?:'m|’m| am) not (?:sure|able) (?:which|what|how|whether|if)|i (?:can(?:'|’)t|cannot|couldn(?:'|’)t|was unable to|am unable to)\b[^.?!]{0,80}\b(?:you|yourself|manually))\b/i;
 // The person's message asked Atlas to do something (as opposed to chatting).
-const TASK = /^\s*(?:hey\s+atlas[,\s]+|atlas[,\s]+)?(?:please\s+)?(?:add|find|check|look|search|schedule|book|send|set|remind|move|delete|remove|create|update|make|get|show|list|plan|sort|archive|cancel|draft|write|research|compare|fix|clean|organi[sz]e|summari[sz]e|read|open|reschedule|clear|mark|complete|put|go through|figure out|work out)\b|\b(?:can|could|would|will) you\b|\bi need you to\b|\bplease\b/i;
+const TASK = /^\s*(?:hey\s+atlas[,\s]+|atlas[,\s]+)?(?:please\s+)?(?:add|find|check|look|search|schedule|book|send|set|remind|move|delete|remove|create|update|make|get|show|list|plan|sort|archive|cancel|draft|write|research|compare|fix|clean|organi[sz]e|summari[sz]e|read|open|reschedule|clear|mark|complete|put|go through|figure out|work out|give me|help me|tell me|walk me through|suggest|recommend|explain|outline|prepare|come up with|brainstorm|draft|plan)\b|\b(?:can|could|would|will) you\b|\bi need you to\b|\bplease\b/i;
 const CASUAL = /^\s*(?:hi|hey|hello|yo|good (?:morning|afternoon|evening|night)|thanks?|thank you|ok(?:ay)?|cool|nice|lol|haha|how are you|what'?s up|sup)\b[^?]{0,40}[?!.]?\s*$/i;
 const YESNO = /^\s*(?:should|shall|do|does|did|can|could|is|are|was|were|would|will|may|have|has)\b[^?]*\?\s*$/i;
 const LOOKUP = /\b(?:search|look(?:ing)? (?:up|at|through|for|in)|check|find|read|list|fetch|query|browse|scan|review)\b/i;
@@ -43,7 +43,7 @@ module.exports = function createAskGate(o) {
   let st = { day: "", checked: 0, sentBack: 0, resolved: 0, escalated: 0, reasons: {}, repeatsBlocked: 0, attemptsUsed: 0, total: { checked: 0, sentBack: 0, resolved: 0, escalated: 0 } };
   try { st = Object.assign(st, JSON.parse(fs.readFileSync(o.statsFile, "utf8"))); } catch (e) { /* first run */ }
   function save() { try { fs.writeFileSync(o.statsFile + ".tmp", JSON.stringify(st)); fs.renameSync(o.statsFile + ".tmp", o.statsFile); } catch (e) { /* best effort */ } }
-  function roll() { if (st.day !== today()) st = Object.assign(st, { day: today(), checked: 0, sentBack: 0, resolved: 0, escalated: 0, allowed: 0, reasons: {}, repeatsBlocked: 0, attemptsUsed: 0 }); }
+  function roll() { if (st.day !== today()) st = Object.assign(st, { day: today(), checked: 0, sentBack: 0, resolved: 0, escalated: 0, allowed: 0, letThrough: 0, reasons: {}, repeatsBlocked: 0, attemptsUsed: 0 }); }
   function bump(k, reason) {
     roll();
     st[k] = (st[k] || 0) + 1; if (st.total[k] !== undefined) st.total[k]++;
@@ -69,6 +69,7 @@ module.exports = function createAskGate(o) {
     return context.concat([
       { role: "assistant", content: String(reply).slice(0, 3000) },
       { role: "user", content: "ASK GATE (hidden from the person). Your reply above asks the person something or hands the problem back. " + GATE_PROMPT + (extraNote ? " " + extraNote : "") +
+        "\nIf your question offers to do something the person already asked for, or that is plainly part of it (\"Would you like me to write the plan?\"), the cheapest way is simply to do it now: cheapest = do it, escalate = false." +
         "\nLooking something up with your own read-only tools (notes, email, calendar, to-dos, the web) never needs permission: if a lookup could answer it, escalate is false and you do the lookup. other_person means the action itself would contact or affect someone else (sending, inviting, sharing, calling), not that the topic mentions someone. preference means a matter of taste or choice only the person can make, not a fact you could look up." +
         "\nFill in the JSON form: already_done (true only if everything the person asked for is already done and your question is just an optional offer of something extra), ways (three concrete ways with your tools), cheapest (the one to try first), escalate (true only for one of the four reasons), reason (irreversible, costs_money, other_person, preference, or none), tried (what you already tried, or empty), failed (what failed and the exact error, or empty), recommendation (what you think should happen), question (one yes/no question for the person, used only if you escalate)." }
     ]);
@@ -98,7 +99,8 @@ module.exports = function createAskGate(o) {
   function sendBackNote(g) {
     const ways = (Array.isArray(g.form.ways) ? g.form.ways : []).map((w) => one(w, 200)).filter(Boolean).slice(0, 3);
     return "ASK GATE: don't ask the person yet. " + GATE_PROMPT + (ways.length ? " You listed: " + ways.map((w, i) => (i + 1) + ". " + w).join(" ") : "") +
-      " Try the cheapest now" + (one(g.form.cheapest) ? ": " + one(g.form.cheapest, 200) : "") + ", with your tools. If it fails, read the exact error and try another way. Answer only when it is solved, or when one of the four reasons really applies. Do not mention this note; the person cannot see it.";
+      " Try the cheapest now" + (one(g.form.cheapest) ? ": " + one(g.form.cheapest, 200) : "") + ". If you were offering to do something the person asked for, just do it in this reply." +
+      " Use tools only when they help; if one fails, read the exact error and try another way. Answer only when it is solved, or when one of the four reasons really applies. Do not mention this note; the person cannot see it.";
   }
   // The escalation message and its yes/no card.
   function escalation(g, fallbackText) {
@@ -118,6 +120,7 @@ module.exports = function createAskGate(o) {
     noteEscalated: (reason, q) => { bump("escalated", reason); log("Escalated (" + (REASONS[reason] || reason) + "): " + one(q, 200)); },
     noteRepeat: (what) => { bump("repeatsBlocked"); log("Refused a repeat of a failed attempt: " + one(what, 160)); },
     noteAttemptsUsed: (n) => { bump("attemptsUsed"); log("Used all " + n + " attempts; must escalate."); },
+    noteLetThrough: (why) => { bump("letThrough"); log("Still asked after being sent back, with no valid reason to escalate; the reply was let through: " + one(why, 160)); },
     noteAllowed: (why) => { bump("allowed"); log("Allowed: the task was already done; only an optional offer: " + one(why, 160)); },
     stats: () => { roll(); return JSON.parse(JSON.stringify(st)); }
   };

@@ -622,7 +622,9 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <div class="group stack">
           <h2>Training data</h2>
           <p class="note" id="trStat">Loading...</p>
-          <div class="row"><a class="btn" id="trSft" href="/api/training-export?kind=sft" download>Download for fine-tuning</a><a class="ghost" id="trPref" href="/api/training-export?kind=preferences" download>Download good/bad pairs</a></div>
+          <div class="row"><a class="btn" id="trSft" href="/api/training-export?kind=sft" download>Download for fine-tuning</a><a class="ghost" id="trPref" href="/api/training-export?kind=preferences" download>Download good/bad pairs</a><a class="ghost" id="trHon" href="/api/training-export?kind=honesty" download>Download honesty pairs</a></div>
+          <p class="note" id="trHonStat"></p>
+          <p class="note">Honesty pairs are saved automatically and kept apart from your ratings: when the reviewer made Atlas revise a too-agreeable reply, when Atlas held its position under pushback, when it disagreed with what you seemed to want, and when it caved (that reply becomes the "rejected" side). A reply that caved is left out of the fine-tuning file even if you rated it Good, so thumbs-up data doesn't teach Atlas to flatter.</p>
           <p class="note">Press Good reply or Bad reply under any Atlas message (on the PC or the phone). On a bad reply you can type what Atlas should have said. The first file holds good replies plus your corrections, ready for LoRA fine-tuning; the second keeps good and bad examples for preference training. Ratings are saved separately from the chat, so clearing the chat does not lose them.</p>
         </div>
         <div class="group stack">
