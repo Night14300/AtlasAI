@@ -11,11 +11,13 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 const createSettings = require(path.join(root, "settings.js"));
 const createGateway = require(path.join(root, "composio", "gateway.js"));
+const createTiers = require(path.join(root, "composio", "tiers.js"));
 
 let cfg = {};
 try { cfg = JSON.parse(fs.readFileSync(path.join(root, "config.json"), "utf8")); } catch (e) { /* env var may still be set */ }
-const settings = createSettings(path.join(root, "atlas-settings.json"));
-const gw = createGateway({ apiKey: () => String(cfg.composioApiKey || process.env.COMPOSIO_API_KEY || "").trim(), settings: () => settings.get().composio, dataDir: path.join(root, "data") });
+const settings = createSettings(path.join(root, "atlas-settings.json"), path.join(root, "data", "atlas-settings-defaults.json"));
+const tiers = createTiers({ settings: () => settings.get().tiers, overridesFile: path.join(root, "tier-overrides.json") });
+const gw = createGateway({ apiKey: () => String(cfg.composioApiKey || process.env.COMPOSIO_API_KEY || "").trim(), settings: () => settings.get().composio, tiers, tierSettings: () => settings.get().tiers, dataDir: path.join(root, "data") });
 
 const READ = /_(?:GET|LIST|FETCH|SEARCH|FIND|READ)(?:_|$)/;
 const shape = (d) => {
@@ -30,6 +32,7 @@ const line = (ok, name, detail) => console.log((ok ? "PASS " : "FAIL ") + name +
 const t0 = () => Date.now();
 
 (async () => {
+  const tierReview = process.argv.indexOf("--tiers") >= 0;
   const want = process.argv.indexOf("--connect") >= 0 ? process.argv[process.argv.indexOf("--connect") + 1] : null;
   console.log("Composio key configured: " + (gw.status().configured ? "yes" : "no") + "; user id: " + gw.status().userId);
 
@@ -69,6 +72,16 @@ const t0 = () => Date.now();
     line(r.ok, "read-only call " + pick.slug, r.ok ? "returned " + shape(r.data) + " (" + (Date.now() - s) + " ms)" : r.code + ": " + r.error);
   }
   if (!connected.length) console.log("No service is connected yet, so no read-only service call was made.");
+
+  // --tiers: every tool of every connected service with the tier the rules give it, to check the rules by eye.
+  if (tierReview) for (const tkName of Array.from(new Set(connected))) {
+    const all = await gw.listTools(tkName);
+    if (!all.ok) { line(false, "list tools " + tkName, all.error); continue; }
+    const by = { green: [], yellow: [], red: [] };
+    all.data.forEach((t) => by[t.tier.tier].push(t.slug.replace(/^[A-Z0-9]+?_/, "") + (t.tier.tier === "red" ? " [" + t.tier.reason + "]" : "")));
+    console.log("\n== " + tkName + ": " + all.data.length + " tools: " + by.green.length + " green, " + by.yellow.length + " yellow, " + by.red.length + " red");
+    ["green", "yellow", "red"].forEach((k) => console.log("  " + k.toUpperCase() + ": " + by[k].join(", ")));
+  }
 
   if (want) {
     const c = await gw.connect(want);

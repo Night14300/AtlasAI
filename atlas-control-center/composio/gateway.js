@@ -7,7 +7,12 @@
     listToolkits(opts)        what Atlas can use, with each toolkit's connection state
     searchTools(query, opts)  tools that match a task: slug, toolkit, short description, trimmed inputs
     getToolSchema(slug)       one tool's description and trimmed input schema
-    execute(slug, args, opts) run a tool for Atlas's user
+    execute(slug, args, opts) run a tool for Atlas's user, after the tier check (composio/tiers.js):
+                              green runs, yellow runs (caller tells the person), red never runs here: it returns
+                              code "needs_approval" with an approval id
+    runApproved(id)           run a red action the person approved, exactly as stored, once
+    cancelApproval(id)        the person declined
+    listTools(toolkit)        every tool of a service with its tier
     listConnections()         every connected account and its status (active, expired, ...)
     connect(toolkit)          a sign-in link that connects a new service
 
@@ -200,18 +205,113 @@ module.exports = function createGateway(o) {
     });
   }
 
-  // opts.readOnly: the caller has checked the tool only reads; only then is a network failure retried.
+  // Schemas are cached here too: the tier check needs each tool's tags before it runs.
+  const schemaCache = new Map();
+  async function schemaCached(slug) {
+    const hit = schemaCache.get(slug);
+    if (hit && Date.now() - hit.at < S().schemaCacheMinutes * 60000) return hit.res;
+    const res = await getToolSchema(slug);
+    if (res.ok) { schemaCache.set(slug, { at: Date.now(), res }); if (schemaCache.size > 300) schemaCache.delete(schemaCache.keys().next().value); }
+    return res;
+  }
+
+  /* ---- approvals for RED actions: kept here, so only this code can run an approved action, with the stored arguments ---- */
+  const apprFile = path.join(o.dataDir, "composio-approvals.json");
+  let approvals = {};
+  try { approvals = JSON.parse(fs.readFileSync(apprFile, "utf8")) || {}; } catch (e) { approvals = {}; }
+  function saveApprovals() {
+    const keep = Date.now() - 7 * 86400000;
+    Object.keys(approvals).forEach((k) => { if (approvals[k].created < keep) delete approvals[k]; });
+    try { fs.writeFileSync(apprFile + ".tmp", JSON.stringify(approvals)); fs.renameSync(apprFile + ".tmp", apprFile); } catch (e) { console.warn("Could not save composio-approvals.json: " + e.message); }
+  }
+  const apprMs = () => Math.max(1, Number(o.tierSettings && o.tierSettings().approvalMinutes) || 120) * 60000;
+
+  // Run a tool. Every call is classified first (composio/tiers.js) and the tier is enforced here, whatever the prompt says:
+  //   green -> runs; yellow -> runs (the caller tells the person); red -> does NOT run: an approval record is made and returned.
+  // opts.untrusted: content from other people or the web was read earlier in this task (raises yellow to red when set up so).
+  // opts.maxTier: refuse anything above this tier without making an approval (used by loops that must not ask).
   async function execute(slug, args, opts) {
     slug = String(slug || "").trim().toUpperCase(); opts = opts || {};
     if (!/^[A-Z0-9_]{3,120}$/.test(slug)) return fail("That isn't a tool slug. Use find_tools to get one.", false, "bad_args");
     if (/^COMPOSIO_/.test(slug)) return fail("Composio's own helper tools are not run through execute.", false, "forbidden");
     const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+    const sc = await schemaCached(slug);
+    if (!sc.ok) return sc;
+    const t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
+    const meta = { tier: t.tier, tierReason: t.reason, toolkit: sc.data.toolkit, toolName: sc.data.name };
+    if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta);
+    if (t.tier === "red") {
+      const id = require("crypto").randomBytes(8).toString("hex");
+      const target = await previewTarget(slug, sc.data, a).catch(() => null);
+      approvals[id] = { slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target, created: Date.now(), used: false };
+      saveApprovals();
+      return Object.assign(fail("This is a RED action (" + t.reason + "), so it needs the person's approval before it can run. Nothing has happened yet.", false, "needs_approval"), meta, { approval: { id, slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target } });
+    }
+    const out = await run(slug, a, t.tier === "green");
+    return Object.assign(out, meta);
+  }
+  // What a RED action would affect, so the approval can show a real title instead of an opaque id. Generic: for
+  // SERVICE_DELETE_TASK(task_id) it tries the service's read tools named like GET_TASK / TASK_GET / GET_TASKS / TASKS_GET,
+  // uses one only if it is GREEN and needs no inputs beyond the ids already given, and keeps a few identifying fields.
+  // Returns { found: true, summary } / { found: false, summary } (the id matches nothing: a warning sign) / null (no way to tell).
+  async function previewTarget(slug, sc, a) {
+    const idKeys = Object.keys(a).filter((k) => /(?:^|_)id$|Id$/.test(k) && (typeof a[k] === "string" || typeof a[k] === "number"));
+    if (!idKeys.length) return null;
+    const TS = o.tierSettings(), V = new Set([].concat(TS.red || [], TS.yellow || []).map((x) => String(x).toUpperCase()));
+    const ws = o.tiers.words(slug, sc.toolkit), verbAt = ws.findIndex((w) => V.has(w));
+    const noun = ws.filter((w, i) => i !== verbAt && !/^V\d+$|^\d+$/.test(w));
+    if (!noun.length) return null;
+    const pre = sc.toolkit.toUpperCase() + "_", n = noun.join("_"), n2 = noun.slice(0, -1).concat(noun[noun.length - 1] + "S").join("_");
+    const cands = Array.from(new Set(["GET_" + n, n + "_GET", "GET_" + n2, n2 + "_GET", "FETCH_" + n])).map((x) => pre + x);
+    for (const c of cands) {
+      const s2 = await schemaCached(c);
+      if (!s2.ok) continue;
+      if (o.tiers.classify({ slug: c, toolkit: sc.toolkit, tags: s2.data.tags }).tier !== "green") continue;
+      if ((s2.data.required || []).some((k) => !(k in a))) continue;
+      const args2 = {}; Object.keys(s2.data.inputs || {}).forEach((k) => { if (k in a) args2[k] = a[k]; });
+      const r = await run(c, args2, true);
+      if (!r.ok) return { found: false, via: c, summary: "Looking it up failed: " + short(r.error, 160) + " (the id may be wrong)" };
+      const KEY = /^(?:id|content|title|name|summary|subject|description|due|start|end|from|to|project_id|status)$/i, pick = {};
+      (function grab(v, depth) { if (!v || typeof v !== "object" || depth > 2) return; Object.keys(v).forEach((k) => { if (KEY.test(k) && v[k] != null && v[k] !== "" && typeof v[k] !== "object" && !(k in pick)) pick[k] = short(v[k], 120); else if (typeof v[k] === "object") grab(v[k], depth + 1); }); })(r.data, 0);
+      if (!Object.keys(pick).length) return { found: false, via: c, summary: "Nothing was found for that id." };
+      return { found: true, via: c, summary: Object.keys(pick).slice(0, 6).map((k) => k + ": " + pick[k]).join(", ") };
+    }
+    return null;
+  }
+  function run(slug, a, readOnly) {
     return guarded(async (s, signal) => {
       const r = await s.execute(slug, a, {}, { signal });
       if (r.resultType === "completed") return result(true, r.data == null ? {} : r.data);
       if (r.resultType === "blocked") return fail("Composio blocked that call" + (r.error ? ": " + short(scrub(r.error), 160) : "."), false, "blocked");
       return explain(new Error(r.error || "The tool failed without saying why."));
-    }, { retries: opts.readOnly ? S().readRetries : 0 });
+    }, { retries: readOnly ? S().readRetries : 0 });
+  }
+  // The person approved: run exactly what was stored, once, if it hasn't expired.
+  async function runApproved(id) {
+    const ap = approvals[String(id || "")];
+    if (!ap) return fail("That approval isn't known (it may be older than a week).", false, "no_approval");
+    if (ap.used) return fail("That approval was already used.", false, "approval_used");
+    if (Date.now() - ap.created > apprMs()) { ap.used = true; ap.outcome = "expired"; saveApprovals(); return fail("That approval request expired. Ask Atlas again if you still want it.", false, "approval_expired"); }
+    ap.used = true; ap.outcome = "approved"; ap.answered = Date.now(); saveApprovals();
+    const out = await run(ap.slug, ap.args, false);
+    ap.result = out.ok ? "done" : out.error; saveApprovals();
+    return Object.assign(out, { tier: "red", toolkit: ap.toolkit, toolName: ap.name, slug: ap.slug });
+  }
+  function cancelApproval(id) { const ap = approvals[String(id || "")]; if (ap && !ap.used) { ap.used = true; ap.outcome = "declined"; ap.answered = Date.now(); saveApprovals(); } }
+  function approvalInfo(id) { const ap = approvals[String(id || "")]; return ap ? { slug: ap.slug, args: ap.args, toolkit: ap.toolkit, name: ap.name, reason: ap.reason, created: ap.created, used: ap.used, outcome: ap.outcome || null } : null; }
+  // The tier a tool would get, for showing in find_tools (tags are used when the schema is already cached).
+  function tierOf(slug, toolkit, args, ctx) { const hit = schemaCache.get(String(slug).toUpperCase()); return o.tiers.classify({ slug, toolkit, tags: hit ? hit.res.data.tags : null }, args, ctx); }
+  // The same, after fetching the tool's tags if they aren't cached yet (so a read-only tool is never shown as red).
+  async function tierOfFresh(slug, toolkit) { await schemaCached(String(slug).toUpperCase()).catch(() => null); return tierOf(slug, toolkit); }
+
+  // Every tool of one service, with its tier (for checking the rules and for browsing).
+  async function listTools(toolkit, limit) {
+    toolkit = String(toolkit || "").trim().toLowerCase();
+    return guarded(async (s, signal) => {
+      const list = await client.tools.getRawComposioTools({ toolkits: [toolkit], limit: Math.min(500, limit || 300) }, undefined, { signal });
+      const items = Array.isArray(list) ? list : (list && list.items) || [];
+      return result(true, items.map((t) => ({ slug: t.slug, name: t.name, tags: Array.isArray(t.tags) ? t.tags : [], description: short(t.description, 160), tier: o.tiers.classify({ slug: t.slug, toolkit, tags: Array.isArray(t.tags) ? t.tags : [] }) })));
+    });
   }
 
   async function listConnections() {
@@ -251,5 +351,5 @@ module.exports = function createGateway(o) {
   function status() { return { configured: !!o.apiKey(), started: !!session, lastError, userId: S().userId }; }
   function clearCache() { searchCache.clear(); }
 
-  return { listToolkits, searchTools, getToolSchema, execute, listConnections, connect, toolkitInfo, status, clearCache, _explain: explain, _trimSchema: trimSchema };
+  return { listToolkits, searchTools, getToolSchema, execute, runApproved, cancelApproval, approvalInfo, tierOf, tierOfFresh, listTools, listConnections, connect, toolkitInfo, status, clearCache, _explain: explain, _trimSchema: trimSchema };
 };

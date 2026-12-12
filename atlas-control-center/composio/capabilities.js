@@ -67,6 +67,7 @@ module.exports = function createCapabilities(o) {
     use.forEach((c) => L.push("- " + c.name + (c.line ? ": " + c.line : "")));
     if (old.length) L.push("For " + old.map((c) => c.name).join(", ") + " use your built-in tools, not find_tools.");
     if (use.length) L.push("To use " + use.map((c) => c.name).join(", ") + ": call find_tools with a few words about the task, pick the best slug from the result, then call run_tool with that slug and arguments using exactly the input names find_tools showed. Never guess a slug. If run_tool reports an error, read it and fix the arguments or try another tool. list_connections shows what is connected." + (state.pinned.length ? " Some tools are also offered directly by their slug." : ""));
+    if (use.length) L.push("Every tool has a tier, shown by find_tools. Reading just happens. Changes to the person's own data (adding, updating, completing, drafting) happen, and you must say what you changed. Anything that sends, deletes, involves other people or costs money is RED: it does not happen; the person gets an approval request, so say it is waiting for their OK and never that it was done or sent. When the person asks for a change, actually call run_tool; never say something was changed unless run_tool said so in this reply.");
     if (state.reconnect.length) L.push("Needs reconnecting (tell the person if they ask for it): " + state.reconnect.map((c) => c.name).join(", ") + ".");
     return L.join("\n");
   }
@@ -75,21 +76,32 @@ module.exports = function createCapabilities(o) {
   function compact(data, maxChars) {
     const limit = maxChars || o.settings().maxResultChars;
     const SKIP = /^(?:raw|payload|html|htmlBody|body_html|bodyHtml|attachments?Data|thumbnail|icon|logo|etag|kind|selfLink|iCalUID|sequence|nextSyncToken|next_sync_token|display_url|reminders|conferenceData|hangoutLink)$/i;
-    function walk(v, depth) {
+    // In a long list, each item keeps only the fields that identify it, so many more items fit (a task that is
+    // item 40 must not vanish just because the list is long).
+    const KEY = /^(?:id|\w+_id|\w+Id|content|title|name|summary|subject|snippet|from|sender|to|due|due_date|due_string|deadline|start|end|date|status|priority|labels?|completed|is_completed|checked)$/i;
+    function slim(x) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) return x;
+      const o2 = {}; Object.keys(x).forEach((k) => { if (KEY.test(k)) o2[k] = x[k]; });
+      return Object.keys(o2).length ? o2 : x;
+    }
+    // tight: every list longer than 3 items is cut down to identifying fields (used when the full result is too long)
+    function walk(v, depth, tight) {
       if (v == null || v === "") return undefined;
       if (typeof v === "string") { if (/^[A-Za-z0-9+/=_-]{400,}$/.test(v)) return "(encoded data left out)"; return v.length > 1500 ? v.slice(0, 1500) + "… (cut)" : v; }
       if (typeof v !== "object") return v;
       if (depth > 6) return "(nested data left out)";
       if (Array.isArray(v)) {
-        const items = v.slice(0, 25).map((x) => walk(x, depth + 1)).filter((x) => x !== undefined);
-        if (v.length > 25) items.push("(" + (v.length - 25) + " more not shown)");
+        const long = v.length > (tight ? 3 : 15), MAX = 150;
+        const items = v.slice(0, MAX).map((x) => walk(long ? slim(x) : x, depth + 1, tight)).filter((x) => x !== undefined);
+        if (long) items.unshift("(" + v.length + " items in all" + (v.length > MAX ? ", first " + MAX + " shown" : "") + "; each shows only its main fields)");
         return items.length ? items : undefined;
       }
       const out = {};
-      Object.keys(v).forEach((k) => { if (SKIP.test(k)) return; const w = walk(v[k], depth + 1); if (w !== undefined && !(Array.isArray(w) && !w.length) && !(typeof w === "object" && !Array.isArray(w) && !Object.keys(w).length)) out[k] = w; });
+      Object.keys(v).forEach((k) => { if (SKIP.test(k)) return; const w = walk(v[k], depth + 1, tight); if (w !== undefined && !(Array.isArray(w) && !w.length) && !(typeof w === "object" && !Array.isArray(w) && !Object.keys(w).length)) out[k] = w; });
       return Object.keys(out).length ? out : undefined;
     }
-    let text = JSON.stringify(walk(data, 0) || {});
+    let text = JSON.stringify(walk(data, 0, false) || {});
+    if (text.length > limit) text = JSON.stringify(walk(data, 0, true) || {});
     if (text.length > limit) text = text.slice(0, limit) + "… (the rest was cut to fit; ask for fewer results or a narrower search if you need more)";
     return text;
   }
