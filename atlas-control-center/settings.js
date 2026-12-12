@@ -99,6 +99,13 @@ const DEFAULTS = {
     positions: true,              // on judgment questions, Atlas forms its own position before weighing your framing
     pairs: true                   // save chosen/rejected preference pairs (data/honesty-pairs.jsonl) for fine-tuning
   },
+  // Atlas on smart glasses through Visor (glasses.js): /v1/chat/completions, protected by the glasses key.
+  glasses: {
+    on: true,                     // false: the /v1 address refuses every request
+    answerSeconds: 14,            // the glasses wait about 20 s and Visor keeps 4 s to deliver; past this the glasses say
+                                  // Atlas is still working, and the finished answer goes to your phone instead
+    lateToPhone: true             // send an answer that missed the glasses to the phone as a notification
+  },
   chat: {
     maxSteps: 8               // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },

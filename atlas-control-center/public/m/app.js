@@ -292,7 +292,42 @@
 
   /* ---------- settings ---------- */
   var settingsEl = $("settings");
-  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); loadGl(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+
+  // Glasses (Visor): the address, key and model to paste into Visor. The key is shown once, right after it is made.
+  function glLine(label, value, secret) {
+    var row = document.createElement("div"); row.className = "connRow"; row.style.gridTemplateColumns = "1fr auto"; row.style.alignItems = "center";
+    var info = document.createElement("div"); info.className = "connInfo";
+    var s = document.createElement("strong"); s.textContent = label; info.appendChild(s);
+    var v = document.createElement("small"); v.textContent = value; v.style.color = "var(--text)"; if (secret) v.className = "glKeyValue"; info.appendChild(v);
+    row.appendChild(info);
+    var b = document.createElement("button"); b.className = "btn plain"; b.type = "button"; b.textContent = "Copy";
+    b.addEventListener("click", function () {
+      var ok = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+      try { navigator.clipboard.writeText(value).then(ok, function () { b.textContent = "Select and copy"; }); } catch (e) { b.textContent = "Select and copy"; }
+    });
+    row.appendChild(b); return row;
+  }
+  function renderGl(v) {
+    var box = $("glInfo"); box.textContent = "";
+    if (!v) return;
+    if (v.on === false) { $("glNote").textContent = "The glasses address is turned off (glasses.on in atlas-settings.json on the PC)."; return; }
+    box.appendChild(glLine("Address (base URL)", v.address || "Turn on Tailscale on the PC first"));
+    box.appendChild(glLine("Model", v.model));
+    if (v.key) box.appendChild(glLine("Key (shown only now)", v.key, true));
+    else if (v.hasKey) { var n = document.createElement("small"); n.textContent = "A key is set" + (v.lastUsed ? "; last used " + new Date(v.lastUsed).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "; not used yet") + ". It is only shown when it is made. Make a new key if you need it again (the old one stops working)."; n.style.color = "var(--dim)"; box.appendChild(n); }
+    $("glKey").textContent = v.hasKey ? "New key" : "Make key";
+    $("glRemove").hidden = !v.hasKey;
+  }
+  function loadGl() { return A.api("/api/glasses").then(renderGl).catch(function () {}); }
+  $("glKey").addEventListener("click", function () {
+    if ($("glKey").textContent === "New key" && !confirm("Make a new key? The key Visor uses now stops working.")) return;
+    A.api("/api/glasses", { body: { action: "key" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
+  });
+  $("glRemove").addEventListener("click", function () {
+    if (!confirm("Remove the key? Visor can't reach Atlas until you make a new one.")) return;
+    A.api("/api/glasses", { body: { action: "remove" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
+  });
   $("closeSettings").addEventListener("click", function () { settingsEl.hidden = true; });
   $("clearBtn").addEventListener("click", function () { A.clear().then(function () { settingsEl.hidden = true; }); });
   // Forget this phone's pairing and every saved file, then reload so the pairing screen comes up fresh.

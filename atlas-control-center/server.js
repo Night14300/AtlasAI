@@ -20,6 +20,7 @@ const createJournal = require("./journal");
 const createActivity = require("./activity");
 const createHeartbeat = require("./heartbeat");
 const createAskGate = require("./askgate");
+const createGlasses = require("./glasses");
 const createHonesty = require("./honesty");
 const createWeather = require("./weather");
 const createSettings = require("./settings");
@@ -120,6 +121,8 @@ const activity = createActivity({ file: path.join(dataDir, "activity.jsonl"), sc
 const journal = createJournal({ notesDir: notes.dir, dataDir, settings: () => settings.get().journal, log: (k, t) => activity.log(k, t) });
 // The ask gate (askgate.js): Atlas tries to solve things itself before handing them back to the person.
 const askgate = createAskGate({ settings: () => settings.get().askGate, statsFile: path.join(dataDir, "gate-stats.json"), log: (k, t) => activity.log(k, t) });
+// Smart glasses through Visor (glasses.js): an OpenAI-compatible address that runs Atlas's own chat in spoken mode.
+const glasses = createGlasses({ file: path.join(dataDir, "glasses.json"), log: (k, t) => activity.log(k, t) });
 // Honesty (honesty.js): critic pass, positions before framing, pushback checks, preference pairs.
 const honesty = createHonesty({ settings: () => settings.get().honesty, dataDir, log: (k, t) => activity.log(k, t) });
 const hAsk = (messages, schema) => chatOnce({ model: store.settings.model, messages, format: schema, temperature: schema ? 0.2 : 0.5, maxTokens: schema ? 700 : 1500, noWake: true });
@@ -148,7 +151,9 @@ if (webpush) {
 
 /* ---------- live events to every connected device ---------- */
 const clients = new Set();
+const emitTaps = new Set(); // in-process listeners (the glasses route waits for its reply's "done" or "failed")
 function emit(event, data) {
+  for (const f of emitTaps) { try { f(event, data); } catch (e) { /* a listener's problem stays its own */ } }
   const frame = "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n";
   for (const c of clients) { try { c.res.write(frame); } catch (e) { /* closed; cleaned up on close */ } }
 }
@@ -2194,6 +2199,65 @@ function originOk(req) {
   try { return new URL(o).host === req.headers.host; } catch (e) { return false; }
 }
 
+/* ---------- smart glasses (glasses.js) ---------- */
+// A question from the glasses runs through the normal chat in spoken mode, as if it had been said to the phone. The
+// glasses only wait so long (settings.glasses.answerSeconds); past that they say Atlas is still working, and the finished
+// answer goes to the phone instead.
+function glassesRoute(req, res, p) {
+  const err = (code, message) => { req.resume(); json(res, code, { error: { message, type: code === 401 ? "invalid_api_key" : "atlas_error", code } }); };
+  if (settings.get().glasses.on === false) return err(403, "Atlas's glasses address is turned off (glasses.on in atlas-settings.json).");
+  const check = glasses.checkAuth(req.headers.authorization);
+  if (check !== 200) return err(check, check === 429 ? "Too many wrong keys. Wait a few minutes." : "Wrong key. Make one on the phone: Settings, Glasses.");
+  if (p === "/v1/models") return req.method === "GET" ? json(res, 200, glasses.models()) : err(405, "Use GET.");
+  if (req.method !== "POST") return err(405, "Use POST.");
+  const chunks = []; let size = 0, dead = false;
+  req.on("data", (c) => { size += c.length; if (size > 12 * 1024 * 1024) { dead = true; err(413, "Too large."); req.destroy(); return; } chunks.push(c); });
+  req.on("end", () => {
+    if (dead) return;
+    let b; try { b = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch (e) { return err(400, "Bad JSON."); }
+    askFromGlasses(b || {}).catch((e) => "Something went wrong on the PC: " + short(e.message, 120)).then((text) => {
+      if (b && b.stream === true) return send(res, 200, glasses.streamFrames(text, b.model), "text/event-stream; charset=utf-8");
+      json(res, 200, glasses.completion(text, b && b.model));
+    });
+  });
+}
+async function askFromGlasses(b) {
+  const q = glasses.question(b);
+  if (!q.text && !q.image) return q.audio ? "I only take words, not recordings. Turn off audio input for this model in Visor." : "I didn't catch a question.";
+  if (run && !run.session) return "I'm still answering something else. Ask me again in a moment.";
+  if (sess && sess.byHeartbeat) { sessionStop(); return "I was working on something on my own, and I've stopped it. Ask me again."; }
+  if (sess) return "I'm in a work session right now. Stop it on your phone, or wait for it to finish.";
+  if (!live.online) return "I can't reach my model on the PC right now.";
+  if (!store.settings.model) return "There's no model installed on the PC yet.";
+  const att = [];
+  if (q.image && modelVision(store.settings.model)) {
+    try { const f = await files.save(q.image.buf, "glasses." + q.image.ext, "image/" + (q.image.ext === "jpg" ? "jpeg" : q.image.ext)); att.push({ id: f.id, name: f.name, kind: f.kind }); }
+    catch (e) { activity.log("glasses", "The photo from the glasses couldn't be used: " + e.message); }
+  }
+  if (run && !run.session) return "I'm still answering something else. Ask me again in a moment."; // (busy again after the save)
+  glasses.used();
+  wake(false);
+  const msg = addMessage("user", q.text || "What am I looking at?", null, false, att);
+  msg.via = "glasses"; persist.history();
+  pendingSpoken = true;
+  startChat();
+  const id = run && run.id, G = settings.get().glasses;
+  return new Promise((resolve) => {
+    let late = false;
+    const stop = () => { emitTaps.delete(tap); clearTimeout(timer); clearTimeout(giveUp); };
+    const tap = (ev, d) => {
+      if (!d || d.id !== id || (ev !== "done" && ev !== "failed")) return;
+      stop();
+      const text = ev === "done" ? String((d.message && d.message.text) || "") : "";
+      if (!late) return resolve(text || (d.message === "Stopped." ? "Stopped." : "I couldn't come up with an answer to that."));
+      if (text && G.lateToPhone !== false) sendPush({ title: "Atlas (your glasses question)", body: glasses.forSpeech(text).slice(0, 300), url: "/m/" });
+    };
+    const timer = setTimeout(() => { late = true; resolve("I'm still working on that. I'll send the answer to your phone."); }, Math.max(3, Number(G.answerSeconds) || 14) * 1000);
+    const giveUp = setTimeout(stop, 15 * 60 * 1000);
+    emitTaps.add(tap);
+  });
+}
+
 /* ---------- http helpers ---------- */
 function send(res, code, body, type, extra) {
   if (res.headersSent) return;
@@ -2281,6 +2345,9 @@ const server = http.createServer((req, res) => {
 
   // Twilio's webhooks. They carry their own signature check and are the only thing a public Funnel address should reach.
   if (p.startsWith("/twilio/")) return phone.handle(req, res, p);
+  // Smart glasses (Visor): an OpenAI-compatible address with its own key. Reachable over Tailscale only (the public
+  // Funnel address exposes /twilio and nothing else).
+  if (p === "/v1/models" || p === "/v1/chat/completions") return glassesRoute(req, res, p);
 
   const dev = local ? null : deviceOf(req);
   const authed = local || !!dev;
@@ -2357,6 +2424,18 @@ const server = http.createServer((req, res) => {
     const send = (base) => json(res, 200, Object.assign(notifications.view(), all ? { history: notifications.history() } : {}, { endpoint: base ? base + "/api/notify/in" : null }));
     if (cfg.publicUrl) return send(String(cfg.publicUrl).replace(/\/+$/, ""));
     return tailscaleName((dns) => send(dns ? "https://" + dns : null));
+  }
+  // Smart glasses setup: the address and model to put in Visor, and the key (shown once, when it is made).
+  if (p === "/api/glasses") {
+    const out = (extra) => { const v = Object.assign(glasses.view(), { on: settings.get().glasses.on !== false }, extra || {});
+      if (cfg.publicUrl) return json(res, 200, Object.assign(v, { address: String(cfg.publicUrl).replace(/\/+$/, "") + "/v1" }));
+      tailscaleName((dns) => json(res, 200, Object.assign(v, { address: dns ? "https://" + dns + "/v1" : null }))); };
+    if (req.method === "GET") return out();
+    if (req.method === "POST") return readBody(req, res, (b) => {
+      if (b.action === "key") return out({ key: glasses.makeKey() });
+      if (b.action === "remove") { glasses.removeKey(); return out(); }
+      json(res, 400, { error: "Unknown action" });
+    });
   }
   if (p === "/api/notify" && req.method === "POST") {
     return readBody(req, res, (b) => { Promise.resolve().then(() => notifications.command(b)).then((v) => json(res, 200, v), (e) => json(res, 400, { error: e.message })); });

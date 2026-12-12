@@ -989,3 +989,19 @@ Atlas no longer hands problems back to you when it could solve them itself.
    connection health (which services are connected and which need reconnecting), today's calls and pings against the
    limits, the recent ticks, and the activity log.
  - The kill switch is also on the phone: Settings, Autonomy, Stop.
+
+66. ATLAS ON YOUR META GLASSES (VISOR)
+Visor (an Android app that replaces the Meta AI app) can send "Hey Meta" questions to Atlas instead of a cloud model.
+ - Set up: on the phone, Settings, Glasses (Visor), Make key. In Visor, add an OpenAI-compatible model and paste in the
+   address (https://<your PC>.ts.net/v1), the key and the model name "atlas". The key is shown only when it is made;
+   New key replaces it, Remove key switches the glasses off.
+ - Each question goes through Atlas's normal chat in spoken mode: short spoken sentences, with Atlas's own persona,
+   notes, journal, Gmail, Calendar and Todoist. It shows up in the chat on the PC and the phone. Anything that needs
+   your approval still comes as a card on the phone. Visor's own memory and tools are not used.
+ - A photo the glasses send with a question is passed to Atlas when the model can see images (gemma4 can). Leave
+   Visor's audio input off for this model: Atlas needs the words.
+ - The glasses wait about 20 seconds. If Atlas isn't done after 14 seconds (glasses.answerSeconds in
+   atlas-settings.json), the glasses say it is still working and the answer is sent to your phone as a notification.
+ - If Atlas is already answering something, the glasses are told to ask again in a moment.
+ - The address works only inside your Tailscale network, and the key opens nothing else. Ten wrong keys in five minutes
+   lock it for a few minutes. glasses.on: false turns the address off entirely.

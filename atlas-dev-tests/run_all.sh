@@ -36,6 +36,7 @@ suite ask-gate       gate_run.sh       180 ''
 suite honesty        honesty_run.sh    180 ''
 suite safeguards     safeguards_run.sh 240 ''
 suite phone-dot      phone_dot_ui_run.sh 120 ''
+suite glasses        glasses_run.sh    120 ''
 suite notes          notes_run.sh     120 ''
 suite notes-ui       notes_ui_run.sh  120 ''
 suite weather        weather_run.sh   120 '' TESTJS=weather_test.js
