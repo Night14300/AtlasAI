@@ -335,7 +335,7 @@ const autonomyOn = () => !store.settings.autonomyOff;
 const autoPings = load("autonomy-pings.json", { day: "", n: 0 });
 function autoPingOk(what) {
   const d = localYmd(new Date()); if (autoPings.day !== d) { autoPings.day = d; autoPings.n = 0; }
-  const cap = Number(settings.get().limits.dailyAutoPings); if (!isNaN(cap) && autoPings.n >= cap) { activity.log("limit", "Daily cap of " + cap + " autonomous pings reached: a " + what + " shows in the app without buzzing your phone."); return false; }
+  const raw = settings.get().limits.dailyAutoPings, cap = raw === "unlimited" ? NaN : Number(raw); if (!isNaN(cap) && cap >= 0 && autoPings.n >= cap) { activity.log("limit", "Daily cap of " + cap + " autonomous pings reached: a " + what + " shows in the app without buzzing your phone."); return false; }
   autoPings.n++; save("autonomy-pings.json", autoPings); return true;
 }
 function lastUserTs() { for (let i = store.history.length - 1; i >= 0; i--) if (store.history[i].role === "user") return store.history[i].ts || 0; return 0; }

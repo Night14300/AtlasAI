@@ -31,6 +31,7 @@ const DEFAULTS = {
     sessionSearches: 40,          // web searches in one work session
     dailyAutoPings: 6,            // phone pings Atlas sends on its own in a day (heartbeat pings and approval cards, work-session
                                   // milestones). Past it they still show in the app, without buzzing your phone. "Finished" pings always go.
+                                  // "unlimited" removes the cap.
     logMaxKb: 2048                // the call log (data/composio-calls.jsonl) starts a new file past this size
   },
   // Atlas's journal (journal.js): <notes folder>/journal with journal.md, opinions.md and open_questions.md.
@@ -67,10 +68,10 @@ const DEFAULTS = {
     curiositySearches: 3,         // searches for one curiosity question
     curiosityReads: 1,            // web pages read for one curiosity question
     researchCooldownHours: 24,    // the same question isn't researched again sooner than this
-    maxPingsPerDay: 3,            // heartbeat phone pings per day (approval requests are separate)
+    maxPingsPerDay: 3,            // heartbeat phone pings per day (approval requests are separate); 0 = none, "unlimited" = no cap
     allowSessions: true,          // a tick may hand a bigger job to the work-session loop
     sessionMinutes: 15,           // longest self-started work session
-    sessionsPerDay: 1,            // self-started work sessions per day
+    sessionsPerDay: 1,            // self-started work sessions per day; 0 = none, "unlimited" = no cap
     noteTitle: "Atlas/Heartbeat", // the note heartbeat "note" actions append to
     loopRepeats: 3,               // the same action chosen this many times within loopWindowTicks ticks stops the heartbeat
     loopWindowTicks: 6,
@@ -150,6 +151,7 @@ const RETIRED = ["integrations"]; // the per-service switch used during the move
 function isObj(v) { return v && typeof v === "object" && !Array.isArray(v); }
 // Defaults fill every gap; a value of the right type from the file wins. Unknown keys in the file are kept.
 function merge(def, user) {
+  if (typeof def === "number" && user === "unlimited") return user; // a cap with no limit (see the comments above)
   if (!isObj(def)) return user !== undefined && typeof user === typeof def && Array.isArray(user) === Array.isArray(def) ? user : def;
   const out = {}, u = isObj(user) ? user : {};
   Object.keys(def).forEach((k) => { out[k] = merge(def[k], u[k]); });

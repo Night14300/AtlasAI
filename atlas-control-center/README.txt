@@ -979,6 +979,8 @@ Atlas no longer hands problems back to you when it could solve them itself.
    150 on its own; and at most 6 phone pings a day that Atlas sends on its own (heartbeat pings, heartbeat approval cards,
    work-session milestones). Past the ping cap they still show in the app, just without buzzing your phone. "Finished"
    pings and answers to your own requests always go.
+ - The ping caps (limits.dailyAutoPings, heartbeat.maxPingsPerDay) and the self-started session cap
+   (heartbeat.sessionsPerDay) also take "unlimited" for no daily cap; 0 turns that action off.
  - Loop protection: if the heartbeat picks the same action 3 times within 6 ticks, it pauses itself for 12 hours and
    writes a note in the journal. A work session that repeats the same step 3 times, or makes no progress for 3 turns,
    ends with a journal note too. Press Resume in the Autonomy tab to restart the heartbeat sooner.

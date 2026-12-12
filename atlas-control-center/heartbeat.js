@@ -22,6 +22,8 @@ const crypto = require("crypto");
 
 // A numeric setting; 0 is a real value ("none"), only a missing or broken one falls back to the default.
 const num = (v, d) => (v === 0 || (v != null && v !== "" && isFinite(Number(v))) ? Number(v) : d);
+// A daily cap: "unlimited" (or any negative number) means no cap; 0 means none allowed.
+const cap = (v, d) => (v === "unlimited" || (typeof v === "number" && v < 0) ? Infinity : num(v, d));
 const one = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n || 300);
 const pad = (x) => String(x).padStart(2, "0");
 const ymd = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -211,7 +213,7 @@ module.exports = function createHeartbeat(o) {
         "\n\nDECIDE. Pick at most " + K + " actions that are clearly worth doing now, or none. Doing nothing is the right answer most of the time; never invent busywork. Kinds:\n" +
         "- tool: run one of these tools (slug and args, using exactly the input names shown). Tier: green runs, yellow runs and is reported, red becomes an approval request to the person.\n" + (cat.length ? cat.map((c) => "    " + c.slug + " [" + c.tier + "] " + c.name + ". Inputs: " + c.inputs).join("\n") : "    (none available)") + "\n" +
         "- note: append one line to your own heartbeat note (text), for something worth remembering.\n" +
-        (num(s.maxPingsPerDay, 3) > 0 ? "- notify: a phone notification to the person (text, one sentence). Only for something they would want to know now, like a conflict or a deadline within hours, and never for something they already know about. At most " + num(s.maxPingsPerDay, 3) + " a day.\n" : "") +
+        (cap(s.maxPingsPerDay, 3) > 0 ? "- notify: a phone notification to the person (text, one sentence). Only for something they would want to know now, like a conflict or a deadline within hours, and never for something they already know about. " + (cap(s.maxPingsPerDay, 3) === Infinity ? "" : "At most " + cap(s.maxPingsPerDay, 3) + " a day.") + "\n" : "") +
         "- research: look into one of your open questions (question).\n" +
         (s.allowSessions ? "- work_session: hand a bigger job that needs many steps to your work-session loop (goal, minutes up to " + (Number(s.sessionMinutes) || 15) + "). Only for real work the person would want done.\n" : "") +
         (recent ? "\nYou already did these in recent ticks; don't repeat them:\n" + recent + "\n" : "") +
@@ -256,7 +258,7 @@ module.exports = function createHeartbeat(o) {
             const text = one(a.text, 200); act.label = "ping: " + one(text, 80); act.tier = "yellow";
             if (st.pings.day !== ymd(now())) st.pings = { day: ymd(now()), n: 0 };
             if (text.length < 5) { act.outcome = "not sent: empty"; continue; }
-            if (st.pings.n >= (num(s.maxPingsPerDay, 3))) { act.outcome = "not sent: the daily limit of " + s.maxPingsPerDay + " heartbeat pings is used up"; continue; }
+            if (st.pings.n >= cap(s.maxPingsPerDay, 3)) { act.outcome = "not sent: the daily limit of " + s.maxPingsPerDay + " heartbeat pings is used up"; continue; }
             st.pings.n++; o.notify(text); act.outcome = "sent to the phone";
           } else if (a.kind === "research") {
             act.label = "research: " + one(a.question, 80); act.tier = "green";
@@ -266,7 +268,7 @@ module.exports = function createHeartbeat(o) {
             act.label = "work session: " + one(goal, 80); act.tier = "yellow";
             if (st.sessions.day !== ymd(now())) st.sessions = { day: ymd(now()), n: 0 };
             if (goal.length < 10) { act.outcome = "not started: no clear goal"; continue; }
-            if (st.sessions.n >= (num(s.sessionsPerDay, 1))) { act.outcome = "not started: today's limit of " + s.sessionsPerDay + " self-started session(s) is used"; continue; }
+            if (st.sessions.n >= cap(s.sessionsPerDay, 1)) { act.outcome = "not started: today's limit of " + s.sessionsPerDay + " self-started session(s) is used"; continue; }
             act.deferredSession = { goal, mins }; act.outcome = "starting a " + mins + "-minute work session after this tick";
           }
         } catch (e) { act.outcome = "failed: " + one(e.message, 160); }
