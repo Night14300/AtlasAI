@@ -27,6 +27,10 @@ const DEFAULTS = {
     dailyCalls: 400,              // all calls in a day (about 12,000 a month at most)
     dailyAutoCalls: 150,          // calls Atlas makes on its own in a day (heartbeat, morning summary, work sessions)
     perTickCalls: 25,             // calls in one heartbeat tick
+    perSessionCalls: 150,         // calls in one work session
+    sessionSearches: 40,          // web searches in one work session
+    dailyAutoPings: 6,            // phone pings Atlas sends on its own in a day (heartbeat pings and approval cards, work-session
+                                  // milestones). Past it they still show in the app, without buzzing your phone. "Finished" pings always go.
     logMaxKb: 2048                // the call log (data/composio-calls.jsonl) starts a new file past this size
   },
   // Atlas's journal (journal.js): <notes folder>/journal with journal.md, opinions.md and open_questions.md.
@@ -68,6 +72,9 @@ const DEFAULTS = {
     sessionMinutes: 15,           // longest self-started work session
     sessionsPerDay: 1,            // self-started work sessions per day
     noteTitle: "Atlas/Heartbeat", // the note heartbeat "note" actions append to
+    loopRepeats: 3,               // the same action chosen this many times within loopWindowTicks ticks stops the heartbeat
+    loopWindowTicks: 6,
+    loopPauseHours: 12,           // how long loop protection pauses the heartbeat (the kill switch off/on or Resume restarts it)
     // Tools a tick may use (only those of connected services are offered). Tiers still decide: red means your approval.
     tools: ["TODOIST_CREATE_TASK", "TODOIST_UPDATE_TASK", "TODOIST_CLOSE_TASK", "GOOGLECALENDAR_CREATE_EVENT", "GMAIL_CREATE_EMAIL_DRAFT"],
     feeds: [

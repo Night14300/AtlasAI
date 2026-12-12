@@ -85,8 +85,10 @@ module.exports = function createHeartbeat(o) {
     if (inQuiet(d)) return "Quiet hours (" + s.quietStart + " to " + s.quietEnd + ").";
     if (Date.now() - bootAt < (Number(s.startupDelayMinutes) || 0) * 60000) return "Atlas just started; the first tick waits " + s.startupDelayMinutes + " minutes.";
     const b = o.blocked(); if (b) return b;
+    if (st.loopPausedUntil > Date.now()) return "Loop protection paused the heartbeat until " + new Date(st.loopPausedUntil).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) + " (it kept choosing: " + st.loopReason + "). Press Resume to restart sooner.";
     return null;
   }
+  function resume() { st.loopPausedUntil = 0; st.loopReason = ""; save(); o.emit("heartbeat", view()); }
   function nextAt() { return Math.max(st.lastTickAt + (Number(S().everyMinutes) || 30) * 60000, bootAt + (Number(S().startupDelayMinutes) || 0) * 60000); }
   async function maybeTick() { if (busy || Date.now() < nextAt() || whyNot()) return null; return tick("scheduled"); }
 
@@ -217,6 +219,20 @@ module.exports = function createHeartbeat(o) {
       if (!dc) { t.status = "failed"; t.summary = "The decide step didn't give a usable form."; return finish(t); }
       const kinds = { tool: 1, note: 1, notify: 1, research: 1, work_session: s.allowSessions ? 1 : 0 };
       const picked = (dc.nothing_worth_doing ? [] : dc.actions).filter((a) => a && kinds[a.kind]).slice(0, K);
+      // Loop protection: the same action chosen loopRepeats times within loopWindowTicks ticks stops the heartbeat, with a journal note.
+      const win = num(s.loopWindowTicks, 6), reps = num(s.loopRepeats, 3), lastIds = (st.ticks || []).filter((x) => x.id !== "-").slice(0, Math.max(0, win - 1)).map((x) => x.id);
+      let loop = null;
+      for (const a of picked) { const k = keyOf(a), n = (st.chosen || []).filter((c) => c.key === k && lastIds.indexOf(c.tick) >= 0).length + 1; if (reps > 0 && n >= reps) { loop = { label: label(a), n }; break; } }
+      st.chosen = (st.chosen || []).concat(picked.map((a) => ({ key: keyOf(a), tick: t.id }))).slice(-60);
+      if (loop) {
+        const until = Date.now() + num(s.loopPauseHours, 12) * 3600e3;
+        st.loopPausedUntil = until; st.loopReason = loop.label;
+        t.status = "loop stopped";
+        t.summary = "Loop protection: I chose the same action (" + loop.label + ") " + loop.n + " times within " + win + " ticks, so the heartbeat is paused until " + new Date(until).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) + ".";
+        try { o.journal.note(t.summary, "loop protection"); } catch (e) { /* best effort */ }
+        try { o.log("loop", t.summary); } catch (e) { /* ignore */ }
+        return finish(t);
+      }
 
       t.step = "act"; o.emit("heartbeat", view());
       for (const a of picked) {
@@ -268,7 +284,7 @@ module.exports = function createHeartbeat(o) {
     t.ms = Date.now() - t.at;
     if (!t.summary) t.summary = (t.actions.length ? t.actions.map((a) => a.label + " → " + a.outcome).join("; ") : "Nothing worth doing.") + (t.curiosity && !t.actions.some((a) => a.kind === "research") ? " Curiosity: " + t.curiosity.outcome : "") + (t.status === "yielded" ? " (stopped early: the person started chatting or autonomy was stopped)" : t.status === "out of time" ? " (stopped: out of time)" : "");
     // 5. reflect (not for a tick that gave way to the person or was stopped)
-    if (o.journal && t.status !== "yielded" && (t.noticed.length || t.actions.length || t.curiosity)) {
+    if (o.journal && t.status !== "yielded" && t.status !== "loop stopped" && (t.noticed.length || t.actions.length || t.curiosity)) {
       t.step = "reflect"; o.emit("heartbeat", view());
       const rec = "A heartbeat tick: you worked on your own for a moment while the person was away.\nNoticed: " + (t.noticed.join("; ") || "nothing in particular") +
         "\nActions: " + (t.actions.map((a) => a.label + " [" + (a.tier || "-") + "] → " + a.outcome + (a.why ? " (why: " + a.why + ")" : "")).join("; ") || "none") +
@@ -293,8 +309,9 @@ module.exports = function createHeartbeat(o) {
     return {
       on: !!s.on, everyMinutes: s.everyMinutes, quiet: s.quietStart + " to " + s.quietEnd, running: busy, step: current ? current.step : null,
       lastTickAt: st.lastTickAt || 0, nextAt: s.on ? nextAt() : 0, waiting: busy ? null : whyNot(), ticks: (st.ticks || []).slice(0, 10),
-      pingsToday: st.pings.day === ymd(now()) ? st.pings.n : 0, maxPingsPerDay: s.maxPingsPerDay
+      pingsToday: st.pings.day === ymd(now()) ? st.pings.n : 0, maxPingsPerDay: s.maxPingsPerDay,
+      loopPausedUntil: st.loopPausedUntil > Date.now() ? st.loopPausedUntil : 0, loopReason: st.loopPausedUntil > Date.now() ? st.loopReason : ""
     };
   }
-  return { maybeTick, tick, view, isBusy: () => busy, inQuiet, THINK_SCHEMA, DECIDE_SCHEMA, CURIOUS_SCHEMA };
+  return { maybeTick, tick, view, resume, isBusy: () => busy, inQuiet, THINK_SCHEMA, DECIDE_SCHEMA, CURIOUS_SCHEMA };
 };

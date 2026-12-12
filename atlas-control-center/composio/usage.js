@@ -7,6 +7,7 @@
     dailyCalls      all counted calls in one day (chat, the person's own screens, approvals, autonomous work)
     dailyAutoCalls  calls Atlas makes on its own (heartbeat, morning summary) in one day
     perTickCalls    calls in one heartbeat tick
+    perSessionCalls calls in one work session
   Over a limit the call is refused before anything is sent.
 
   The log (data/composio-calls.jsonl, one JSON object per line) records time, kind, tool, tier, outcome, duration and who
@@ -35,7 +36,8 @@ module.exports = function createUsage(o) {
     const L = o.settings();
     if (c.total >= L.dailyCalls) return "Atlas has used its daily limit of " + L.dailyCalls + " calls to outside services (set in atlas-settings.json, limits). It resets at midnight.";
     if (AUTO[opts.source] && c.auto >= L.dailyAutoCalls) return "Atlas has used its daily limit of " + L.dailyAutoCalls + " calls for work it does on its own. It resets at midnight.";
-    if (opts.tickId && (c.ticks[opts.tickId] || 0) >= L.perTickCalls) return "This round of autonomous work has used its limit of " + L.perTickCalls + " calls.";
+    const sessionRun = String(opts.tickId || "").indexOf("s-") === 0, perRun = sessionRun ? (Number(L.perSessionCalls) || 150) : L.perTickCalls;
+    if (opts.tickId && (c.ticks[opts.tickId] || 0) >= perRun) return sessionRun ? "This work session has used its limit of " + perRun + " calls to outside services (atlas-settings.json, limits.perSessionCalls)." : "This round of autonomous work has used its limit of " + perRun + " calls.";
     return null;
   }
   function count(opts) {
@@ -64,6 +66,6 @@ module.exports = function createUsage(o) {
   function recent(n) {
     try { return fs.readFileSync(o.logFile, "utf8").trim().split("\n").slice(-(n || 50)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
-  function stats() { roll(); const L = o.settings(); return { day: c.day, total: c.total, auto: c.auto, refused: c.refused, limits: { dailyCalls: L.dailyCalls, dailyAutoCalls: L.dailyAutoCalls, perTickCalls: L.perTickCalls } }; }
+  function stats() { roll(); const L = o.settings(); return { day: c.day, total: c.total, auto: c.auto, refused: c.refused, limits: { dailyCalls: L.dailyCalls, dailyAutoCalls: L.dailyAutoCalls, perTickCalls: L.perTickCalls, perSessionCalls: L.perSessionCalls } }; }
   return { check, count, refused, log, recent, stats, isAuto: (s) => !!AUTO[s] };
 };

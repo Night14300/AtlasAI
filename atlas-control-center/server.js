@@ -331,6 +331,13 @@ async function journalRun(force, manual) {
 // The kill switch (store.settings.autonomyOff) stops everything Atlas does on its own at once: heartbeat ticks (a running one
 // stops at its next step), self-started work sessions, journal reflections and consolidation, and the automatic morning summary.
 const autonomyOn = () => !store.settings.autonomyOff;
+// The daily cap on phone pings Atlas sends on its own (limits.dailyAutoPings). Over it, the ping still shows in the app.
+const autoPings = load("autonomy-pings.json", { day: "", n: 0 });
+function autoPingOk(what) {
+  const d = localYmd(new Date()); if (autoPings.day !== d) { autoPings.day = d; autoPings.n = 0; }
+  const cap = Number(settings.get().limits.dailyAutoPings); if (!isNaN(cap) && autoPings.n >= cap) { activity.log("limit", "Daily cap of " + cap + " autonomous pings reached: a " + what + " shows in the app without buzzing your phone."); return false; }
+  autoPings.n++; save("autonomy-pings.json", autoPings); return true;
+}
 function lastUserTs() { for (let i = store.history.length - 1; i >= 0; i--) if (store.history[i].role === "user") return store.history[i].ts || 0; return 0; }
 function heartbeatBlocked() {
   if (!autonomyOn()) return "Stopped with the kill switch.";
@@ -356,7 +363,7 @@ async function heartbeatRunTool(slug, args, o) {
     const ap = out.approval;
     if (ap.target && ap.target.found === false) { gateway.cancelApproval(ap.id); return { label, tier: "red", outcome: "not asked: the id matches nothing in " + svcName }; }
     const shown = ap.target && ap.target.found ? label + " — affects: " + short(ap.target.summary, 140) : label;
-    createPing("Approve? " + shown, ["Approve", "Decline"], { composioApproval: ap.id, actionLabel: shown, detail: "Atlas suggested this on its own (heartbeat). " + approvalDetail(svcName, ap, out) });
+    createPing("Approve? " + shown, ["Approve", "Decline"], { composioApproval: ap.id, actionLabel: shown, detail: "Atlas suggested this on its own (heartbeat). " + approvalDetail(svcName, ap, out), quiet: !autoPingOk("heartbeat approval card") });
     return { label, tier: "red", outcome: "waiting for your approval (" + out.tierReason + ")" };
   }
   if (!out.ok && (out.code === "auth_expired" || out.code === "no_connection")) refreshCapabilities();
@@ -396,11 +403,25 @@ const heartbeat = createHeartbeat({
   },
   catalog: heartbeatCatalog, runTool: heartbeatRunTool,
   note: (text) => notes.save(settings.get().heartbeat.noteTitle || "Atlas/Heartbeat", "- " + new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ": " + text, "append"),
-  notify: (text) => { addMessage("event", "Atlas (on its own): " + text); sendPush({ title: "Atlas", body: text, url: "/m/" }); },
+  notify: (text) => { addMessage("event", "Atlas (on its own): " + text); if (autoPingOk("heartbeat ping")) sendPush({ title: "Atlas", body: text, url: "/m/" }); },
   startSession: (goal, minutes) => startSession(goal, minutes, null, "heartbeat"),
   search: (q) => web.search(q), readPage: (u) => web.readPage(u, 4000), webOn,
   journal, log: (k, t) => activity.log(k, t), emit: (e, d) => emit(e, d)
 });
+// Everything the Autonomy panel shows, in one call: loop status, last ticks, queued approvals, ask-gate stats, connection
+// health, usage against the limits, the ping cap, and the kill switch.
+function autonomyView() {
+  const st = caps.state(), g = gateway.status(), L = settings.get().limits, d = localYmd(new Date());
+  return {
+    autonomyOn: autonomyOn(), heartbeat: heartbeat.view(), gate: askgate.stats(), honesty: honesty.counts(),
+    approvals: store.pings.filter((p) => p.status === "open").slice(-20).reverse().map(publicPing),
+    connections: { configured: g.configured, internet: netState.up, error: st.error || null, refreshedAt: st.at || null,
+      connected: st.connected.map((c) => ({ slug: c.slug, name: c.name })), reconnect: (st.reconnect || []).map((c) => ({ slug: c.slug, name: c.name })) },
+    usage: usage.stats(), pings: { today: autoPings.day === d ? autoPings.n : 0, cap: L.dailyAutoPings },
+    session: sess ? { goal: sess.goal, byHeartbeat: !!sess.byHeartbeat, deadline: sess.deadline, searches: sess.searches || 0 } : null,
+    journal: { pending: !!(jKind || jQueue.length), busy: jBusy }
+  };
+}
 function setAutonomy(on) {
   store.settings.autonomyOff = !on; persist.settings();
   if (!on) {
@@ -526,7 +547,7 @@ function runSessionCall(c) {
     if (Date.now() - sess.milestoneTs < 3 * 60000) return { status: "Too soon.", content: "You already sent a milestone a moment ago. Just keep working; put it in your notes instead." };
     sess.milestoneTs = Date.now(); sess.notes.push({ ts: Date.now(), kind: "milestone", text });
     addMessage("event", "Work session: " + text);
-    sendPush({ title: "Atlas is working", body: text, url: "/m/" });
+    if (autoPingOk("work-session milestone")) sendPush({ title: "Atlas is working", body: text, url: "/m/" });
     sessionSave();
     return { status: "Milestone sent.", content: "The person was notified. Keep going." };
   }
@@ -546,6 +567,7 @@ function sessionTurnDone(r, text) {
   if (!sess) return;
   const t = String(text || "").replace(/^\s*\[state:[a-z_]+\]\s*/i, "").replace(/^(\s*\/\/[^\n]*\n?)+/, "").trim();
   if (sess.doneReport) return endSession("done", sess.doneReport);
+  if (sess.loopStop) { journal.note("Loop protection ended the work session \"" + short(sess.goal, 100) + "\": I kept repeating " + sess.loopStop + ".", "loop protection"); activity.log("loop", "Work session stopped: it kept repeating " + sess.loopStop + "."); return endSession("loop", t); }
   if (r.aborted || sess.stopping) return endSession("stopped", "");
   if (sess.wrapping) return endSession("time", t);
   sess.turns++;
@@ -553,7 +575,7 @@ function sessionTurnDone(r, text) {
   if (t) sess.notes.push({ ts: Date.now(), kind: "progress", text: t.slice(0, 300) });
   sess.stall = worked && t !== sess.lastText ? 0 : sess.stall + 1;
   sess.lastText = t;
-  if (sess.stall >= 3) return endSession("stalled", t);
+  if (sess.stall >= 3) { journal.note("Loop protection ended the work session \"" + short(sess.goal, 100) + "\": three turns in a row made no progress.", "loop protection"); activity.log("loop", "Work session stopped: three turns in a row made no progress."); return endSession("stalled", t); }
   sess.errors = 0;
   sessionSave();
   setTimeout(sessionTurn, 400);
@@ -578,7 +600,7 @@ function endSession(status, report) {
   s.report = rep.slice(0, 8000);
   sess = null; store.sessions.current = null;
   store.sessions.past.unshift(s); store.sessions.past = store.sessions.past.slice(0, 20); persist.sessions();
-  const label = { done: "Work session finished", time: "Work session time is up", stopped: "Work session stopped", stalled: "Work session ended: I wasn't making progress", error: "Work session ended after an error" }[status] || "Work session ended";
+  const label = { done: "Work session finished", time: "Work session time is up", stopped: "Work session stopped", stalled: "Work session ended: I wasn't making progress", loop: "Work session ended: I was repeating the same step", error: "Work session ended after an error" }[status] || "Work session ended";
   const mins = Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000));
   addMessage("assistant", label + " (" + mins + " min, " + s.turns + " turns).\n\n" + s.report, status === "done" ? "happy" : null);
   sendPush({ title: "Atlas: " + label.replace("Work session ", "").replace(/^./, (x) => x.toUpperCase()), body: s.report.replace(/\s+/g, " ").slice(0, 140), url: "/m/" });
@@ -1194,7 +1216,7 @@ async function runComposioCall(c, r) {
       const m = caps.usable().find((x) => x.name.toLowerCase().replace(/[\s_-]+/g, "") === svc || x.slug.indexOf(svc) === 0);
       svc = m ? m.slug : "";
     }
-    const res = await gateway.searchTools(String(a.query || ""), { toolkits: svc ? [svc] : allowed, source: r.session ? "session" : "chat" });
+    const res = await gateway.searchTools(String(a.query || ""), { toolkits: svc ? [svc] : allowed, source: r.session ? "session" : "chat", tickId: r.session && sess ? "s-" + sess.id : undefined });
     if (!res.ok) return { status: "Tool search failed.", content: "find_tools failed: " + res.error + (res.retryable ? " You can try once more." : "") };
     const tools = res.data.tools.filter((t) => allowed.indexOf(t.toolkit) >= 0);
     if (!tools.length) return { status: "No matching tools.", content: "No tool matched \"" + short(a.query, 80) + "\" in " + (svc ? caps.nameOf(svc) : caps.usable().map((x) => x.name).join(", ")) + ". Try different words, or tell the person it can't be done with what is connected." };
@@ -1221,7 +1243,7 @@ async function runComposioCall(c, r) {
   const pre = gateway.tierOf(slug, sc.data.toolkit, args, { untrusted: r.untrusted });
   if (pre.tier === "yellow" && (r.changes || []).length >= settings.get().tiers.maxChangesPerReply) return { status: "Change limit reached.", content: "That's already " + r.changes.length + " changes in one reply, the most allowed. Tell the person what you changed and ask whether to continue." };
   emit("working", { id: r.id, text: "Using " + svcName + "." });
-  const out = await gateway.execute(slug, args, { untrusted: !!r.untrusted, source: r.session ? "session" : "chat" });
+  const out = await gateway.execute(slug, args, { untrusted: !!r.untrusted, source: r.session ? "session" : "chat", tickId: r.session && sess ? "s-" + sess.id : undefined });
   // Reading another person's text (email, invitations) means no action tools for the rest of this reply. Trusted services
   // (the person's own to-do list) don't count.
   if (out.tier === "green" && settings.get().tiers.trustedToolkits.indexOf(sc.data.toolkit) < 0) r.untrusted = true;
@@ -1772,7 +1794,7 @@ function startChat(sessionMode) {
     const g = await askgate.check(ask, contextMessages().concat(r.extra), gateCall ? "(ask_user) " + gateText : (r.raw || text), !!r.failOut, { tried: r.rounds > 0, n: r.gateChecks });
     if (!one(g.form.tried) && r.rounds > 0) g.form.tried = toolTrace(r).map((t) => t.name + (t.result ? " (" + short(t.result, 90) + ")" : "")).join("; "); // what it really ran
     if (r.aborted) return finish("");
-    if (!g.escalate && g.done) { askgate.noteAllowed(gateText); return afterGate(text); }
+    if (!g.escalate && g.done) { if (!g.unusable) askgate.noteAllowed(gateText); return afterGate(text); }
     if (!g.escalate) {
       if (r.gateChecks < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) && r.rounds < maxRounds() - 1) {
         askgate.noteSentBack((g.lookupFirst ? "[look it up first] " : "") + gateText); r.gateSentBack = true; r.rounds++;
@@ -1843,6 +1865,13 @@ function startChat(sessionMode) {
       const a = parseArgs(c);
       const tried = attemptBefore(c);
       if (tried) { r.extra.push({ role: "tool", tool_name: c.function.name, content: tried }); continue; }
+      if (r.session && sess) { // work-session safeguards: a web search budget, and loop protection on repeated identical calls
+        const k = attemptKey(c); sess.keys = sess.keys || {}; sess.keys[k] = (sess.keys[k] || 0) + 1;
+        if (sess.keys[k] >= (Number(settings.get().heartbeat.loopRepeats) || 3) && !sess.loopStop) sess.loopStop = c.function.name + " with the same inputs, " + sess.keys[k] + " times";
+        if (WEB_NAMES[c.function.name] && (sess.searches = (sess.searches || 0) + 1) > (Number(settings.get().limits.sessionSearches) || 40)) {
+          r.extra.push({ role: "tool", tool_name: c.function.name, content: "Not run: this work session has used its budget of " + settings.get().limits.sessionSearches + " web searches. Work with what you have and write your report." }); continue;
+        }
+      }
       if (isComposioName(c.function.name)) {
         if (c.function.name === "find_tools") emit("working", { id: r.id, text: "Looking for the right tool." });
         const o8 = await runComposioCall(c, r).catch((e) => ({ status: "Tool problem.", content: "That failed: " + e.message + " Tell the person plainly." }));
@@ -2098,7 +2127,7 @@ function createPing(text, options, extra) {
   const p = Object.assign({ id: newId(), text: String(text).slice(0, 500), options: opts, status: "open", ts: Date.now() }, extra || {});
   store.pings.push(p); persist.pings();
   emit("ping", publicPing(p));
-  sendPush({ title: "Atlas", body: p.text, pingId: p.id, actions: p.noActions ? [] : opts.slice(0, 2), url: "/m/" });
+  if (!p.quiet) sendPush({ title: "Atlas", body: p.text, pingId: p.id, actions: p.noActions ? [] : opts.slice(0, 2), url: "/m/" });
   return p;
 }
 function answerPing(id, choice) {
@@ -2493,12 +2522,14 @@ const server = http.createServer((req, res) => {
     });
   }
   if (req.method === "GET" && p === "/api/gate") return json(res, 200, askgate.stats());
+  if (req.method === "GET" && p === "/api/autonomy") return json(res, 200, autonomyView());
   if (req.method === "GET" && p === "/api/heartbeat") return json(res, 200, Object.assign(heartbeat.view(), { autonomyOn: autonomyOn() }));
   if (req.method === "POST" && p === "/api/heartbeat") {
     return readBody(req, res, async (b) => {
       const act = String(b.action || "");
       if (act === "stop") setAutonomy(false);
-      else if (act === "start") setAutonomy(true);
+      else if (act === "start") { setAutonomy(true); heartbeat.resume(); }
+      else if (act === "resume") heartbeat.resume();
       else if (act === "tick") {
         if (heartbeat.isBusy()) return json(res, 409, { error: "A tick is already running." });
         heartbeat.tick("manual").then((r) => { if (!r.ok && r.error) activity.log("heartbeat", "Run now didn't start: " + r.error); }).catch((e) => activity.log("heartbeat", "Tick crashed: " + e.message));

@@ -60,6 +60,8 @@ module.exports = function createAskGate(o) {
   }
   function applies(text, userText, usedTools) {
     if (!S().on) return false;
+    // The person asked to be asked something (a question card, a quiz, a check-in): that's the task itself.
+    if (/\b(?:ask me|quiz me|check (?:in )?with me|question for me|poll me|let me (?:choose|pick|decide))\b/i.test(String(userText || ""))) return false;
     if (!handsBack(text)) return false;
     if (CASUAL.test(String(userText || ""))) return false;
     return !!usedTools || TASK.test(String(userText || ""));
@@ -86,7 +88,9 @@ module.exports = function createAskGate(o) {
     bump("checked");
     let f = null;
     try { f = parse(await ask(formMessages(context, reply, forced ? "You have used all your attempts, so you must escalate now: fill in tried, failed, recommendation and question." : ""), GATE_SCHEMA)); } catch (e) { f = null; }
-    if (!f) f = { ways: [], cheapest: "", escalate: !!forced, reason: forced ? "attempts_used" : "none", tried: "", failed: "", recommendation: "", question: "" };
+    // No usable form: with no evidence either way, the reply goes through unchanged (never sent back on a broken form).
+    if (!f && !forced) { log("The gate form wasn't usable, so the reply went through unchanged."); return { escalate: false, reason: "none", form: {}, done: true, unusable: true }; }
+    if (!f) f = { ways: [], cheapest: "", escalate: true, reason: "attempts_used", tried: "", failed: "", recommendation: "", question: "" };
     const reason = forced ? "attempts_used" : (REASONS[f.reason] ? f.reason : "none");
     let escalate = forced || (f.escalate === true && reason !== "none");
     // Harness rule: nothing tried yet and Atlas's own cheapest way is a lookup -> do the lookup first, whatever the form says.

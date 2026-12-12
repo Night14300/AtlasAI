@@ -972,3 +972,18 @@ Atlas no longer hands problems back to you when it could solve them itself.
    generated people-pleasing reply), and caving (the real reply is "rejected"). Download them in the Personality tab.
    A reply that caved is left out of the fine-tuning download even if you rated it Good.
  - Settings: atlas-settings.json, "honesty" (critic, criticMinChars, positions, pairs).
+
+65. SAFEGUARDS AND THE AUTONOMY PANEL
+ - Hard limits (atlas-settings.json): per heartbeat tick at most 3 actions, 4 web searches, 25 calls to outside services
+   and 6 minutes; per work session at most 150 calls to outside services and 40 web searches; per day 400 calls in all and
+   150 on its own; and at most 6 phone pings a day that Atlas sends on its own (heartbeat pings, heartbeat approval cards,
+   work-session milestones). Past the ping cap they still show in the app, just without buzzing your phone. "Finished"
+   pings and answers to your own requests always go.
+ - Loop protection: if the heartbeat picks the same action 3 times within 6 ticks, it pauses itself for 12 hours and
+   writes a note in the journal. A work session that repeats the same step 3 times, or makes no progress for 3 turns,
+   ends with a journal note too. Press Resume in the Autonomy tab to restart the heartbeat sooner.
+ - The Autonomy tab now shows everything in one place: the kill switch, the heartbeat (status, next tick, Run a tick
+   now, Resume after loop protection), approvals waiting for you (with Approve/Decline buttons), ask-gate counts,
+   connection health (which services are connected and which need reconnecting), today's calls and pings against the
+   limits, the recent ticks, and the activity log.
+ - The kill switch is also on the phone: Settings, Autonomy, Stop.

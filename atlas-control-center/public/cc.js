@@ -352,6 +352,7 @@
       (v.running ? "Running a tick now (" + v.step + ")... " : (v.waiting ? "Waiting: " + v.waiting + " " : "") + (v.on && auOn ? "Next tick around " + auWhen(v.nextAt) + ". " : "")) +
       "Last tick: " + auWhen(v.lastTickAt) + ". Heartbeat pings today: " + v.pingsToday + " of " + v.maxPingsPerDay + ".";
     $("auTick").disabled = !!v.running || !auOn;
+    $("auResume").hidden = !v.loopPausedUntil;
     var t = $("auTicks"); t.textContent = "";
     (v.ticks || []).forEach(function (k) {
       var d = document.createElement("div"); d.className = "persH";
@@ -369,13 +370,40 @@
       if (!l.firstChild) auLine(l, "Nothing yet.");
     }).catch(function () {});
   }
-  function loadAutonomy() { loadActivity(); return A.api("/api/heartbeat").then(renderAutonomy).catch(function () { $("auStatus").textContent = "Couldn't load the heartbeat."; }); }
+  // The rest of the panel: queued approvals, ask-gate stats, connection health and usage.
+  function renderExtras(o) {
+    var ap = $("auApprovals"); ap.textContent = "";
+    (o.approvals || []).forEach(function (p) {
+      var d = document.createElement("div"); d.className = "persH";
+      auLine(d, auWhen(p.ts), "when"); auLine(d, p.text, ""); if (p.detail) auLine(d, p.detail);
+      var r = document.createElement("div"); r.className = "row";
+      (p.options || []).forEach(function (opt, i) {
+        var b = document.createElement("button"); b.type = "button"; b.className = i === 0 ? "btn" : "ghost"; b.textContent = opt;
+        b.addEventListener("click", function () { b.disabled = true; A.api("/api/pings/" + p.id + "/answer", { body: { choice: opt } }).then(loadAutonomy).catch(function (e) { $("auMsg").textContent = e.message; }); });
+        r.appendChild(b);
+      });
+      d.appendChild(r); ap.appendChild(d);
+    });
+    if (!ap.firstChild) auLine(ap, "Nothing is waiting for you.");
+    var g = o.gate || {}, rs = g.reasons || {}, names = { irreversible: "can't be undone", costs_money: "costs money", other_person: "involves someone else", preference: "your preference", attempts_used: "attempts used up" };
+    $("auGate").textContent = "Today: checked " + (g.checked || 0) + ", sent back to try alone " + (g.sentBack || 0) + ", solved alone " + (g.resolved || 0) + ", asked you " + (g.escalated || 0) +
+      (Object.keys(rs).length ? " (" + Object.keys(rs).map(function (k) { return rs[k] + " " + (names[k] || k); }).join(", ") + ")" : "") + ", repeats refused " + (g.repeatsBlocked || 0) + ", let through " + (g.letThrough || 0) + ". All time: " + ((g.total || {}).checked || 0) + " checked, " + ((g.total || {}).resolved || 0) + " solved alone, " + ((g.total || {}).escalated || 0) + " asked.";
+    var c = o.connections || {};
+    $("auConn").textContent = !c.configured ? "Composio isn't set up (no API key)." : (!c.internet ? "The internet is down. " : "") + "Connected: " + ((c.connected || []).map(function (x) { return x.name; }).join(", ") || "nothing") + "." +
+      ((c.reconnect || []).length ? " NEEDS RECONNECTING: " + c.reconnect.map(function (x) { return x.name; }).join(", ") + " (Connections tab)." : " All sign-ins are healthy.") + (c.error ? " Last check failed: " + c.error : "") + " Checked " + auWhen(c.refreshedAt) + ".";
+    var u = o.usage || {}, L = u.limits || {};
+    $("auUsage").textContent = "Calls to outside services today: " + (u.total || 0) + " of " + L.dailyCalls + " (" + (u.auto || 0) + " of " + L.dailyAutoCalls + " on its own, " + (u.refused || 0) + " refused at a limit). Autonomous phone pings today: " + ((o.pings || {}).today || 0) + " of " + (o.pings || {}).cap + "." + (o.session ? " Work session running" + (o.session.byHeartbeat ? " (started by Atlas)" : "") + ": " + o.session.goal : "");
+  }
+  function loadAutonomy() { loadActivity(); return A.api("/api/autonomy").then(function (o) { renderAutonomy(Object.assign({ autonomyOn: o.autonomyOn }, o.heartbeat)); renderExtras(o); }).catch(function () { $("auStatus").textContent = "Couldn't load the autonomy status."; }); }
   function auPost(action) {
     $("auMsg").textContent = "";
-    return A.api("/api/heartbeat", { body: { action: action } }).then(function (v) { renderAutonomy(v); loadActivity(); }).catch(function (e) { $("auMsg").textContent = e.message; });
+    return A.api("/api/heartbeat", { body: { action: action } }).then(function () { loadAutonomy(); }).catch(function (e) { $("auMsg").textContent = e.message; });
   }
   $("auKill").addEventListener("click", function () { auPost(auOn ? "stop" : "start"); });
   $("auTick").addEventListener("click", function () { auPost("tick"); });
+  $("auResume").addEventListener("click", function () { auPost("resume"); });
+  A.on("ping", function () { if (!$("auPanel").hidden) loadAutonomy(); });
+  A.on("pingupdate", function () { if (!$("auPanel").hidden) loadAutonomy(); });
   $("auLogRefresh").addEventListener("click", loadActivity);
   A.on("heartbeat", function (v) { if (!$("auPanel").hidden) renderAutonomy(Object.assign({ autonomyOn: auOn }, v)); });
   A.on("activity", function () { if (!$("auPanel").hidden) loadActivity(); });

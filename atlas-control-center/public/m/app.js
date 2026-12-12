@@ -100,6 +100,10 @@
   /* ---------- full access mode ---------- */
   function renderFull() { $("faBtn").textContent = A.fullAccess ? "On" : "Off"; $("faBtn").setAttribute("aria-pressed", A.fullAccess ? "true" : "false"); $("faBadge").hidden = !A.fullAccess; }
   A.on("state", renderFull); A.on("start", renderFull); renderFull();
+  // The kill switch: stops the heartbeat, self-started work sessions, journal writing and the automatic morning summary.
+  function renderAuto() { var on = A.autonomyOn !== false; $("auBtn").textContent = on ? "Stop" : "Stopped: turn on"; $("auBtn").setAttribute("aria-pressed", on ? "true" : "false"); $("auNote").textContent = on ? "Atlas works on its own every 30 minutes (heartbeat), keeps its journal and can start short work sessions. Stop stops all of it at once." : "Stopped. Atlas does nothing on its own until you turn it back on. Chat and approvals still work."; }
+  A.on("state", renderAuto); renderAuto();
+  $("auBtn").addEventListener("click", function () { var on = A.autonomyOn !== false; A.api("/api/heartbeat", { body: { action: on ? "stop" : "start" } }).then(function (v) { A.autonomyOn = v.autonomyOn; renderAuto(); }).catch(function (e) { addSys(e.message); }); });
   var wxState = { alerts: true };
   function renderWxM(v) {
     if (!v || !v.settings) return;

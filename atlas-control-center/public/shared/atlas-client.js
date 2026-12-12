@@ -72,7 +72,7 @@
   function applyState(d) {
     C.online = !!d.online; C.busy = !!d.busy; C.model = d.model || ""; C.models = d.models || [];
     C.idle = d.idleState || "neutral"; C.defaultModel = d.defaultModel || "";
-    C.loaded = d.loaded || []; C.modelInfo = d.modelInfo || {}; C.callModel = d.callModel || ""; C.buildModel = d.buildModel || ""; if (d.pull !== undefined) C.pull = d.pull; C.loading = d.loading || []; C.internet = d.internet !== false; C.restMinutes = d.restMinutes === undefined ? 20 : d.restMinutes; C.resting = !!d.resting; C.fullAccess = !!d.fullAccess;
+    C.loaded = d.loaded || []; C.modelInfo = d.modelInfo || {}; C.callModel = d.callModel || ""; C.buildModel = d.buildModel || ""; if (d.pull !== undefined) C.pull = d.pull; C.loading = d.loading || []; C.internet = d.internet !== false; C.restMinutes = d.restMinutes === undefined ? 20 : d.restMinutes; C.resting = !!d.resting; C.fullAccess = !!d.fullAccess; C.autonomyOn = d.autonomyOn !== false;
     fire("state", C);
   }
   function sync() {

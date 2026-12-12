@@ -320,6 +320,13 @@ module.exports = function createJournal(o) {
     return n.getHours() * 60 + n.getMinutes() >= (h || 0) * 60 + (m || 0);
   }
 
+  // A note the harness itself writes (loop protection, safeguards): no model involved.
+  function note(text, source) {
+    if (!S().on) return false;
+    appendEntry({ did: cut(text, 320), next_time: "Try a different approach instead of repeating the same step." }, source || "harness");
+    log("journal", "Harness note (" + (source || "harness") + "): " + cut(text, 160));
+    return true;
+  }
   function view() {
     return {
       on: !!S().on, folder: dir(), journal: read("journal.md"), opinions: read("opinions.md"), questions: read("open_questions.md"),
@@ -329,7 +336,7 @@ module.exports = function createJournal(o) {
   }
   ensure();
   return {
-    dir, entries, opinions, questions, promptBlock, reflect, consolidate, consolidationDue, answer, view, validateReflection,
+    dir, entries, opinions, questions, promptBlock, reflect, consolidate, consolidationDue, answer, note, view, validateReflection,
     since: () => state.lastTs, markThrough: (ts) => { state.lastTs = Math.max(state.lastTs, ts || Date.now()); saveState(); },
     REFLECT_SCHEMA, CONSOLIDATE_SCHEMA, BAD
   };

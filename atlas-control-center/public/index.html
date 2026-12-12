@@ -581,9 +581,12 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <div class="group stack">
           <h2>Heartbeat</h2>
           <p class="note" id="auStatus">Loading...</p>
-          <div class="row"><button class="ghost" id="auTick" type="button">Run a tick now</button></div>
+          <div class="row"><button class="ghost" id="auTick" type="button">Run a tick now</button><button class="ghost" id="auResume" type="button" hidden>Resume heartbeat</button></div>
           <p class="note">Every 30 minutes outside quiet hours, Atlas looks at your calendar, to-dos, unread email, notes and its journal, thinks about what it noticed, and picks at most 3 actions. Its own changes are reported in the chat; anything red (sending, deleting, other people) is only an approval request on your phone. With nothing worth doing it researches one of its open questions. It never runs while Atlas is resting or busy, and gives way the moment you start chatting. Settings: atlas-settings.json, "heartbeat".</p>
         </div>
+        <div class="group stack"><h2>Waiting for your approval</h2><div class="stack" id="auApprovals"></div></div>
+        <div class="group stack"><h2>Ask gate</h2><p class="note" id="auGate">Loading...</p><p class="note">How often Atlas was stopped from handing a task back to you, solved it alone, or asked you (and why). Counts reset at midnight.</p></div>
+        <div class="group stack"><h2>Connections and limits</h2><p class="note" id="auConn">Loading...</p><p class="note" id="auUsage"></p></div>
         <div class="group stack"><h2>Recent ticks</h2><div class="stack" id="auTicks"></div></div>
         <div class="group stack"><h2>Activity log</h2><div class="row"><button class="ghost" id="auLogRefresh" type="button">Refresh</button></div><div class="stack" id="auLog"></div><p class="note">Everything Atlas did on its own, newest first (data/activity.jsonl).</p></div>
       </div>
