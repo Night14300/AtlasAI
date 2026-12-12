@@ -403,6 +403,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button>
         <button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button>
         <button class="ghost" id="jrBtn" type="button" aria-expanded="false">Journal</button>
+        <button class="ghost" id="auBtn" type="button" aria-expanded="false">Autonomy</button>
         <button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button>
       </div>
 
@@ -568,6 +569,23 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         </div>
         <div class="group stack"><h2>Progress</h2><div class="stack" id="wkNotes"><p class="note">No session running.</p></div></div>
         <div class="group stack"><h2>Past sessions</h2><div class="stack" id="wkPast"></div></div>
+      </div>
+
+      <div class="states" id="auPanel" hidden>
+        <div class="group stack">
+          <h2>Kill switch</h2>
+          <p class="note" id="auKillState">Loading...</p>
+          <div class="row"><button class="btn" id="auKill" type="button">Stop all autonomous activity</button><span class="note" id="auMsg" role="status"></span></div>
+          <p class="note">Stops at once everything Atlas does on its own: heartbeat ticks (a running one stops at its next step), work sessions it started itself, journal writing and the nightly condensing, and the automatic morning summary. Chat, your own work sessions and approvals keep working. It stays off until you switch it back on.</p>
+        </div>
+        <div class="group stack">
+          <h2>Heartbeat</h2>
+          <p class="note" id="auStatus">Loading...</p>
+          <div class="row"><button class="ghost" id="auTick" type="button">Run a tick now</button></div>
+          <p class="note">Every 30 minutes outside quiet hours, Atlas looks at your calendar, to-dos, unread email, notes and its journal, thinks about what it noticed, and picks at most 3 actions. Its own changes are reported in the chat; anything red (sending, deleting, other people) is only an approval request on your phone. With nothing worth doing it researches one of its open questions. It never runs while Atlas is resting or busy, and gives way the moment you start chatting. Settings: atlas-settings.json, "heartbeat".</p>
+        </div>
+        <div class="group stack"><h2>Recent ticks</h2><div class="stack" id="auTicks"></div></div>
+        <div class="group stack"><h2>Activity log</h2><div class="row"><button class="ghost" id="auLogRefresh" type="button">Refresh</button></div><div class="stack" id="auLog"></div><p class="note">Everything Atlas did on its own, newest first (data/activity.jsonl).</p></div>
       </div>
 
       <div class="states" id="jrPanel" hidden>

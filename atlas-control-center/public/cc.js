@@ -314,7 +314,8 @@
     { panel: weatherPanel, btn: weatherBtn, label: "Weather" },
     { panel: emailPanel, btn: emailBtn, label: "Email" },
     { panel: connPanel, btn: connBtn, label: "Connections" },
-    { panel: $("jrPanel"), btn: $("jrBtn"), label: "Journal" }
+    { panel: $("jrPanel"), btn: $("jrBtn"), label: "Journal" },
+    { panel: $("auPanel"), btn: $("auBtn"), label: "Autonomy" }
   ];
   function toggle(which) {
     var show = which.panel.hidden;
@@ -336,6 +337,47 @@
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
   notesBtn.addEventListener("click", function () { if (toggle(panels[4])) loadNotes(); });
   $("jrBtn").addEventListener("click", function () { if (toggle(panels[11])) loadJournal(); });
+  $("auBtn").addEventListener("click", function () { if (toggle(panels[12])) loadAutonomy(); });
+
+  /* ---------- autonomy: kill switch, heartbeat, activity log ---------- */
+  var auOn = true;
+  function auWhen(ts) { return ts ? new Date(ts).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "never"; }
+  function auLine(parent, text, cls) { var p = document.createElement("p"); p.className = cls || "note"; p.textContent = text; parent.appendChild(p); return p; }
+  function renderAutonomy(v) {
+    auOn = v.autonomyOn !== false;
+    $("auKillState").textContent = auOn ? "Autonomy is on." : "STOPPED: Atlas does nothing on its own until you switch it back on.";
+    $("auKill").textContent = auOn ? "Stop all autonomous activity" : "Switch autonomy back on";
+    $("auStatus").textContent = (v.on ? "On, every " + v.everyMinutes + " min (quiet " + v.quiet + "). " : "Switched off in atlas-settings.json. ") +
+      (v.running ? "Running a tick now (" + v.step + ")... " : (v.waiting ? "Waiting: " + v.waiting + " " : "") + (v.on && auOn ? "Next tick around " + auWhen(v.nextAt) + ". " : "")) +
+      "Last tick: " + auWhen(v.lastTickAt) + ". Heartbeat pings today: " + v.pingsToday + " of " + v.maxPingsPerDay + ".";
+    $("auTick").disabled = !!v.running || !auOn;
+    var t = $("auTicks"); t.textContent = "";
+    (v.ticks || []).forEach(function (k) {
+      var d = document.createElement("div"); d.className = "persH";
+      auLine(d, auWhen(k.at) + " · " + k.status + (k.ms ? " · " + Math.round(k.ms / 1000) + "s" : "") + (k.reason === "manual" ? " · run by you" : ""), "when");
+      auLine(d, k.summary || "", "");
+      if (k.noticed && k.noticed.length) auLine(d, "Noticed: " + k.noticed.join("; "));
+      t.appendChild(d);
+    });
+    if (!t.firstChild) auLine(t, "No ticks yet.");
+  }
+  function loadActivity() {
+    return A.api("/api/activity?n=60").then(function (o) {
+      var l = $("auLog"); l.textContent = "";
+      (o.entries || []).forEach(function (e) { auLine(l, auWhen(e.ts) + " · " + e.kind + " · " + e.text); });
+      if (!l.firstChild) auLine(l, "Nothing yet.");
+    }).catch(function () {});
+  }
+  function loadAutonomy() { loadActivity(); return A.api("/api/heartbeat").then(renderAutonomy).catch(function () { $("auStatus").textContent = "Couldn't load the heartbeat."; }); }
+  function auPost(action) {
+    $("auMsg").textContent = "";
+    return A.api("/api/heartbeat", { body: { action: action } }).then(function (v) { renderAutonomy(v); loadActivity(); }).catch(function (e) { $("auMsg").textContent = e.message; });
+  }
+  $("auKill").addEventListener("click", function () { auPost(auOn ? "stop" : "start"); });
+  $("auTick").addEventListener("click", function () { auPost("tick"); });
+  $("auLogRefresh").addEventListener("click", loadActivity);
+  A.on("heartbeat", function (v) { if (!$("auPanel").hidden) renderAutonomy(Object.assign({ autonomyOn: auOn }, v)); });
+  A.on("activity", function () { if (!$("auPanel").hidden) loadActivity(); });
 
   /* ---------- journal ---------- */
   // Body of a journal file without its header paragraph, newest entries first for journal.md.

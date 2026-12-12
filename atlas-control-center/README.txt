@@ -919,3 +919,25 @@ Atlas keeps a journal in your notes folder: notes/journal/ (journal.md, opinions
    or add an open question with "- [ ] ".
  - Control center: the Journal tab shows the opinions, open questions and entries (newest first), plus Reflect now and
    Condense now buttons and the recent journal activity. Settings: atlas-settings.json, "journal" ("on": false turns it off).
+
+62. THE HEARTBEAT, THE KILL SWITCH AND THE ACTIVITY LOG
+Atlas now works a little on its own between conversations.
+ - Every 30 minutes (not from 23:00 to 07:30, and not in the first 5 minutes after the PC starts) Atlas runs one "tick":
+   it reads your calendar for the next 24 hours, your to-dos due today, unread email from the last day, your note names
+   and its journal (green reads only); thinks about what it noticed; and picks at most 3 actions, or none. Doing nothing
+   is the usual answer.
+ - Actions: a to-do or calendar change (only from a short list of tools in atlas-settings.json), a line in its own
+   note "Atlas/Heartbeat", a phone ping (at most 3 a day, for things you'd want to know now), researching one of its open
+   questions, or handing a bigger job to a short work session (at most one 15-minute session a day).
+ - Tiers still decide. Changes it makes after reading email or calendar invites, or anything red (sending, deleting,
+   other people), become an approval card on your phone that says Atlas suggested it on its own. Changes it made are
+   reported in the chat.
+ - With nothing worth doing, it researches one of its open questions (a few web searches) and writes the answer into
+   open_questions.md.
+ - Every tick ends with a journal entry. No phone ping for routine ticks.
+ - It never runs while Atlas is resting, answering or in a work session, and gives way the moment you send a message. A
+   work session it started stops when you write to it.
+ - Control center, Autonomy tab: the kill switch (stops the heartbeat, self-started sessions, journal writing and the
+   automatic morning summary at once, until you switch it back on), the heartbeat status with Run a tick now, the recent
+   ticks, and the activity log (everything Atlas did on its own, from data/activity.jsonl).
+ - Settings: atlas-settings.json, "heartbeat" (every setting is explained there). Set a limit to 0 for "none".

@@ -46,8 +46,38 @@ const DEFAULTS = {
     maxOpinions: 25,              // opinions.md keeps the most sure ones beyond this
     maxQuestions: 30              // open questions kept (oldest go first)
   },
+  // The heartbeat (heartbeat.js): Atlas works on its own every few minutes, with no message from you.
+  // Each tick: observe (these feeds, GREEN reads only) -> think -> decide (at most maxActions) -> act (tiers apply) -> journal.
+  heartbeat: {
+    on: true,                     // the kill switch in the control center stops it too
+    everyMinutes: 30,             // time between ticks
+    quietStart: "23:00",          // no ticks from quietStart to quietEnd (same value = no quiet hours)
+    quietEnd: "07:30",
+    startupDelayMinutes: 5,       // the first tick waits this long after Atlas starts (PC just switched on)
+    skipIfChattedMinutes: 3,      // no tick within this many minutes of your last message
+    maxActions: 3,                // most actions one tick may take
+    maxTickMinutes: 6,            // a tick stops after this long
+    maxSearches: 4,               // web searches per tick (observe + curiosity together)
+    searchOnObserve: true,        // observe includes one web search on an open question
+    curiosity: true,              // with nothing worth doing, research an open question
+    curiositySearches: 3,         // searches for one curiosity question
+    curiosityReads: 1,            // web pages read for one curiosity question
+    researchCooldownHours: 24,    // the same question isn't researched again sooner than this
+    maxPingsPerDay: 3,            // heartbeat phone pings per day (approval requests are separate)
+    allowSessions: true,          // a tick may hand a bigger job to the work-session loop
+    sessionMinutes: 15,           // longest self-started work session
+    sessionsPerDay: 1,            // self-started work sessions per day
+    noteTitle: "Atlas/Heartbeat", // the note heartbeat "note" actions append to
+    // Tools a tick may use (only those of connected services are offered). Tiers still decide: red means your approval.
+    tools: ["TODOIST_CREATE_TASK", "TODOIST_UPDATE_TASK", "TODOIST_CLOSE_TASK", "GOOGLECALENDAR_CREATE_EVENT", "GMAIL_CREATE_EMAIL_DRAFT"],
+    feeds: [
+      { title: "Calendar, next 24 hours", slug: "GOOGLECALENDAR_EVENTS_LIST", itemsAt: "items", args: { calendarId: "primary", timeMin: "{now}", timeMax: "{in24h}", singleEvents: true, orderBy: "startTime", maxResults: 15 }, show: ["start", "summary", "location"], empty: "Nothing in the next 24 hours.", limit: 12 },
+      { title: "To-dos due today or overdue", slug: "TODOIST_FILTER_TASKS", args: { query: "today | overdue", limit: 30 }, show: ["content", "due", "id"], empty: "Nothing due.", limit: 15 },
+      { title: "Unread email from the last day", slug: "GMAIL_FETCH_EMAILS", args: { query: "in:inbox is:unread newer_than:1d", max_results: 10, include_payload: false, verbose: false }, show: ["sender", "subject"], empty: "No new unread email.", limit: 10 }
+    ]
+  },
   chat: {
-    maxSteps: 8                  // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8                 // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.

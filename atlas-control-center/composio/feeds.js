@@ -3,7 +3,7 @@
   Feeds: read-only snapshots from connected services, described as data in atlas-settings.json instead of per-service code.
   A feed is { title, slug, args, show, empty, limit, count }:
     slug   a Composio tool (it must be GREEN: feeds never change anything; the gateway refuses anything else)
-    args   its inputs; {todayStart} {todayEnd} {tomorrowStart} {tomorrowEnd} {now} are filled in as timestamps
+    args   its inputs; {todayStart} {todayEnd} {tomorrowStart} {tomorrowEnd} {now} {in24h} are filled in as timestamps
     itemsAt  optional: where the list of items is in the result (like "items"); otherwise the top-level list is used
     show   which fields of each item to print, in order (dates and times are shown in local time)
     empty  the line to show when nothing comes back; limit: most items listed; count: a word for the phone ping ("event")
@@ -13,10 +13,10 @@ const short = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().s
 
 function stamps(now) {
   const d = now || new Date(), day = (k) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + k);
-  return { todayStart: day(0).toISOString(), todayEnd: day(1).toISOString(), tomorrowStart: day(1).toISOString(), tomorrowEnd: day(2).toISOString(), now: d.toISOString() };
+  return { todayStart: day(0).toISOString(), todayEnd: day(1).toISOString(), tomorrowStart: day(1).toISOString(), tomorrowEnd: day(2).toISOString(), now: d.toISOString(), in24h: new Date(d.getTime() + 86400000).toISOString() };
 }
 function fill(v, st) {
-  if (typeof v === "string") return v.replace(/\{(todayStart|todayEnd|tomorrowStart|tomorrowEnd|now)\}/g, (m, k) => st[k]);
+  if (typeof v === "string") return v.replace(/\{(todayStart|todayEnd|tomorrowStart|tomorrowEnd|now|in24h)\}/g, (m, k) => st[k]);
   if (Array.isArray(v)) return v.map((x) => fill(x, st));
   if (v && typeof v === "object") { const o = {}; Object.keys(v).forEach((k) => { o[k] = fill(v[k], st); }); return o; }
   return v;
@@ -59,10 +59,10 @@ function line(item, fields) {
 
 module.exports = function createFeeds(o) {
   // o.gateway; o.connected(toolkit) -> true when the service is connected
-  async function read(feed, now, source) {
+  async function read(feed, now, source, tickId) {
     const toolkit = String(feed.slug || "").split("_")[0].toLowerCase();
     if (!o.connected(toolkit)) return { skipped: true };
-    const r = await o.gateway.execute(feed.slug, fill(feed.args || {}, stamps(now)), { maxTier: "green", source: source || "auto" });
+    const r = await o.gateway.execute(feed.slug, fill(feed.args || {}, stamps(now)), { maxTier: "green", source: source || "auto", tickId });
     if (!r.ok) return { title: feed.title, error: r.error, lines: [feed.title + ": couldn't read it (" + short(r.error, 140) + ")"] };
     const items = itemsOf(r.data, feed.itemsAt), lim = Number(feed.limit) || 12;
     const lines = items.slice(0, lim).map((it) => line(it, feed.show)).filter(Boolean);
