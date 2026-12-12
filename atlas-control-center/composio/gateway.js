@@ -127,11 +127,12 @@ module.exports = function createGateway(o) {
   // Only the required inputs and the few most useful optional ones, with short descriptions, so a small model copes.
   function trimSchema(schema, maxOptional) {
     const props = (schema && schema.properties) || {}, req = Array.isArray(schema && schema.required) ? schema.required.slice() : [];
-    const out = { required: req, inputs: {}, params: { type: "object", properties: {}, required: req.slice() } };
+    const out = { required: req, inputs: {}, allInputs: Object.keys(props), params: { type: "object", properties: {}, required: req.slice() } };
     const keep = (k) => {
       const p = props[k] || {};
       const t = p.type || (p.anyOf ? p.anyOf.map((x) => x.type).filter(Boolean).join("|") : "") || "any";
-      out.inputs[k] = short((t + (p.enum ? " one of " + p.enum.slice(0, 8).join("/") : "") + (p.description ? ": " + p.description : "")), 160);
+      // required inputs keep a longer description: their rules (like a search syntax) must not be cut off
+      out.inputs[k] = short((t + (p.enum ? " one of " + p.enum.slice(0, 8).join("/") : "") + (p.description ? ": " + p.description : "")), req.indexOf(k) >= 0 ? 360 : 160);
       // a plain JSON schema for the same inputs, for tools offered to the model directly (pinned tools)
       const js = { type: typeof p.type === "string" ? p.type : "string", description: short(p.description, 160) };
       if (p.enum) js.enum = p.enum.slice(0, 20);
@@ -139,7 +140,14 @@ module.exports = function createGateway(o) {
       out.params.properties[k] = js;
     };
     req.forEach(keep);
-    Object.keys(props).filter((k) => req.indexOf(k) < 0).slice(0, maxOptional == null ? 4 : maxOptional).forEach(keep);
+    // Optional inputs, most useful first: search words, counts, dates, which calendar or project, contents and people;
+    // technical ones (field selectors, sync tokens, user ids, raw payload switches) last.
+    const USEFUL = /^(?:q|query|search|filter|max_?results|limit|count|time_?min|time_?max|start|end|start_?(?:date)?time|end_?(?:date)?time|due_?\w*|calendar_?id|single_?events|order_?by|project\w*|section_?id|labels?|priority|content|summary|title|description|subject|body|text|message|to|recipient\w*|cc|bcc|thread_?id|message_?id|task_?id|event_?id|page_?token|cursor|time_?zone|location)$/i;
+    const NOISE = /fields|etag|sync|extended|ical|verbose|payload|spam|trash|^user_?id$|^lang$|always|hidden|deleted|updated_?min|max_?attendees|event_?types/i;
+    const TOP = /^(?:q|query|search|filter|max_?results|limit|time_?min|time_?max|calendar_?id|single_?events|content|summary|title|subject|body|to|recipient\w*|due_?string|due_?date|start\w*|end\w*|task_?id|event_?id|message_?id|thread_?id)$/i;
+    const score = (k) => (TOP.test(k) ? 0 : USEFUL.test(k) ? 1 : NOISE.test(k) ? 3 : 2);
+    Object.keys(props).filter((k) => req.indexOf(k) < 0).map((k, i) => [k, score(k), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2])
+      .slice(0, maxOptional == null ? 4 : maxOptional).forEach((x) => keep(x[0]));
     const more = Object.keys(props).length - Object.keys(out.inputs).length;
     if (more > 0) out.moreOptional = more;
     return out;
@@ -179,14 +187,18 @@ module.exports = function createGateway(o) {
         if (!slug || seen.has(slug) || tools.length >= S().searchLimit) return;
         seen.add(slug);
         const sc = schemas[slug] || {};
-        tools.push(Object.assign({ slug, toolkit: String(sc.toolkit || slug.split("_")[0]).toLowerCase(), primary, description: short(sc.description, 200) }, sc.inputSchema ? trimSchema(sc.inputSchema, 3) : {}));
+        tools.push(Object.assign({ slug, toolkit: String(sc.toolkit || slug.split("_")[0]).toLowerCase(), primary, description: short(sc.description, 200) }, sc.inputSchema ? trimSchema(sc.inputSchema, 5) : {}));
       };
       const results = (r && r.results) || [];
       results.forEach((x) => (x.primaryToolSlugs || []).forEach((sl) => add(sl, true)));
       results.forEach((x) => (x.relatedToolSlugs || []).forEach((sl) => add(sl, false)));
-      const guidance = results.map((x) => x.executionGuidance).filter(Boolean).map((g) => short(g, 300))[0] || "";
+      // Composio's own advice for the task: a short plan and known pitfalls help a small model more than a long description.
+      const guidance = results.map((x) => x.executionGuidance).filter((g) => g && !/follow the recommended plan|^found \d+ tools/i.test(g)).map((g) => short(g, 300))[0] || "";
+      const first = results[0] || {};
+      const plan = (first.recommendedPlanSteps || []).slice(0, 4).map((p) => short(String(p).replace(/^\[[^\]]*\]\s*(?:\[[^\]]*\]\s*)?:?\s*/, ""), 220));
+      const pitfalls = (first.knownPitfalls || []).slice(0, 3).map((p) => short(p, 200));
       const connections = ((r && r.toolkitConnectionStatuses) || []).map((c) => ({ toolkit: String(c.toolkit).toLowerCase(), connected: !!c.hasActiveConnection, paid: !!c.instantAccount }));
-      return result(true, { tools, guidance, connections });
+      return result(true, { tools, guidance, plan, pitfalls, connections });
     }, { retries: 0 });
     if (res.ok) { searchCache.set(key, { at: Date.now(), res }); if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value); }
     return res;
@@ -237,6 +249,11 @@ module.exports = function createGateway(o) {
     const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
     const sc = await schemaCached(slug);
     if (!sc.ok) return sc;
+    // Inputs the tool doesn't know are silently ignored by some services (an approved "move" then moves nothing), so they are
+    // refused here, before anything runs or is put up for approval.
+    const known = sc.data.allInputs || [];
+    const unknown = known.length ? Object.keys(a).filter((k) => known.indexOf(k) < 0) : [];
+    if (unknown.length) return fail(slug + " has no input called " + unknown.join(", ") + ". Its inputs are: " + known.slice(0, 40).join(", ") + ". Use exactly these names.", false, "bad_args");
     const t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
     const meta = { tier: t.tier, tierReason: t.reason, toolkit: sc.data.toolkit, toolName: sc.data.name };
     if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta);
