@@ -100,6 +100,7 @@
     else if (ev === "session") { fire("session", d); }
     else if (ev === "morning") { fire("morning", d); }
     else if (ev === "connections") { fire("connections", d); }
+    else if (ev === "journal" || ev === "activity") { fire(ev, d); }
     else if (ev === "notify") { fire("notify", d); }
     else if (ev === "restarting") { fire("restarting", d); }
     else if (ev === "pull") { C.pull = d; fire("pull", d); }

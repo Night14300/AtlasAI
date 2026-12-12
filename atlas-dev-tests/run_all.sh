@@ -30,6 +30,7 @@ suite email-tab      mailtab_run.sh   180 ''
 suite email-tab-ui   mailtab_ui_run.sh 180 ''
 suite tiers          tiers_run.sh      60 ''
 suite gateway        gateway_run.sh    60 ''
+suite journal        journal_run.sh    180 ''
 suite notes          notes_run.sh     120 ''
 suite notes-ui       notes_ui_run.sh  120 ''
 suite weather        weather_run.sh   120 '' TESTJS=weather_test.js

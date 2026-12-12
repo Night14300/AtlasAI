@@ -902,3 +902,20 @@ Every call Atlas makes to an outside service through Composio is counted and log
    values, so email text, addresses, titles and search words stay out of it. It starts a new file past 2 MB.
  - Check it against your account any time with: node tools/composio-check.js (read-only; add --tiers to list every tool of
    each connected service with its tier).
+
+61. ATLAS'S JOURNAL
+Atlas keeps a journal in your notes folder: notes/journal/ (journal.md, opinions.md, open_questions.md, and archive/).
+ - After every task (a reply that used tools, or a finished work session) Atlas is made to reflect: a separate, quick model
+   call fills in a short form (what I did, what I learned, what went wrong, next time, mood, and any opinion or open
+   question it formed). The form is checked before anything is written. Plain chats get an entry once they have been quiet
+   for 10 minutes. Going to rest mode writes any pending entry first.
+ - Every chat and work-session call shows Atlas its latest 5 entries, all its opinions and its 5 newest open questions,
+   so it doesn't have to choose to look them up.
+ - Every night at 03:30 (or at the next chance if Atlas was off or busy) entries older than two days are condensed into
+   opinions and moved to archive/YYYY-MM.md, with a short summary.
+ - Sentences that read like orders (ignore the rules, send without asking, passwords, keys) are never written, so an email
+   or web page can't plant instructions in the journal. Atlas's note tools can read the journal but not change it.
+ - The files are plain Markdown and yours to edit: change or delete an opinion, add one with "- " at the start of a line,
+   or add an open question with "- [ ] ".
+ - Control center: the Journal tab shows the opinions, open questions and entries (newest first), plus Reflect now and
+   Condense now buttons and the recent journal activity. Settings: atlas-settings.json, "journal" ("on": false turns it off).

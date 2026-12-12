@@ -402,6 +402,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button>
         <button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button>
         <button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button>
+        <button class="ghost" id="jrBtn" type="button" aria-expanded="false">Journal</button>
         <button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button>
       </div>
 
@@ -567,6 +568,19 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         </div>
         <div class="group stack"><h2>Progress</h2><div class="stack" id="wkNotes"><p class="note">No session running.</p></div></div>
         <div class="group stack"><h2>Past sessions</h2><div class="stack" id="wkPast"></div></div>
+      </div>
+
+      <div class="states" id="jrPanel" hidden>
+        <div class="group stack">
+          <h2>Journal</h2>
+          <p class="note" id="jrStatus">Loading...</p>
+          <div class="row"><button class="btn" id="jrReflect" type="button">Reflect now</button><button class="ghost" id="jrCondense" type="button">Condense now</button><span class="note" id="jrMsg" role="status"></span></div>
+          <p class="note">After every task (a reply that used tools, or a finished work session) Atlas fills in a short journal form; plain chats get an entry once they go quiet. The latest entries, every opinion and the newest open questions are shown to Atlas in every conversation. Each night older entries are condensed into opinions and moved to the archive. The files are plain Markdown in your notes folder, and you can edit them. Settings: atlas-settings.json, "journal".</p>
+        </div>
+        <div class="group stack"><h2>Opinions</h2><pre class="persBox" id="jrOpinions"></pre></div>
+        <div class="group stack"><h2>Open questions</h2><pre class="persBox" id="jrQuestions"></pre></div>
+        <div class="group stack"><h2>Entries</h2><pre class="persBox" id="jrEntries" style="max-height:420px"></pre></div>
+        <div class="group stack"><h2>Recent journal activity</h2><div class="stack" id="jrActivity"></div></div>
       </div>
 
       <div class="states" id="persPanel" hidden>

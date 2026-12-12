@@ -313,7 +313,8 @@
     { panel: morningPanel, btn: morningBtn, label: "Morning" },
     { panel: weatherPanel, btn: weatherBtn, label: "Weather" },
     { panel: emailPanel, btn: emailBtn, label: "Email" },
-    { panel: connPanel, btn: connBtn, label: "Connections" }
+    { panel: connPanel, btn: connBtn, label: "Connections" },
+    { panel: $("jrPanel"), btn: $("jrBtn"), label: "Journal" }
   ];
   function toggle(which) {
     var show = which.panel.hidden;
@@ -334,6 +335,39 @@
   workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
   notesBtn.addEventListener("click", function () { if (toggle(panels[4])) loadNotes(); });
+  $("jrBtn").addEventListener("click", function () { if (toggle(panels[11])) loadJournal(); });
+
+  /* ---------- journal ---------- */
+  // Body of a journal file without its header paragraph, newest entries first for journal.md.
+  function jrBody(t, newestFirst) {
+    t = String(t || "").replace(/\r\n/g, "\n");
+    var i = t.search(/^(### |\s*[-*] )/m), body = i >= 0 ? t.slice(i).trim() : "";
+    if (newestFirst && body) body = body.split(/\n(?=### )/).reverse().join("\n\n");
+    return body;
+  }
+  function renderJournal(v) {
+    var st = v.state || {};
+    $("jrStatus").textContent = (v.on ? "" : "Switched off in atlas-settings.json. ") + (v.busy ? "Atlas is writing in its journal right now... " : v.pending ? "An entry is waiting for the chat to go quiet. " : "") +
+      v.counts.entries + " entr" + (v.counts.entries === 1 ? "y" : "ies") + ", " + v.counts.opinions + " opinion" + (v.counts.opinions === 1 ? "" : "s") + ", " + v.counts.open + " open question" + (v.counts.open === 1 ? "" : "s") + ". Last reflection: " + persWhen(st.lastReflectAt) + ". Last condensed: " + persWhen(st.lastConsolidateAt) + "." +
+      (st.failures ? " Forms refused so far: " + st.failures + (st.lastError ? " (latest: " + st.lastError + ")" : "") + "." : "") + " Folder: " + v.folder;
+    $("jrOpinions").textContent = jrBody(v.opinions) || "No opinions yet.";
+    $("jrQuestions").textContent = jrBody(v.questions) || "No open questions yet.";
+    $("jrEntries").textContent = jrBody(v.journal, true) || "No entries yet.";
+    $("jrReflect").disabled = $("jrCondense").disabled = !!v.busy || !v.on;
+    var a = $("jrActivity"); a.textContent = "";
+    (v.activity || []).forEach(function (e) { var p = document.createElement("p"); p.className = "note"; p.textContent = persWhen(e.ts) + " · " + e.text; a.appendChild(p); });
+    if (!a.firstChild) { var n = document.createElement("p"); n.className = "note"; n.textContent = "Nothing yet."; a.appendChild(n); }
+  }
+  function loadJournal() { return A.api("/api/journal").then(renderJournal).catch(function () { $("jrStatus").textContent = "Couldn't load the journal."; }); }
+  function jrPost(action) {
+    $("jrMsg").textContent = action === "reflect" ? "Reflecting..." : "Condensing...";
+    $("jrReflect").disabled = $("jrCondense").disabled = true;
+    return A.api("/api/journal", { body: { action: action } }).then(function (v) { renderJournal(v); $("jrMsg").textContent = v.message || ""; })
+      .catch(function (e) { $("jrMsg").textContent = e.message; loadJournal(); });
+  }
+  $("jrReflect").addEventListener("click", function () { jrPost("reflect"); });
+  $("jrCondense").addEventListener("click", function () { jrPost("consolidate"); });
+  A.on("journal", function () { if (!$("jrPanel").hidden) loadJournal(); });
 
   /* ---------- notes ---------- */
   var ntOpen = null;

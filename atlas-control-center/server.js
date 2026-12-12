@@ -16,6 +16,8 @@ const createFiles = require("./files");
 const createNotes = require("./notes");
 const createPages = require("./pages");
 const createPersonality = require("./personality");
+const createJournal = require("./journal");
+const createActivity = require("./activity");
 const createWeather = require("./weather");
 const createSettings = require("./settings");
 const createGateway = require("./composio/gateway");
@@ -109,6 +111,11 @@ const caps = createCapabilities({ gateway, settings: () => settings.get().compos
 const connectedTo = (tk) => netState.up && caps.state().connected.some((c) => c.slug === tk);
 const feeds = createFeeds({ gateway, connected: connectedTo });
 const mailtidy = createMailTidy({ gateway, settings: () => settings.get().emailTidy });
+// The activity log (data/activity.jsonl): one readable line per thing Atlas does on its own.
+const activity = createActivity({ file: path.join(dataDir, "activity.jsonl"), scrub: (t) => gateway.scrub(t), onEntry: (e) => emit("activity", e) });
+// Atlas's journal (journal.js) in <notes>/journal; the harness decides when it is written and shows it in every call.
+const journal = createJournal({ notesDir: notes.dir, dataDir, settings: () => settings.get().journal, log: (k, t) => activity.log(k, t) });
+const journalFolderOf = (title) => { const f = String(settings.get().journal.folder || "journal").toLowerCase(); return String(title || "").replace(/\\/g, "/").replace(/^\/+/, "").trim().toLowerCase().split("/")[0] === f; };
 const persist = {
   history() { if (store.history.length > cfg.historyLimit) store.history = store.history.slice(-cfg.historyLimit); save("history.json", store.history); },
   devices() { save("devices.json", store.devices); },
@@ -245,6 +252,7 @@ async function reflectNow(source, min) {
   finally { reflecting = false; }
 }
 async function restWithReflection() { // reflect on the day just before sleeping, then unload
+  if (jKind || jQueue.length) { jKind = jKind || "conversation"; try { await journalRun(true); } catch (e) { /* best effort */ } }
   if (growOn()) { try { await reflectNow("rest", 8); } catch (e) { /* best effort */ } }
   if (resting) await goRest();
 }
@@ -253,6 +261,72 @@ function maybeAutoReflect() {
   if (!growOn() || reflecting || resting || every < 4) return;
   if (personality.excerptsFrom(store.history, personality.meta().lastReflectTs).count < every) return;
   setTimeout(() => { if (!run && !resting && growOn()) reflectNow("auto", every); }, 6000);
+}
+/* ---------- journal ---------- */
+// After every task (a reply that used tools, a finished work session, later a heartbeat tick) Atlas is made to reflect: a
+// separate model call fills in a JSON form that journal.js checks before writing. Plain chats are journaled once they go quiet.
+// Reflections wait while Atlas is answering, working or resting; going to rest writes any pending one first.
+const journalOn = () => !!settings.get().journal.on;
+let jTimer = null, jBusy = false, jKind = null, jQueue = [];
+function journalAsk(messages, schema) {
+  return chatOnce({ model: store.settings.model, messages, format: schema, temperature: 0.3, maxTokens: 900, noWake: true });
+}
+// The chat since the last entry: what was said, the tools each reply used, and the server's own "(Changed: ...)" lines.
+function journalChatRecord() {
+  const msgs = store.history.filter((m) => m.ts > journal.since() && (m.role === "user" || m.role === "assistant") && m.text);
+  if (!msgs.length) return null;
+  const lineOf = (m) => (m.role === "user" ? "Person: " : "Atlas: ") + short(String(m.text).replace(/\[state:[a-z_]+\]\s*/gi, ""), 420) +
+    (m.trace && m.trace.length ? "\n  (tools used: " + m.trace.map((t) => t.name + (t.result ? " -> " + short(t.result, 90) : "")).join("; ") + ")" : "");
+  let out = "", i = msgs.length;
+  while (i > 0 && out.length < 6500) { i--; out = lineOf(msgs[i]) + "\n" + out; }
+  return { text: "A conversation with the person in the chat" + (i > 0 ? " (only the latest part is shown)" : "") + ":\n" + out.trim(), users: msgs.filter((m) => m.role === "user").length, lastTs: msgs[msgs.length - 1].ts };
+}
+function journalSessionRecord(s) {
+  const pick = (k) => s.notes.filter((n) => n.kind === k).slice(-8).map((n) => "- " + short(n.text, 240)).join("\n");
+  return "A work session you ran on your own. Goal: " + s.goal + "\nIt ended as: " + s.status + " after " + Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000)) + " minutes and " + s.turns + " turns." +
+    (pick("plan") ? "\nPlan:\n" + pick("plan") : "") + (pick("finding") ? "\nFindings:\n" + pick("finding") : "") + (pick("deadend") ? "\nDead ends:\n" + pick("deadend") : "") +
+    "\nFinal report:\n" + short(s.report, 2500);
+}
+function journalSchedule() {
+  clearTimeout(jTimer); jTimer = null;
+  if (!journalOn() || (!jKind && !jQueue.length)) return;
+  const s = settings.get().journal, wait = jQueue.length ? 3000 : jKind === "task" ? (Number(s.quietSeconds) || 45) * 1000 : (Number(s.idleMinutes) || 10) * 60000;
+  jTimer = setTimeout(() => journalRun(false), wait);
+}
+// kind "task" (the reply used tools) or "conversation"; a pending task keeps the short wait when plain chat follows it.
+function journalAfterReply(kind) { if (!journalOn()) return; jKind = jKind === "task" || kind === "task" ? "task" : "conversation"; journalSchedule(); }
+function journalAfterSession(s) {
+  if (!journalOn()) return;
+  if (!jKind) journal.markThrough(Date.now()); // the session's own chat lines are covered by its entry, so they aren't journaled twice
+  jQueue.push({ source: "work session", text: journalSessionRecord(s) }); jQueue = jQueue.slice(-3); journalSchedule(); }
+async function journalRun(force) {
+  clearTimeout(jTimer); jTimer = null;
+  if (!journalOn()) { jKind = null; jQueue = []; return; }
+  if (jBusy) return;
+  if (run || sess || reflecting || (resting && !force) || !live.online || !store.settings.model) { jTimer = setTimeout(() => journalRun(false), 60000); return; }
+  jBusy = true;
+  try {
+    while (jQueue.length && !run) { const q = jQueue.shift(); await journal.reflect(q.text, q.source, journalAsk, foundationText()); }
+    if (jKind && !run) {
+      const kind = jKind, rec = journalChatRecord(); jKind = null;
+      if (rec && (kind === "task" || rec.users >= (Number(settings.get().journal.minMessages) || 2))) {
+        journal.markThrough(rec.lastTs); // marked even if the form fails, so a bad record isn't retried forever
+        await journal.reflect(rec.text, kind === "task" ? "task" : "conversation", journalAsk, foundationText());
+      }
+    }
+  } catch (e) { activity.log("journal", "Reflection stopped: " + e.message); }
+  finally { jBusy = false; emit("journal", {}); }
+  if (jKind || jQueue.length) journalSchedule();
+}
+// Once a night: condense older entries into opinions. Allowed while resting (the models are unloaded again afterwards).
+async function journalTick() {
+  if (jBusy || run || sess || reflecting || !live.online || !store.settings.model || !journal.consolidationDue()) return;
+  const s = settings.get().journal;
+  if (resting && s.consolidateWhileResting === false) return;
+  jBusy = true;
+  try { await journal.consolidate(journalAsk); } catch (e) { activity.log("journal", "Nightly consolidation stopped: " + e.message); }
+  finally { jBusy = false; emit("journal", {}); }
+  if (resting) unloadAll().then(() => emit("state", snapshot())).catch(() => {});
 }
 /* ---------- work sessions ---------- */
 // A work session lets Atlas work on one goal on its own for a while, in turns. Each turn is a fresh, small context (the goal plus
@@ -417,6 +491,7 @@ function endSession(status, report) {
   sendPush({ title: "Atlas: " + label.replace("Work session ", "").replace(/^./, (x) => x.toUpperCase()), body: s.report.replace(/\s+/g, " ").slice(0, 140), url: "/m/" });
   emit("session", { current: null });
   emit("state", snapshot());
+  journalAfterSession(s);
 }
 /* ---------- morning summary ---------- */
 // The facts (events, to-dos, unread mail, reminders) are read straight from the apps by code, so they can never be made up.
@@ -1157,6 +1232,7 @@ function runNotesCall(c, untrusted) {
       const n = notes.read(a.title);
       return { status: "Reading the note " + n.name + ".", content: wrap("Note \"" + n.name + "\":\n" + n.text.slice(0, 12000) + (n.text.length > 12000 ? "\n[The note continues; only the first part is shown.]" : "")) };
     }
+    if ((name === "note_save" || name === "note_delete") && journalFolderOf(a.title)) return { status: "Journal not changed.", content: "The journal folder is written only by your reflection step after each task, not with note tools. You can read it with note_read." };
     if (name === "note_save") {
       const mode = String(a.mode || "append").toLowerCase() === "replace" ? "replace" : "append";
       if (untrusted && /^(atlas memory|contacts)$/i.test(String(a.title || "").replace(/\.md$/i, "").trim())) return { status: "Notes not changed.", content: "I can't change the memory or contacts notes in a reply that used a web page, an email or an attachment. Ask the person to ask again in a new message." };
@@ -1220,7 +1296,7 @@ function buildSystem() {
   let persona = "";
   try { persona = fs.readFileSync(path.join(root, "persona.txt"), "utf8").trim(); } catch (e) { /* use fallback */ }
   if (!persona) persona = "You are Atlas, a calm and direct personal assistant. Keep replies short and plain.";
-  return persona + personality.promptBlock(growOn()) + "\n\nYou have an emotional display: a face that shows how you feel, and it is part of who you are. Begin every reply with one line of the form [state:NAME] where NAME is one of: " + EMOTIONS.join(", ") +
+  return persona + personality.promptBlock(growOn()) + journal.promptBlock() + "\n\nYou have an emotional display: a face that shows how you feel, and it is part of who you are. Begin every reply with one line of the form [state:NAME] where NAME is one of: " + EMOTIONS.join(", ") +
     ". Pick the state that matches the feeling of your reply, and let it change with the mood of the conversation: happy for greetings, thanks, good news and finishing a task; excited for something fun, big or impressive; curious for questions, ideas and new information; sad for bad news, apologies and things that went wrong for the person; anxious for risk, deadlines, uncertainty and mistakes; angry for something unfair, broken or frustrating (keep it mild); calm for reassuring, soothing or steady answers. Use neutral only for plain facts with no feeling at all. Most replies should NOT be neutral. You really do have these states and you can name them: if asked what emotions you have or how you feel, say so, in your own understated way. " +
     "If asked to show or demonstrate your emotions, call show_emotions (it plays every state on your face), then say in a sentence what you did. Do not say you cannot show them. " +
     "If the person tells you to rest, sleep, power down or go into rest mode, call rest_mode and say a short goodbye; your models unload until their next message. " +
@@ -1521,6 +1597,7 @@ function startChat(sessionMode) {
     if (r.speech && voice.hasTags(r.speech) && voice.stripTags(r.speech).replace(/\s+/g, " ") === String(text).replace(/\s+/g, " ").trim()) { msg.speech = r.speech.trim(); persist.history(); }
     if (r.pages && r.pages.length) { msg.pages = r.pages; persist.history(); }
     emit("done", { id: r.id, message: msg, aborted: r.aborted });
+    journalAfterReply(r.rounds > 0 ? "task" : "conversation");
     if (!restNow) maybeAutoReflect();
   }
 
@@ -2166,6 +2243,28 @@ const server = http.createServer((req, res) => {
       json(res, 200, sessionOverview());
     });
   }
+  if (req.method === "GET" && p === "/api/journal") return json(res, 200, Object.assign(journal.view(), { busy: jBusy, pending: !!(jKind || jQueue.length), activity: activity.recent(15, "journal") }));
+  if (req.method === "POST" && p === "/api/journal") {
+    return readBody(req, res, async (b) => {
+      const act = String(b.action || "");
+      if (!journalOn()) return json(res, 400, { error: "The journal is switched off (atlas-settings.json, journal.on)." });
+      if (jBusy || run || sess) return json(res, 409, { error: "Atlas is busy right now. Try again in a moment." });
+      if (!live.online || !store.settings.model) return json(res, 409, { error: "Atlas's model isn't available right now." });
+      let msg = "";
+      if (act === "reflect") {
+        const before = journal.view().state.reflections;
+        jKind = "task"; await journalRun(true);
+        msg = journal.view().state.reflections > before ? "Atlas wrote a journal entry." : "No entry was written (nothing new since the last one, or the form was refused; see the activity below).";
+      } else if (act === "consolidate") {
+        jBusy = true;
+        try { const r = await journal.consolidate(journalAsk); msg = r.ok ? (r.count ? "Condensed " + r.count + " entries." : r.summary) : "Condensing didn't work: " + r.error; }
+        finally { jBusy = false; }
+      } else return json(res, 400, { error: "Unknown action." });
+      emit("journal", {});
+      json(res, 200, Object.assign(journal.view(), { busy: jBusy, pending: !!(jKind || jQueue.length), activity: activity.recent(15, "journal"), message: msg }));
+    });
+  }
+  if (req.method === "GET" && p === "/api/activity") return json(res, 200, { entries: activity.recent(Math.min(500, Number(new URL(req.url, "http://x").searchParams.get("n")) || 100)) });
   if (req.method === "GET" && p === "/api/personality") return json(res, 200, personalityView());
   if (req.method === "POST" && p === "/api/personality") {
     return readBody(req, res, async (b) => {
@@ -2488,6 +2587,7 @@ server.listen(cfg.port, cfg.host, () => {
   console.log("Talking to Ollama at " + cfg.ollamaUrl + " (default model " + cfg.model + ")");
   refreshOllama(); setInterval(refreshOllama, 4000); probeInternet(); setInterval(probeInternet, 20000);
   setInterval(morningTick, 30000);
+  setInterval(() => journalTick().catch((e) => console.warn("Journal: " + e.message)), 60000);
   setInterval(() => notifications.tick().catch((e) => console.warn("Notifications: " + e.message)), 5000);
   setInterval(weatherTick, (Number(cfg.weatherTickSeconds) || 300) * 1000); setTimeout(weatherTick, 20000);
   fireReminders(); setInterval(fireReminders, 10000);

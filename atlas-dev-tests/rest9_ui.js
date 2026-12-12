@@ -27,7 +27,8 @@ let fails=0;const ok=(n,c)=>{console.log((c?"PASS ":"FAIL ")+n);if(!c)fails++};
  await rq("POST","/api/send",{text:"wake up"});await sleep(2800);
  ok("woke again",(await snap()).resting===false);
  // 2b. the model types the call as text instead of calling it, with a happy tag
- await rq("POST","/api/send",{text:"time to nap"});await sleep(6500);
+ // going to rest writes the pending journal entry first, so wait for the unload instead of a fixed time
+ await rq("POST","/api/send",{text:"time to nap"});await sleep(6500);for(let i=0;i<20&&(await snap()).loaded.length;i++)await sleep(500);
  s=await snap();ok("typed 'call rest_mode' text: still rests, nothing loaded",s.resting===true&&s.loaded.length===0);
  ok("core shows Rest, not stuck on happy",(await name())==="Rest");
  const h2=JSON.parse(await rq("GET","/api/history")).messages;ok("stray text removed from the reply",!/rest_mode/.test(h2[h2.length-1].text)&&/Sleeping now/.test(h2[h2.length-1].text));

@@ -29,8 +29,25 @@ const DEFAULTS = {
     perTickCalls: 25,             // calls in one heartbeat tick
     logMaxKb: 2048                // the call log (data/composio-calls.jsonl) starts a new file past this size
   },
+  // Atlas's journal (journal.js): <notes folder>/journal with journal.md, opinions.md and open_questions.md.
+  journal: {
+    on: true,                     // reflect after tasks, show the journal in every model call, condense nightly
+    folder: "journal",            // folder inside the notes folder
+    promptEntries: 5,             // latest entries shown to the model in every call
+    promptQuestions: 5,           // newest open questions shown
+    promptMaxChars: 3000,         // most journal text added to one call (oldest entries are cut first)
+    quietSeconds: 45,             // after a reply that used tools, reflect once the chat has been quiet this long
+    idleMinutes: 10,              // after a plain conversation, reflect once it has been quiet this long
+    minMessages: 2,               // a plain conversation needs at least this many new messages to be worth an entry
+    consolidateTime: "03:30",     // nightly condensing of older entries into opinions (runs at the next chance if missed)
+    consolidateWhileResting: true, // condense even in rest mode (the model loads for a minute, then unloads again)
+    keepDays: 2,                  // entries older than this many days are condensed and archived
+    maxEntries: 60,               // journal.md never holds more entries than this
+    maxOpinions: 25,              // opinions.md keeps the most sure ones beyond this
+    maxQuestions: 30              // open questions kept (oldest go first)
+  },
   chat: {
-    maxSteps: 8                   // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8                  // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.
