@@ -1036,3 +1036,58 @@ The number on a tab is how many tasks are queued, or how many cards are on the b
    it, then press Send and confirm. Nothing is sent before that. Archive takes that conversation out of the inbox (still
    in All Mail). Not important hides the card. Done completes the to-do in Todoist.
    Settings: "board" in atlas-settings.json (the search, how often, which tools).
+
+68. HEARTBEAT SPEED (BPM) AND THE PULSE
+The heartbeat is how often Atlas checks in on its own. Autonomy tab (PC) and Settings (phone): a slider from 1/60 BPM
+(one beat an hour) to 60 BPM (one beat a second), slow on the left. It starts at 1/30 BPM, one beat every 30 minutes, as
+before; "Back to every 30 minutes" resets it. Every time a beat starts, the core shows a pulse (two rings and a glow).
+Fast beats are safe: beats never overlap, chatting always comes first, and Gmail, Calendar and Todoist (and the open-
+question web search) are read at most every 15 minutes ("feedsEveryMinutes" in the heartbeat settings). A faster beat
+thinks again with what was last seen, using only the local model. At very fast speeds your graphics card stays busy.
+
+69. RECEIPTS, ANSWER BUTTONS AND LIVE STATUS IN THE CHAT
+ - Receipts: under a reply, a green chip for each thing Atlas really did (saved to memory, created an event, added a
+   task, set a reminder) and an amber one for each thing waiting for your OK. They come from the tools' real results,
+   never from what the model says, so no chip means nothing happened.
+ - Answer buttons: when Atlas asks you something (a yes/no, a choice, or an approval), the buttons are right under its
+   message in the chat, on the PC and the phone. The same card still goes to your phone; answer it anywhere.
+ - Live status: while Atlas works, a line at the bottom of the chat says what it is doing ("Using Google Calendar.",
+   "Double-checking that it was really saved.").
+ - Good reply / Bad reply: on the PC they appear when you point at a reply; on the phone they are smaller and dimmer.
+
+70. MEMORY: FORGET AND CHANGE
+Atlas can now remove a fact ("forget that I prefer aisle seats") and change one that is out of date ("Theo is a pilot
+now, not a chef"), not only add. It finds the fact by its words; if nothing or more than one fact matches, nothing
+changes and Atlas sees the closest ones. "Remember that" or "save that" means what you just told it.
+
+71. PC: GROUPED TABS, HEALTH AND CTRL+K
+ - The tabs on the right are grouped: Atlas (Personality, Journal, States, Autonomy, Work), Services (Email, Connections,
+   Weather, Morning) and Setup (Models, Voice, Phone, Notes, Health).
+ - Health: everything Atlas depends on in one place (the model, internet, Composio services, the voice server, paired
+   phones and notifications, the heartbeat, uptime), and "Caught today": each time a check caught Atlas skipping a
+   tool, claiming something it hadn't done, or going quiet, with what you asked and what it said. Fewer is better.
+ - Ctrl+K opens a search box: type part of a tab, panel or action (Memory map, Health, Run a heartbeat now...) and press
+   Enter.
+
+72. SKILLS AND TRUST
+Autonomy tab, "Skills and trust": how reliably Atlas uses each skill (memory, calendar, to-dos, email) in real use over
+the last 14 days: uses where it pressed the right buttons on its own, against times a check had to catch it. Levels:
+learning, reliable (5+ uses, 80%+), trusted (20+ uses, 95%+). "Trust reliable skills" is off until you switch it on.
+With it on, a trusted skill may make its own reversible changes (create, update) after reading its own service without
+asking first; for example moving an event after looking at your calendar. Deleting, sending and anything involving
+other people always ask. Settings: "trust" in atlas-settings.json.
+Atlas also reads short lessons from its own mistakes of the past week (the most frequent three), and every reply where
+it used tools cleanly is kept as a training example (data/tool-traces.jsonl; export with /api/training-export?kind=tools,
+replies you rated Bad are left out). That feeds the fine-tuning plan.
+
+73. THE TEST TRACK (how reliability is measured)
+For developers: atlas-dev-tests/track_live_test.js runs about 34 real requests (memory, calendar, to-dos, email, plain
+chat) through the real server and the REAL local model, against pretend Gmail, Calendar and Todoist, and scores each by
+what really happened (a tool ran, an approval was asked for, a fact landed in memory), never by what Atlas said.
+Run: ATLAS_BOX=track bash ../atlas-dev-tests/sandbox.sh track_run.sh   (options: REPEAT=3, CASES=memory, TRACK_LABEL=...)
+Scores go to atlas-dev-tests/track_scores.jsonl; full reports to ../atlas-track-reports/. First score: 61%; after the
+fixes in sections 69-72 (and a prompt example that taught the model to say "Done" instead of calling the tool): 99%.
+Held-out cases (atlas-dev-tests/track_holdout.js, new wording never used for tuning): 88% at first, 100% after a weekday
+check (a date that falls on a different weekday than the one you named is sent back to Atlas to fix) and after repairing
+the "I've added it" check, which had silently stopped matching on 2026-12-11. Run: CASEFILE=track_holdout.js ...
+Model comparison on the same track: gemma4:26b 100%, llama3.1:8b 32%. Keep gemma4:26b.

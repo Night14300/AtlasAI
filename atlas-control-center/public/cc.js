@@ -26,7 +26,9 @@
     var kind = m.role === "user" ? "user" : m.role === "assistant" ? "atlas" : "sys";
     var wrap = document.createElement("div"); wrap.className = "msg " + kind;
     if (kind !== "sys") { var who = document.createElement("div"); who.className = "who"; who.textContent = kind === "user" ? "You" : "Atlas"; wrap.appendChild(who); }
-    var t = document.createElement("div"); t.className = "txt"; t.textContent = m.text; wrap.appendChild(t);
+    var t = document.createElement("div"); t.className = "txt"; t.textContent = A.shownText(m); wrap.appendChild(t);
+    if (m.receipts) A.receipts(wrap, m);
+    if (m.ask) A.askButtons(wrap, m);
     if (m.files && m.files.length) { window.AtlasAttach.render(m.files, wrap); if (!m.text) t.hidden = true; }
     if (m.pages && m.pages.length) window.AtlasPages.render(m.pages, wrap);
     if (m.role === "assistant" && m.id && m.text) A.rateBar(wrap, m);
@@ -40,7 +42,7 @@
   A.on("delta", function (d) { var n = streams[d.id] || (streams[d.id] = addMsg({ role: "assistant", text: "" })); setText(n, d.text); });
   A.on("done", function (d) {
     var n = streams[d.id];
-    if (n) { setText(n, d.message.text); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message);
+    if (n) { setText(n, A.shownText(d.message)); A.receipts(n.parentNode, d.message); A.askButtons(n.parentNode, d.message); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message);
   });
   A.on("failed", function (d) {
     var n = streams[d.id];
@@ -48,6 +50,7 @@
     addSys(d.message);
   });
   A.on("cleared", function () { logEl.innerHTML = ""; streams = {}; });
+  A.liveStatus(logEl, scrollDown);
 
   /* ---------- status, model, send button ---------- */
   function refresh() {
@@ -316,7 +319,8 @@
     { panel: emailPanel, btn: emailBtn, label: "Email" },
     { panel: connPanel, btn: connBtn, label: "Connections" },
     { panel: $("jrPanel"), btn: $("jrBtn"), label: "Journal" },
-    { panel: $("auPanel"), btn: $("auBtn"), label: "Autonomy" }
+    { panel: $("auPanel"), btn: $("auBtn"), label: "Autonomy" },
+    { panel: $("hlPanel"), btn: $("hlBtn"), label: "Health" }
   ];
   function toggle(which) {
     var show = which.panel.hidden;
@@ -325,6 +329,35 @@
     return show;
   }
   statesBtn.addEventListener("click", function () { toggle(panels[0]); });
+  /* ---------- health: everything Atlas depends on, and what the checks caught today ---------- */
+  var MISS_NAMES = { claimed_memory_save: "said it saved to memory without saving", claimed_change: "said it changed something without a tool", claimed_approval: "said an approval was waiting when none was", ungrounded: "answered about your calendar or to-dos without looking", gate_sent_back: "asked you something it could do itself", gate_lookup_first: "asked before looking it up", gate_escalated: "asked for your call", empty_reply: "came back with an empty reply", false_change_replaced: "a false 'done' was corrected", false_memory_replaced: "a false 'saved' was corrected", false_approval_replaced: "a false 'waiting for approval' was corrected" };
+  function hlItem(name, ok, text) { var d = document.createElement("div"); d.className = "hl-item" + (ok ? "" : " warn"); var b = document.createElement("b"); b.textContent = (ok ? "● " : "▲ ") + name; var s = document.createElement("span"); s.textContent = text; d.appendChild(b); d.appendChild(s); return d; }
+  function loadHealth() {
+    $("hlAt").textContent = "Checking...";
+    A.api("/api/health").then(function (h) {
+      var g = $("hlGrid"); g.textContent = "";
+      g.appendChild(hlItem("Model", h.model.online && !!h.model.name, h.model.online ? (h.model.name || "none chosen") + (h.model.resting ? " (resting)" : h.model.loaded.length ? " (loaded)" : " (loads on the next message)") : "Ollama isn't answering"));
+      g.appendChild(hlItem("Internet", h.internet, h.internet ? "Online" : "Offline: limp mode"));
+      g.appendChild(hlItem("Services", h.services.configured && !h.services.error && !h.services.reconnect.length, !h.services.configured ? "Composio isn't set up" : h.services.error ? h.services.error : (h.services.connected.join(", ") || "none connected") + (h.services.reconnect.length ? "; reconnect: " + h.services.reconnect.join(", ") : "")));
+      g.appendChild(hlItem("Voice", h.voice.ok, h.voice.ok ? "Ready" : "The voice server isn't answering"));
+      g.appendChild(hlItem("Phone", h.phone.devices > 0, h.phone.devices + " paired device" + (h.phone.devices === 1 ? "" : "s") + ", notifications on " + h.phone.push));
+      var hb = h.heartbeat, bpm = hb.bpm >= 1 ? Math.round(hb.bpm * 10) / 10 + " BPM" : "1/" + Math.round(1 / hb.bpm) + " BPM";
+      g.appendChild(hlItem("Heartbeat", hb.on && hb.autonomyOn, !hb.autonomyOn ? "Autonomy is stopped" : !hb.on ? "Switched off" : bpm + (hb.running ? ", beating now" : hb.waiting ? ", waiting: " + hb.waiting : ", next " + auWhen(hb.nextAt))));
+      g.appendChild(hlItem("Up for", true, Math.floor(h.upSeconds / 3600) + " h " + Math.floor(h.upSeconds % 3600 / 60) + " min"));
+      var ks = Object.keys(h.misses.byKind);
+      $("hlMissSum").textContent = h.misses.today ? h.misses.today + " today: " + ks.map(function (k) { return h.misses.byKind[k] + " × " + (MISS_NAMES[k] || k); }).join("; ") + "." : "Nothing caught today.";
+      var m = $("hlMisses"); m.textContent = "";
+      h.misses.recent.slice(0, 8).forEach(function (x) {
+        var d = document.createElement("div"); d.className = "persH";
+        auLine(d, auWhen(x.ts) + " · " + (MISS_NAMES[String(x.kind).split(":")[0]] || x.kind), "when");
+        auLine(d, "You: " + (x.user || "") + (x.reply ? "  →  Atlas: " + x.reply : ""), "");
+        m.appendChild(d);
+      });
+      $("hlAt").textContent = "Checked " + new Date(h.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) + ".";
+    }).catch(function (e) { $("hlAt").textContent = "Couldn't check: " + e.message; });
+  }
+  $("hlBtn").addEventListener("click", function () { if (toggle(panels[panels.length - 1])) loadHealth(); });
+  $("hlRefresh").addEventListener("click", loadHealth);
   phoneBtn.addEventListener("click", function () { if (toggle(panels[1])) { loadDevices(); loadUrl(); loadCall(); } });
   voiceBtn.addEventListener("click", function () { if (toggle(panels[2])) V.refresh(); });
   modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
@@ -341,14 +374,15 @@
   $("auBtn").addEventListener("click", function () { if (toggle(panels[12])) loadAutonomy(); });
 
   /* ---------- autonomy: kill switch, heartbeat, activity log ---------- */
-  var auOn = true;
+  var auOn = true, auBpm = window.AtlasViews ? window.AtlasViews.bpmSlider($("auBpm")) : null;
   function auWhen(ts) { return ts ? new Date(ts).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "never"; }
   function auLine(parent, text, cls) { var p = document.createElement("p"); p.className = cls || "note"; p.textContent = text; parent.appendChild(p); return p; }
   function renderAutonomy(v) {
     auOn = v.autonomyOn !== false;
     $("auKillState").textContent = auOn ? "Autonomy is on." : "STOPPED: Atlas does nothing on its own until you switch it back on.";
     $("auKill").textContent = auOn ? "Stop all autonomous activity" : "Switch autonomy back on";
-    $("auStatus").textContent = (v.on ? "On, every " + v.everyMinutes + " min (quiet " + v.quiet + "). " : "Switched off in atlas-settings.json. ") +
+    if (auBpm) auBpm.set(v);
+    $("auStatus").textContent = (v.on ? "On (quiet " + v.quiet + "). " : "Switched off in atlas-settings.json. ") +
       (v.running ? "Running a tick now (" + v.step + ")... " : (v.waiting ? "Waiting: " + v.waiting + " " : "") + (v.on && auOn ? "Next tick around " + auWhen(v.nextAt) + ". " : "")) +
       "Last tick: " + auWhen(v.lastTickAt) + ". Heartbeat pings today: " + v.pingsToday + " of " + v.maxPingsPerDay + ".";
     $("auTick").disabled = !!v.running || !auOn;
@@ -394,7 +428,24 @@
     var u = o.usage || {}, L = u.limits || {};
     $("auUsage").textContent = "Calls to outside services today: " + (u.total || 0) + " of " + L.dailyCalls + " (" + (u.auto || 0) + " of " + L.dailyAutoCalls + " on its own, " + (u.refused || 0) + " refused at a limit). Autonomous phone pings today: " + ((o.pings || {}).today || 0) + " of " + (o.pings || {}).cap + "." + (o.session ? " Work session running" + (o.session.byHeartbeat ? " (started by Atlas)" : "") + ": " + o.session.goal : "");
   }
-  function loadAutonomy() { loadActivity(); return A.api("/api/autonomy").then(function (o) { renderAutonomy(Object.assign({ autonomyOn: o.autonomyOn }, o.heartbeat)); renderExtras(o); }).catch(function () { $("auStatus").textContent = "Couldn't load the autonomy status."; }); }
+  var SK_NAMES = { memory: "Memory", calendar: "Calendar", todo: "To-dos", mail: "Email" };
+  function renderSkills(v) {
+    var g = $("skGrid"); g.textContent = "";
+    Object.keys(SK_NAMES).forEach(function (k) {
+      var s = v.skills[k] || {}, d = document.createElement("div"); d.className = "sk-item"; d.dataset.level = s.level || "learning";
+      var b = document.createElement("b"); b.textContent = SK_NAMES[k]; d.appendChild(b);
+      var lv = document.createElement("span"); lv.className = "lv"; lv.textContent = s.level || "learning"; d.appendChild(lv);
+      var bar = document.createElement("div"); bar.className = "bar"; var i = document.createElement("i"); i.style.width = (s.rate || 0) + "%"; bar.appendChild(i); d.appendChild(bar);
+      var t = document.createElement("span"); t.textContent = s.uses ? s.rate + "% of " + s.uses + " uses (" + s.caught + " caught)" : "No uses yet"; d.appendChild(t);
+      g.appendChild(d);
+    });
+    var on = !!(v.trust && v.trust.on); $("skTrust").textContent = "Trust reliable skills: " + (on ? "on" : "off"); $("skTrust").setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  $("skTrust").addEventListener("click", function () {
+    var on = $("skTrust").getAttribute("aria-pressed") !== "true";
+    A.api("/api/skills", { body: { on: on } }).then(function (v) { renderSkills(v); $("skMsg").textContent = on ? "Trusted skills may now change their own things without asking." : "Every change after reading a service asks first again."; }).catch(function (e) { $("skMsg").textContent = e.message; });
+  });
+  function loadAutonomy() { A.api("/api/skills").then(renderSkills).catch(function () {}); loadActivity(); return A.api("/api/autonomy").then(function (o) { renderAutonomy(Object.assign({ autonomyOn: o.autonomyOn }, o.heartbeat)); renderExtras(o); }).catch(function () { $("auStatus").textContent = "Couldn't load the autonomy status."; }); }
   function auPost(action) {
     $("auMsg").textContent = "";
     return A.api("/api/heartbeat", { body: { action: action } }).then(function () { loadAutonomy(); }).catch(function (e) { $("auMsg").textContent = e.message; });
@@ -673,7 +724,43 @@
   });
   A.on("devices", loadDevices);
   window.AtlasReservations.mount($("reslist"));
-  window.AtlasViews.mount({ tabs: $("viewTabs"), host: $("left"), onChange: function (v) { $("left").classList.toggle("av-other", v !== "core"); } });
+  var views = window.AtlasViews.mount({ tabs: $("viewTabs"), host: $("left"), onChange: function (v) { $("left").classList.toggle("av-other", v !== "core"); } });
+
+  /* ---------- Ctrl+K: jump to any tab or run a common action ---------- */
+  (function () {
+    var cmds = [
+      ["Core view", function () { views.go("core"); }], ["Mission Control", function () { views.go("mission"); }], ["Memory map", function () { views.go("memory"); }], ["Board", function () { views.go("board"); }],
+      ["Message Atlas", function () { $("msg").focus(); }],
+      ["Run a heartbeat now", function () { A.api("/api/heartbeat", { body: { action: "tick" } }).catch(function (e) { addSys(e.message); }); }]
+    ];
+    panels.forEach(function (x) { cmds.push([x.label + " panel", function () { if (x.panel.hidden) x.btn.click(); x.btn.focus(); }]); });
+    var ov = document.createElement("div"); ov.className = "kpal"; ov.hidden = true; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Go to");
+    var box = document.createElement("div"); box.className = "kpal-box"; var inp = document.createElement("input"); inp.type = "search"; inp.placeholder = "Go to... (tab, panel or action)"; inp.setAttribute("aria-label", "Go to");
+    var list = document.createElement("div"); list.className = "kpal-list"; list.setAttribute("role", "listbox");
+    box.appendChild(inp); box.appendChild(list); ov.appendChild(box); document.body.appendChild(ov);
+    var shown = [], sel = 0;
+    function paint() {
+      var q = inp.value.trim().toLowerCase();
+      shown = cmds.filter(function (c) { return !q || c[0].toLowerCase().indexOf(q) >= 0 || q.split(/\s+/).every(function (w) { return c[0].toLowerCase().indexOf(w) >= 0; }); });
+      sel = Math.min(sel, Math.max(0, shown.length - 1)); list.textContent = "";
+      shown.forEach(function (c, i) { var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", i === sel ? "true" : "false"); b.textContent = c[0]; b.addEventListener("click", function () { run(i); }); list.appendChild(b); });
+      if (!shown.length) { var e = document.createElement("div"); e.className = "kpal-none"; e.textContent = "Nothing matches."; list.appendChild(e); }
+    }
+    function open() { ov.hidden = false; inp.value = ""; sel = 0; paint(); inp.focus(); }
+    function close() { ov.hidden = true; }
+    function run(i) { var c = shown[i]; close(); if (c) c[1](); }
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); if (ov.hidden) open(); else close(); }
+      else if (!ov.hidden && e.key === "Escape") { e.preventDefault(); close(); }
+    });
+    inp.addEventListener("input", function () { sel = 0; paint(); });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(shown.length - 1, sel + 1); paint(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
+      else if (e.key === "Enter") { e.preventDefault(); run(sel); }
+    });
+    ov.addEventListener("click", function (e) { if (e.target === ov) close(); });
+  })();
 
   A.start();
 })();

@@ -322,7 +322,22 @@ body { background: radial-gradient(1100px 650px at 28% 38%, rgb(var(--accent-rgb
 .chathead .ghost:hover { color: var(--text); border-bottom-color: var(--line); }
 .chathead .ghost[aria-expanded="true"] { color: var(--accent); border-bottom-color: var(--accent); }
 .chathead #clear { margin-left: auto; padding-right: 0; }
-.chathead #statesBtn { order: 5; }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sk-item { border: 1px solid var(--line); padding: 8px 10px; display: grid; gap: 4px; background: rgb(7 16 25 / .6); }
+.sk-item b { font: 600 11px/1.2 var(--display, sans-serif); letter-spacing: .16em; text-transform: uppercase; }
+.sk-item .lv { font: 600 10px/1 var(--mono, monospace); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.sk-item[data-level="trusted"] { border-color: rgb(88 214 141 / .6); } .sk-item[data-level="trusted"] .lv { color: #58d68d; }
+.sk-item[data-level="reliable"] .lv { color: #4fb3e8; }
+.sk-item .bar { height: 4px; background: #16303f; border-radius: 2px; overflow: hidden; } .sk-item .bar i { display: block; height: 100%; background: var(--accent); }
+.sk-item span { font-size: 12px; color: var(--dim); }
+.hl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.hl-item { border: 1px solid var(--line); border-left: 3px solid #58d68d; padding: 8px 10px; display: grid; gap: 3px; background: rgb(7 16 25 / .6); }
+.hl-item.warn { border-left-color: var(--accent); }
+.hl-item b { font: 600 11px/1.2 var(--display, sans-serif); letter-spacing: .16em; text-transform: uppercase; color: var(--text); }
+.hl-item span { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.chathead .tgroup { display: flex; flex-wrap: wrap; align-items: stretch; position: relative; padding-top: 14px; margin-right: 14px; }
+.chathead .tglabel { position: absolute; left: 10px; top: 0; font: 600 9px/1 var(--mono, monospace); letter-spacing: .22em; text-transform: uppercase; color: rgb(var(--accent-rgb) / .7); }
+.chathead .tgroup + .tgroup::before { content: ""; position: absolute; left: -8px; top: 16px; bottom: 6px; width: 1px; background: var(--line); }
 
 /* emotion strip under the core */
 @media (max-width: 899px) { .emostrip { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .emostrip .chip { flex: none; min-height: 30px; padding: 0 10px; } }
@@ -395,20 +410,10 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
     <section class="right" aria-label="Chat">
       <div class="chathead">
         <select id="model" aria-label="Model"><option value="">No model</option></select>
+        <div class="tgroup" role="group" aria-label="Atlas"><span class="tglabel" aria-hidden="true">Atlas</span><button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button><button class="ghost" id="jrBtn" type="button" aria-expanded="false">Journal</button><button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button><button class="ghost" id="auBtn" type="button" aria-expanded="false">Autonomy</button><button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button></div>
+        <div class="tgroup" role="group" aria-label="Services"><span class="tglabel" aria-hidden="true">Services</span><button class="ghost" id="emailBtn" type="button" aria-expanded="false">Email</button><button class="ghost" id="connBtn" type="button" aria-expanded="false">Connections</button><button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button><button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button></div>
+        <div class="tgroup" role="group" aria-label="Setup"><span class="tglabel" aria-hidden="true">Setup</span><button class="ghost" id="modelsBtn" type="button" aria-expanded="false">Models</button><button class="ghost" id="voiceBtn" type="button" aria-expanded="false">Voice</button><button class="ghost" id="phoneBtn" type="button" aria-expanded="false">Phone</button><button class="ghost" id="notesBtn" type="button" aria-expanded="false">Notes</button><button class="ghost" id="hlBtn" type="button" aria-expanded="false">Health</button></div>
         <button class="ghost" id="clear" type="button">Clear</button>
-        <button class="ghost" id="phoneBtn" type="button" aria-expanded="false">Phone</button>
-        <button class="ghost" id="modelsBtn" type="button" aria-expanded="false">Models</button>
-        <button class="ghost" id="notesBtn" type="button" aria-expanded="false">Notes</button>
-        <button class="ghost" id="voiceBtn" type="button" aria-expanded="false">Voice</button>
-        <button class="ghost" id="emailBtn" type="button" aria-expanded="false">Email</button>
-        <button class="ghost" id="connBtn" type="button" aria-expanded="false">Connections</button>
-        <button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button>
-        <button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button>
-        <button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button>
-        <button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button>
-        <button class="ghost" id="jrBtn" type="button" aria-expanded="false">Journal</button>
-        <button class="ghost" id="auBtn" type="button" aria-expanded="false">Autonomy</button>
-        <button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button>
       </div>
 
       <div class="states" id="controls" data-tab="emotion" hidden>
@@ -575,6 +580,21 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <div class="group stack"><h2>Past sessions</h2><div class="stack" id="wkPast"></div></div>
       </div>
 
+      <div class="states" id="hlPanel" hidden>
+        <div class="group stack">
+          <h2>Health</h2>
+          <p class="note">Everything Atlas depends on, checked live. Green is working; amber needs a look.</p>
+          <div class="hl-grid" id="hlGrid"></div>
+          <div class="row"><button class="ghost" id="hlRefresh" type="button">Check again</button><span class="note" id="hlAt" role="status"></span></div>
+        </div>
+        <div class="group stack">
+          <h2>Caught today</h2>
+          <p class="note">Each time a check caught Atlas skipping a tool, claiming something it hadn't done, or going quiet. Fewer is better: it means Atlas pressed the buttons itself.</p>
+          <p class="note" id="hlMissSum">Loading...</p>
+          <div class="stack" id="hlMisses"></div>
+        </div>
+      </div>
+
       <div class="states" id="auPanel" hidden>
         <div class="group stack">
           <h2>Kill switch</h2>
@@ -585,8 +605,16 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <div class="group stack">
           <h2>Heartbeat</h2>
           <p class="note" id="auStatus">Loading...</p>
+          <div id="auBpm"></div>
           <div class="row"><button class="ghost" id="auTick" type="button">Run a tick now</button><button class="ghost" id="auResume" type="button" hidden>Resume heartbeat</button></div>
-          <p class="note">Every 30 minutes outside quiet hours, Atlas looks at your calendar, to-dos, unread email, notes and its journal, thinks about what it noticed, and picks at most 3 actions. Its own changes are reported in the chat; anything red (sending, deleting, other people) is only an approval request on your phone. With nothing worth doing it researches one of its open questions. It never runs while Atlas is resting or busy, and gives way the moment you start chatting. Settings: atlas-settings.json, "heartbeat".</p>
+          <p class="note">On every beat outside quiet hours (every 30 minutes unless you change the speed above), Atlas looks at your calendar, to-dos, unread email, notes and its journal, thinks about what it noticed, and picks at most 3 actions. Its own changes are reported in the chat; anything red (sending, deleting, other people) is only an approval request on your phone. With nothing worth doing it researches one of its open questions. It never runs while Atlas is resting or busy, and gives way the moment you start chatting. Settings: atlas-settings.json, "heartbeat".</p>
+        </div>
+        <div class="group stack">
+          <h2>Skills and trust</h2>
+          <p class="note">How reliably Atlas uses each skill in real use (last 14 days): uses where it pressed the right buttons on its own, against times a check had to catch it. A skill is trusted after 20 uses at 95% or better.</p>
+          <div class="sk-grid" id="skGrid"></div>
+          <div class="row"><button class="ghost" id="skTrust" type="button" aria-pressed="false">Trust reliable skills: off</button><span class="note" id="skMsg" role="status"></span></div>
+          <p class="note">With trust on, a trusted skill may make its own changes (add, update) after reading its own service without asking you first. Deleting, sending and anything involving other people always ask.</p>
         </div>
         <div class="group stack"><h2>Waiting for your approval</h2><div class="stack" id="auApprovals"></div></div>
         <div class="group stack"><h2>Ask gate</h2><p class="note" id="auGate">Loading...</p><p class="note">How often Atlas was stopped from handing a task back to you, solved it alone, or asked you (and why). Counts reset at midnight.</p></div>

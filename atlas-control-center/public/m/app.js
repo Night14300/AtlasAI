@@ -19,7 +19,9 @@
     var kind = m.role === "user" ? "user" : m.role === "assistant" ? "atlas" : "sys";
     var wrap = document.createElement("div"); wrap.className = "msg " + kind;
     if (kind !== "sys") { var who = document.createElement("div"); who.className = "who"; who.textContent = kind === "user" ? "You" : "Atlas"; wrap.appendChild(who); }
-    var t = document.createElement("div"); t.className = "txt"; t.textContent = m.text; wrap.appendChild(t);
+    var t = document.createElement("div"); t.className = "txt"; t.textContent = A.shownText(m); wrap.appendChild(t);
+    if (m.receipts) A.receipts(wrap, m);
+    if (m.ask) A.askButtons(wrap, m);
     if (m.files && m.files.length) { window.AtlasAttach.render(m.files, wrap); if (!m.text) t.hidden = true; }
     if (m.pages && m.pages.length) window.AtlasPages.render(m.pages, wrap);
     if (m.role === "assistant" && m.id && m.text) A.rateBar(wrap, m);
@@ -31,9 +33,10 @@
   A.on("history", function (list) { logEl.innerHTML = ""; streams = {}; list.forEach(addMsg); scrollDown(); });
   A.on("message", addMsg);
   A.on("delta", function (d) { var n = streams[d.id] || (streams[d.id] = addMsg({ role: "assistant", text: "" })); setText(n, d.text); });
-  A.on("done", function (d) { var n = streams[d.id]; if (n) { setText(n, d.message.text); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message); });
+  A.on("done", function (d) { var n = streams[d.id]; if (n) { setText(n, A.shownText(d.message)); A.receipts(n.parentNode, d.message); A.askButtons(n.parentNode, d.message); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message); });
   A.on("failed", function (d) { var n = streams[d.id]; if (n) { n.parentNode.remove(); delete streams[d.id]; } addSys(d.message); });
   A.on("cleared", function () { logEl.innerHTML = ""; streams = {}; });
+  A.liveStatus(logEl, scrollDown);
 
   function refresh() {
     var on = A.link && A.online;
@@ -101,8 +104,11 @@
   function renderFull() { $("faBtn").textContent = A.fullAccess ? "On" : "Off"; $("faBtn").setAttribute("aria-pressed", A.fullAccess ? "true" : "false"); $("faBadge").hidden = !A.fullAccess; }
   A.on("state", renderFull); A.on("start", renderFull); renderFull();
   // The kill switch: stops the heartbeat, self-started work sessions, journal writing and the automatic morning summary.
-  function renderAuto() { var on = A.autonomyOn !== false; $("auBtn").textContent = on ? "Stop" : "Stopped: turn on"; $("auBtn").setAttribute("aria-pressed", on ? "true" : "false"); $("auNote").textContent = on ? "Atlas works on its own every 30 minutes (heartbeat), keeps its journal and can start short work sessions. Stop stops all of it at once." : "Stopped. Atlas does nothing on its own until you turn it back on. Chat and approvals still work."; }
+  function renderAuto() { var on = A.autonomyOn !== false; $("auBtn").textContent = on ? "Stop" : "Stopped: turn on"; $("auBtn").setAttribute("aria-pressed", on ? "true" : "false"); $("auNote").textContent = on ? "Atlas works on its own on a heartbeat (speed below), keeps its journal and can start short work sessions. Stop stops all of it at once." : "Stopped. Atlas does nothing on its own until you turn it back on. Chat and approvals still work."; }
   A.on("state", renderAuto); renderAuto();
+  // The heartbeat BPM slider (shared with the PC): loads the current speed, and follows changes made on other devices.
+  var auBpm = window.AtlasViews ? window.AtlasViews.bpmSlider($("auBpm")) : null;
+  if (auBpm) { A.api("/api/heartbeat").then(function (v) { auBpm.set(v); }).catch(function () {}); A.on("heartbeat", function (v) { auBpm.set(v); }); }
   $("auBtn").addEventListener("click", function () { var on = A.autonomyOn !== false; A.api("/api/heartbeat", { body: { action: on ? "stop" : "start" } }).then(function (v) { A.autonomyOn = v.autonomyOn; renderAuto(); }).catch(function (e) { addSys(e.message); }); });
   var wxState = { alerts: true };
   function renderWxM(v) {

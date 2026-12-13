@@ -73,6 +73,7 @@ module.exports = function createAskGate(o) {
     return context.concat([
       { role: "assistant", content: String(reply).slice(0, 3000) },
       { role: "user", content: "ASK GATE (hidden from the person). Your reply above asks the person something or hands the problem back. " + GATE_PROMPT + (extraNote ? " " + extraNote : "") +
+        "\nIf the action needs the person's approval anyway (deleting, cancelling, sending, or a change that involves someone else), do not ask first: the cheapest way is to call the tool now, because it sends them an approval card with Approve and Decline. cheapest = call the tool, escalate = false." +
         "\nIf your question offers to do something the person already asked for, or that is plainly part of it (\"Would you like me to write the plan?\"), the cheapest way is simply to do it now: cheapest = do it, escalate = false." +
         "\nLooking something up with your own read-only tools (notes, email, calendar, to-dos, the web) never needs permission: if a lookup could answer it, escalate is false and you do the lookup. other_person means the action itself would contact or affect someone else (sending, inviting, sharing, calling), not that the topic mentions someone. preference means a matter of taste or choice only the person can make, not a fact you could look up." +
         "\nFill in the JSON form: already_done (true only if everything the person asked for is already done and your question is just an optional offer of something extra), ways (three concrete ways with your tools), cheapest (the one to try first), needs_info (true only if you can't go on because the person hasn't told you something only they can supply and no tool could find, such as what to save, what to write or which one they mean; then your plain question goes to them as it is), escalate (true only for one of the four reasons), reason (irreversible, costs_money, other_person, preference, or none), tried (what you already tried, or empty), failed (what failed and the exact error, or empty), recommendation (what you think should happen), question (one yes/no question for the person, used only if you escalate)." }
@@ -121,7 +122,7 @@ module.exports = function createAskGate(o) {
     if (!/\?$/.test(q)) q += "?";
     const tried = one(f.tried, 400) || (g.reason === "preference" ? "Nothing to try: this is your call." : "Nothing yet.");
     const failed = one(f.failed, 400) || "Nothing failed.";
-    const text = "I need your call on one thing (" + REASONS[g.reason] + ").\n\nWhat I tried: " + tried + "\nWhat failed: " + failed + "\nMy recommendation: " + (rec || "I don't have a strong one.") + "\n\n" + q + " (Yes or No; there's a card on your phone.)";
+    const text = "I need your call on one thing (" + REASONS[g.reason] + ").\n\nWhat I tried: " + tried + "\nWhat failed: " + failed + "\nMy recommendation: " + (rec || "I don't have a strong one.") + "\n\n" + q;
     return { text, question: q, card: (rec ? "Atlas recommends: " + one(rec, 160) + " — " : "") + q };
   }
   return {

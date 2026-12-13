@@ -25,6 +25,64 @@
       });
     });
   }
+  // Receipts: what a reply really did, as chips under it (from the server's tool results). When a message has them, the
+  // server's own fact lines ("(Changed: ...)", "(Waiting for your approval ...)") are left out of the text shown.
+  var FACT = /\(\s*(?:Changed:|Waiting for your approval)[^()]*(?:\([^()]*\)[^()]*)*\)/gi;
+  C.shownText = function (m) { var t = String((m && m.text) || ""); return m && m.receipts && m.receipts.length ? t.replace(FACT, "").replace(/\n{3,}/g, "\n\n").trim() : t; };
+  C.receipts = function (wrap, m) {
+    var old = wrap.querySelector(".receipts"); if (old) old.remove();
+    if (!m || !m.receipts || !m.receipts.length) return;
+    var box = document.createElement("div"); box.className = "receipts"; box.setAttribute("aria-label", "What Atlas did");
+    m.receipts.forEach(function (r) {
+      var c = document.createElement("span"); c.className = "receipt " + (r.kind === "waiting" ? "waiting" : "done");
+      var i = document.createElement("i"); i.setAttribute("aria-hidden", "true"); i.textContent = r.kind === "waiting" ? "…" : "✓";
+      c.appendChild(i); c.appendChild(document.createTextNode((r.kind === "waiting" ? "Waiting for your OK: " : "") + r.text));
+      box.appendChild(c);
+    });
+    var txt = wrap.querySelector(".txt"); if (txt && txt.nextSibling) wrap.insertBefore(box, txt.nextSibling); else wrap.appendChild(box);
+  };
+  // Answer buttons inside the chat for a question or approval a reply asked (the same card also goes to the phone).
+  // Answered here or anywhere else, every copy updates.
+  C.askButtons = function (wrap, m) {
+    var old = wrap.querySelector(".askrow"); if (old) old.remove();
+    if (!m || !m.ask || !m.ask.length) return;
+    var box = document.createElement("div"); box.className = "askrow";
+    m.ask.forEach(function (a) {
+      var p = (C.pings || []).find(function (x) { return x.id === a.id; }) || { id: a.id, options: a.options, status: "open" };
+      var row = document.createElement("div"); row.className = "askopts"; row.dataset.ping = a.id;
+      if (p.status !== "open") { var d = document.createElement("span"); d.className = "askdone"; d.textContent = p.answer ? "You answered: " + p.answer : "Answered"; row.appendChild(d); }
+      else (p.options || a.options || []).forEach(function (opt, i) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "askbtn" + (i === 0 ? " first" : ""); b.textContent = opt;
+        b.addEventListener("click", function () {
+          [].forEach.call(row.querySelectorAll("button"), function (x) { x.disabled = true; });
+          C.api("/api/pings/" + a.id + "/answer", { body: { choice: opt } }).catch(function (e) { [].forEach.call(row.querySelectorAll("button"), function (x) { x.disabled = false; }); alert(e.message); });
+        });
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    });
+    var rate = wrap.querySelector(".rate"); if (rate) wrap.insertBefore(box, rate); else wrap.appendChild(box);
+    wrap._ask = m;
+  };
+  // A live status row at the bottom of the chat while Atlas works ("Using Google Calendar.", "Double-checking...").
+  C.liveStatus = function (logEl, scroll) {
+    var row = null, timer = null;
+    function show(text) {
+      if (!row) { row = document.createElement("div"); row.className = "livestatus"; row.setAttribute("role", "status"); row.innerHTML = '<span class="ls-dot" aria-hidden="true"></span><span class="ls-t"></span>'; }
+      row.querySelector(".ls-t").textContent = text;
+      if (row.parentNode !== logEl || logEl.lastChild !== row) logEl.appendChild(row);
+      if (scroll) scroll();
+    }
+    function hide() { clearTimeout(timer); if (row && row.parentNode) row.parentNode.removeChild(row); }
+    on("start", function () { clearTimeout(timer); timer = setTimeout(function () { show("Thinking..."); }, 400); });
+    on("working", function (d) { if (d && d.text) { clearTimeout(timer); show(String(d.text).slice(0, 120)); } });
+    on("delta", function (d) { if (d && d.text && String(d.text).replace(/^\s*\[state:[a-z]+\]\s*/i, "").trim()) hide(); });
+    on("done", hide); on("failed", hide); on("cleared", hide); on("history", hide);
+  };
+  on("pings", function () { [].forEach.call(document.querySelectorAll(".askrow"), function (box) { var w = box.closest(".msg"); if (w && w._ask) C.askButtons(w, w._ask); }); });
+  on("pingupdate", function (p) {
+    [].forEach.call(document.querySelectorAll('.askopts[data-ping="' + p.id + '"]'), function (row) { var w = row.closest(".msg"); if (w && w._ask) C.askButtons(w, w._ask); });
+  });
   // Good reply / bad reply buttons under an Atlas message. Ratings become training examples on the PC.
   C.rateBar = function (wrap, m) {
     if (!m || !m.id || m.role !== "assistant" || wrap.querySelector(".rate")) return;
@@ -100,7 +158,7 @@
     else if (ev === "session") { fire("session", d); }
     else if (ev === "morning") { fire("morning", d); }
     else if (ev === "connections") { fire("connections", d); }
-    else if (ev === "journal" || ev === "activity" || ev === "heartbeat" || ev === "tasks" || ev === "memory" || ev === "board") { fire(ev, d); }
+    else if (ev === "journal" || ev === "activity" || ev === "heartbeat" || ev === "tasks" || ev === "memory" || ev === "board" || ev === "beat") { fire(ev, d); }
     else if (ev === "notify") { fire("notify", d); }
     else if (ev === "restarting") { fire("restarting", d); }
     else if (ev === "pull") { C.pull = d; fire("pull", d); }

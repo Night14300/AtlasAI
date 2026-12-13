@@ -585,8 +585,58 @@
     A.on("tasks", function (v) { var q = 0; Object.keys(v.groups || {}).forEach(function (g) { q += v.groups[g].length; }); btns.mission.querySelector(".av-count").textContent = q || ""; });
     A.on("board", function (v) { btns.board.querySelector(".av-count").textContent = (v.emails.length + v.tasks.length) || ""; });
     setTimeout(counts, 1500);
+    // A heartbeat started: a pulse ripples out of the core (two rings and a short glow). Fast beats never stack pulses.
+    var lastBeat = 0;
+    A.on("beat", function () {
+      var st = document.getElementById("stage"), now = Date.now();
+      if (!st || now - lastBeat < 900) return;
+      lastBeat = now;
+      var b = el("i", "av-beat"); b.setAttribute("aria-hidden", "true"); b.appendChild(el("i")); b.appendChild(el("i"));
+      st.appendChild(b); setTimeout(function () { b.remove(); }, 1700);
+    });
     try { var last = localStorage.getItem("atlasView"); if (last && last !== "core" && panes[last]) go(last); } catch (x) {}
     return { go: go, current: function () { return cur; } };
   }
-  window.AtlasViews = { mount: mount };
+  /* ---------------- Heartbeat BPM slider (Autonomy tab, PC and phone) ---------------- */
+  // Stops from one beat an hour (1/60 BPM) to one a second (60 BPM), slow on the left. Seconds between beats.
+  var STOPS = [3600, 2700, 1800, 1200, 900, 600, 300, 120, 60, 30, 15, 10, 5, 2, 1], DEFAULT_SEC = 1800;
+  function bpmText(sec) { var b = 60 / sec; return (b >= 1 ? String(Math.round(b * 10) / 10) : "1/" + Math.round(1 / b)) + " BPM"; }
+  function everyText(sec) { return sec >= 3600 ? "every hour" : sec >= 60 ? "every " + (sec / 60 === 1 ? "minute" : (sec / 60) + " minutes") : "every " + (sec === 1 ? "second" : sec + " seconds"); }
+  function nearest(sec) { var best = 0; STOPS.forEach(function (s, i) { if (Math.abs(Math.log(s / sec)) < Math.abs(Math.log(STOPS[best] / sec))) best = i; }); return best; }
+  function bpmSlider(host) {
+    var box = el("div", "av-bpm"), top = el("div", "av-bpm-top"), big = el("b"), sub = el("span"), msg = el("span", "av-bpm-msg");
+    top.appendChild(big); top.appendChild(sub); box.appendChild(top);
+    var range = el("input"); range.type = "range"; range.min = "0"; range.max = String(STOPS.length - 1); range.step = "1"; range.setAttribute("aria-label", "Heartbeat speed");
+    var marks = el("div", "av-bpm-marks"); [["1/hr", 0], ["1/min", 8], ["1/sec", 14]].forEach(function (m) { var s = el("span", null, m[0]); s.style.setProperty("--p", (m[1] / (STOPS.length - 1) * 100) + "%"); marks.appendChild(s); });
+    var note = el("p", "av-bpm-note"), row = el("div", "av-row"), reset = btn("Back to every 30 minutes", "plain");
+    box.appendChild(range); box.appendChild(marks); box.appendChild(note); row.appendChild(reset); row.appendChild(msg); box.appendChild(row);
+    host.appendChild(box);
+    var saved = DEFAULT_SEC, feeds = 15, busyNow = false;
+    function show(sec) {
+      big.textContent = bpmText(sec); sub.textContent = "one beat " + everyText(sec);
+      range.style.setProperty("--fill", (nearest(sec) / (STOPS.length - 1) * 100) + "%");
+      box.classList.toggle("fast", sec < 60);
+      note.textContent = sec / 60 < feeds
+        ? "Faster than every " + feeds + " minutes, each beat thinks again with what Gmail, Calendar and Todoist last showed; those are still read at most every " + feeds + " minutes." + (sec < 60 ? " Every beat uses the local model, so your graphics card stays busy most of the time." : "")
+        : "Each beat Atlas looks at your calendar, to-dos, email and notes, thinks, and may act. Beats never overlap, and chatting always comes first.";
+      reset.hidden = sec === DEFAULT_SEC;
+    }
+    function commit(sec) {
+      if (busyNow) return; busyNow = true; msg.textContent = "Saving...";
+      A.api("/api/heartbeat", { body: { action: "bpm", bpm: 60 / sec } }).then(function () { saved = sec; msg.textContent = "Saved."; setTimeout(function () { if (msg.textContent === "Saved.") msg.textContent = ""; }, 2500); }, function (e) { msg.textContent = e.message; show(saved); range.value = String(nearest(saved)); }).then(function () { busyNow = false; });
+    }
+    range.addEventListener("input", function () { show(STOPS[Number(range.value)]); });
+    range.addEventListener("change", function () { commit(STOPS[Number(range.value)]); });
+    reset.addEventListener("click", function () { range.value = String(nearest(DEFAULT_SEC)); show(DEFAULT_SEC); commit(DEFAULT_SEC); });
+    show(saved); range.value = String(nearest(saved));
+    return {
+      set: function (v) { // v: the heartbeat view (everyMinutes, feedsEveryMinutes)
+        if (!v || document.activeElement === range) return;
+        if (v.feedsEveryMinutes != null) feeds = Number(v.feedsEveryMinutes) || 0;
+        var sec = Math.max(1, Math.min(3600, Math.round((Number(v.everyMinutes) || 30) * 60)));
+        saved = sec; range.value = String(nearest(sec)); show(sec);
+      }
+    };
+  }
+  window.AtlasViews = { mount: mount, bpmSlider: bpmSlider };
 })();

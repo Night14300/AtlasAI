@@ -55,7 +55,9 @@ const DEFAULTS = {
   // Each tick: observe (these feeds, GREEN reads only) -> think -> decide (at most maxActions) -> act (tiers apply) -> journal.
   heartbeat: {
     on: true,                     // the kill switch in the control center stops it too
-    everyMinutes: 30,             // time between ticks
+    everyMinutes: 30,             // time between beats (ticks), in minutes; the BPM slider sets it: 1/60 BPM = 60, 60 BPM = 1/60
+    feedsEveryMinutes: 15,        // Gmail, Calendar, Todoist and the open-question web search are read at most this often; faster
+                                  // beats think again with what was last seen (so a fast heartbeat never floods outside services)
     quietStart: "23:00",          // no ticks from quietStart to quietEnd (same value = no quiet hours)
     quietEnd: "07:30",
     startupDelayMinutes: 5,       // the first tick waits this long after Atlas starts (PC just switched on)
@@ -131,6 +133,15 @@ const DEFAULTS = {
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.
+  // Trust per skill (Phase 4): each skill's reliability is measured from real use (clean tool uses vs. checks that caught a
+  // mistake, last 14 days). With trust on, a TRUSTED skill may make its own reversible changes (create, update) after reading
+  // its own service without asking first. Deletes, sending and anything involving other people always ask. Off until you
+  // switch it on in the Autonomy tab.
+  trust: {
+    on: false,
+    minUses: 20,                  // clean uses needed before a skill can be trusted
+    minRate: 95                   // percent of uses with no check stepping in
+  },
   tiers: {
     green: ["LIST", "GET", "SEARCH", "FETCH", "READ", "FIND"],
     yellow: ["CREATE", "ADD", "UPDATE", "DRAFT", "MOVE", "COMPLETE", "CLOSE", "REOPEN", "ARCHIVE", "UNARCHIVE", "UNTRASH", "REORDER", "MARK", "EDIT", "PATCH", "MODIFY", "RENAME"],

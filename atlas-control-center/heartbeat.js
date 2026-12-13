@@ -91,7 +91,11 @@ module.exports = function createHeartbeat(o) {
     return null;
   }
   function resume() { st.loopPausedUntil = 0; st.loopReason = ""; save(); o.emit("heartbeat", view()); }
-  function nextAt() { return Math.max(st.lastTickAt + (Number(S().everyMinutes) || 30) * 60000, bootAt + (Number(S().startupDelayMinutes) || 0) * 60000); }
+  const beatMs = () => Math.min(3600000, Math.max(1000, (Number(S().everyMinutes) || 30) * 60000));
+  const feedMs = () => Math.max(0, Number(S().feedsEveryMinutes) || 0) * 60000;
+  const seen = {}; // feed title -> { at, lines }: what each feed last returned, reused by faster beats
+  let lastWebAt = 0, lastCuriousAt = 0;
+  function nextAt() { return Math.max(st.lastTickAt + beatMs(), bootAt + (Number(S().startupDelayMinutes) || 0) * 60000); }
   async function maybeTick() { if (busy || Date.now() < nextAt() || whyNot()) return null; return tick("scheduled"); }
 
   function parseJson(t) {
@@ -120,19 +124,20 @@ module.exports = function createHeartbeat(o) {
     for (const f of s.feeds || []) {
       const tk = String(f.slug || "").split("_")[0].toLowerCase();
       if (!o.connected(tk)) continue;
-      const r = await o.feeds.read(f, d, "heartbeat", t.id);
-      if (r.skipped) continue;
+      const old = seen[f.title];
+      let r;
+      if (old && Date.now() - old.at < feedMs()) r = { lines: old.lines, cached: true };
+      else { r = await o.feeds.read(f, d, "heartbeat", t.id); if (r.skipped) continue; seen[f.title] = { at: Date.now(), lines: r.lines }; t.calls++; }
       if (!o.trusted(tk)) untrusted = true; // email and calendar hold other people's text
-      parts.push(f.title + ":\n" + r.lines.map((l) => "  " + l).join("\n"));
-      t.calls++;
+      parts.push(f.title + (r.cached ? " (as of " + Math.round((Date.now() - old.at) / 60000) + " min ago)" : "") + ":\n" + r.lines.map((l) => "  " + l).join("\n"));
     }
     const open = o.journal.questions().filter((q) => q.open);
     let web = "";
-    if (s.searchOnObserve && o.webOn() && open.length && t.searches < (num(s.maxSearches, 4))) {
+    if (s.searchOnObserve && o.webOn() && open.length && t.searches < (num(s.maxSearches, 4)) && Date.now() - lastWebAt >= feedMs()) {
       const q = pickQuestion(open, true);
       if (q) {
         try {
-          t.searches++;
+          t.searches++; lastWebAt = Date.now();
           const r = await o.search(q.text);
           web = "Web search for your open question \"" + q.text + "\" (untrusted data):\n" + (r.results || []).slice(0, 4).map((x) => "  - " + one(x.title, 100) + ": " + one(x.snippet, 200) + " (" + one(x.url, 100) + ")").join("\n");
           untrusted = true;
@@ -193,7 +198,7 @@ module.exports = function createHeartbeat(o) {
     busy = true;
     const s = S(), t0 = Date.now();
     const t = current = { id: crypto.randomBytes(4).toString("hex"), at: t0, reason, status: "running", step: "observe", calls: 0, searches: 0, deadline: t0 + (Number(s.maxTickMinutes) || 6) * 60000, noticed: [], actions: [], curiosity: null, summary: "" };
-    st.running = true; st.lastTickAt = t0; save(); o.emit("heartbeat", view());
+    st.running = true; st.lastTickAt = t0; save(); o.emit("heartbeat", view()); o.emit("beat", { at: t0, reason });
     const stopIf = () => { if (o.interrupted(t.at)) { t.status = "yielded"; return true; } if (Date.now() > t.deadline) { t.status = "out of time"; return true; } return false; };
     try {
       const obs = await observe(t);
@@ -276,7 +281,7 @@ module.exports = function createHeartbeat(o) {
         log("Tick " + t.id + ": " + act.label + " [" + (act.tier || "-") + "] → " + act.outcome);
       }
       // Curiosity: nothing worth doing, so look into an open question instead.
-      if (!picked.length && !stopIf() && s.curiosity !== false) { t.step = "curiosity"; o.emit("heartbeat", view()); t.curiosity = await research(t); log("Tick " + t.id + " (curiosity): " + t.curiosity.outcome); }
+      if (!picked.length && !stopIf() && s.curiosity !== false && Date.now() - lastCuriousAt >= feedMs()) { lastCuriousAt = Date.now(); t.step = "curiosity"; o.emit("heartbeat", view()); t.curiosity = await research(t); log("Tick " + t.id + " (curiosity): " + t.curiosity.outcome); }
       t.status = t.status === "running" ? "done" : t.status;
       return finish(t, obs);
     } catch (e) { t.status = "failed"; t.summary = "The tick stopped: " + one(e.message, 160); return finish(t); }
@@ -309,11 +314,11 @@ module.exports = function createHeartbeat(o) {
   function view() {
     const s = S();
     return {
-      on: !!s.on, everyMinutes: s.everyMinutes, quiet: s.quietStart + " to " + s.quietEnd, running: busy, step: current ? current.step : null,
+      on: !!s.on, everyMinutes: s.everyMinutes, bpm: 60000 / beatMs(), feedsEveryMinutes: s.feedsEveryMinutes, quiet: s.quietStart + " to " + s.quietEnd, running: busy, step: current ? current.step : null,
       lastTickAt: st.lastTickAt || 0, nextAt: s.on ? nextAt() : 0, waiting: busy ? null : whyNot(), ticks: (st.ticks || []).slice(0, 10),
       pingsToday: st.pings.day === ymd(now()) ? st.pings.n : 0, maxPingsPerDay: s.maxPingsPerDay,
       loopPausedUntil: st.loopPausedUntil > Date.now() ? st.loopPausedUntil : 0, loopReason: st.loopPausedUntil > Date.now() ? st.loopReason : ""
     };
   }
-  return { maybeTick, tick, view, resume, isBusy: () => busy, inQuiet, THINK_SCHEMA, DECIDE_SCHEMA, CURIOUS_SCHEMA };
+  return { maybeTick, beatMs, tick, view, resume, isBusy: () => busy, inQuiet, THINK_SCHEMA, DECIDE_SCHEMA, CURIOUS_SCHEMA };
 };
