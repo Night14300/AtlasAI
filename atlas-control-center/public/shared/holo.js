@@ -9,7 +9,7 @@
 
   /* ---------- state definitions ---------- */
   var DEF = { spin: .3, pulse: .3, pAmp: .05, jit: 0, wAmp: .03, wFreq: 8, wSpd: 1, sweep: 0, sweepSpd: 1.2,
-              ripple: 0, rippleDir: 1, drift: .05, orbit: .2, glow: .9, gap: .3, flicker: 0, squash: 0, rib: 6, pvis: 1 };
+              ripple: 0, rippleDir: 1, drift: .05, orbit: .2, glow: .9, gap: .3, flicker: 0, squash: 0, rib: 6, pvis: 1, beam: 1 };
   var KEYS = Object.keys(DEF);
   function S(id, kind, label, c, c2, text, keys, p) {
     return { id: id, kind: kind, label: label, c: c, c2: c2, text: text, keys: keys, p: Object.assign({}, DEF, p) };
@@ -439,10 +439,11 @@
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fill();
 
     // soft sweep wedge
-    var sweepOn = cur.sweep > .02;
+    // beam: 0 keeps the sweep on the inner core's tiles only (no wedge, no lit sweep through the particle cloud)
+    var sweepOn = cur.sweep * cur.beam > .02;
     if (sweepOn && ctx.createConicGradient) {
       var cg = ctx.createConicGradient(phase.sweep, 0, 0);
-      cg.addColorStop(0, rgba(c, 0)); cg.addColorStop(.78, rgba(c, 0)); cg.addColorStop(1, rgba(c, .24 * cur.sweep * gl));
+      cg.addColorStop(0, rgba(c, 0)); cg.addColorStop(.78, rgba(c, 0)); cg.addColorStop(1, rgba(c, .24 * cur.sweep * cur.beam * gl));
       ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, R * .95, 0, TAU); ctx.fill();
     }
 
@@ -497,7 +498,8 @@
         var b = br[i] * (.35 + .65 * (Z + 1) * .5) * vis;
         if (sweepOn) {
           var d = phase.sweep - Math.atan2(sY, sX); d -= TAU * Math.floor(d / TAU);
-          b = b * (1 - .3 * cur.sweep) + cur.sweep * Math.exp(-d * 2.4) * .9 * vis;
+          var swb = cur.sweep * cur.beam;
+          b = b * (1 - .3 * swb) + swb * Math.exp(-d * 2.4) * .9 * vis;
         }
         if (ripOn) {
           for (var kk2 = 0; kk2 < 3; kk2++) { var dd = (re - rho[kk2]) / .07; b += rA[kk2] * Math.exp(-dd * dd); }
@@ -604,8 +606,10 @@
   function frame(now) {
     var raw = Math.min(.05, (now - last) / 1000); last = now;
     var dt = raw * motion, k = 1 - Math.exp(-raw * 3.2);
-    var T = target();
+    var T = withBeat(target()), beamWas = cur.beam;
     for (var i = 0; i < KEYS.length; i++) { var key = KEYS[i]; cur[key] += (T.p[key] - cur[key]) * k; }
+    // The beam switches off at once and only comes back once a fading sweep is gone, so a beat never flashes the wedge.
+    if (T.p.beam < beamWas) cur.beam = T.p.beam; else if (T.p.sweep < .02 && cur.sweep > .02) cur.beam = beamWas;
     for (var j = 0; j < 3; j++) { curC[j] += (T.c[j] - curC[j]) * k; curC2[j] += (T.c2[j] - curC2[j]) * k; }
     if (!user.drag) phase.ring += dt * cur.spin; phase.sweep += dt * cur.sweepSpd; phase.pulse += dt * cur.pulse * TAU;
     phase.wave += dt * cur.wSpd; phase.ripple += dt * .45;
@@ -666,6 +670,29 @@
   resize(); updateUI();
   requestAnimationFrame(frame);
 
+  /* ---------- heartbeat: sweep + tide for the whole beat ---------- */
+  // While a heartbeat runs, a band of raised tiles circles the inner core (sweep, no beam) and ripples roll through the
+  // particle field: inward while Atlas looks and reflects, outward while it decides and acts. The sweep speeds up each step.
+  // It is laid over whatever state the core is in, tinted toward Atlas orange; the core eases in and back out by itself.
+  var BEAT_C = [255, 120, 30], BEAT_C2 = [255, 210, 140], BEAT_STEPS = ["observe", "think", "decide", "act", "reflect"];
+  var beatFx = null, beatOut = null;
+  function beat(step) {
+    if (step == null || step === false) { beatFx = null; beatOut = null; return; }
+    var i = typeof step === "number" ? step : BEAT_STEPS.indexOf(step === "curiosity" ? "act" : step);
+    if (i < 0) i = 0;
+    var out = i === 2 || i === 3;
+    beatFx = { t: out ? .8 : .55, p: { sweep: 1.1, beam: 0, sweepSpd: [1.3, 1.7, 2.4, 3.4, 1.1][i], ripple: i === 1 ? .55 : 1, rippleDir: out ? 1 : -1, glow: i === 3 ? 1.2 : 1, drift: out ? .25 : -.2 } };
+    beatOut = null;
+  }
+  function withBeat(T) {
+    if (!beatFx || T.id === "offline") return T;
+    if (beatOut && beatOut.src === T) return beatOut;
+    var p = Object.assign({}, T.p, beatFx.p);
+    p.glow = Math.max(T.p.glow, beatFx.p.glow);
+    beatOut = { src: T, id: T.id, p: p, c: mix(T.c, BEAT_C, beatFx.t), c2: mix(T.c2, BEAT_C2, beatFx.t) };
+    return beatOut;
+  }
+
   function setFull(v) { v = !!v; if (v === fullOn) return; fullOn = v; tgt = null; }
   function setLimp(v) {
     v = !!v; if (v === limpOn) return;
@@ -677,6 +704,8 @@
     setFull: setFull,
     isLimp: function () { return limpOn; },
     setState: setState,
+    beat: beat, // beat("observe" | "think" | "decide" | "act" | "reflect" | 0-4) during a heartbeat, beat(null) when it ends
+    beating: function () { return !!beatFx; },
     getId: function () { return state.id; },
     stopAuto: function () { stopAuto(); clearTimers(); },
     isEmotion: function (id) { return STATES.some(function (s) { return s.kind === "emotion" && s.id === id; }); },

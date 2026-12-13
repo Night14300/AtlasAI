@@ -106,9 +106,11 @@ let srv = null, out = "";
     ok("Skills and trust shows four skills with trust off", sk === 4 && /off/.test(await pc.$eval("#skTrust", (e) => e.textContent)), sk);
     await pc.click("#viewTabs button:has-text('Core')").catch(() => {});
     await req("POST", "/api/heartbeat", { action: "tick" });
-    const pulse = await pc.waitForSelector("#stage .av-beat", { timeout: 8000 }).then(() => true).catch(() => false);
-    ok("a heartbeat makes the core pulse", pulse);
+    const pulse = await pc.waitForFunction(() => window.AtlasHolo && window.AtlasHolo.beating() && document.documentElement.dataset.beat, null, { timeout: 8000 }).then(() => true).catch(() => false);
+    ok("a heartbeat runs the core's beat animation", pulse);
     if (pulse) await pc.screenshot({ path: "copilot_pc_pulse.png" });
+    const over = await pc.waitForFunction(() => !window.AtlasHolo.beating() && !document.documentElement.dataset.beat, null, { timeout: 60000 }).then(() => true).catch(() => false);
+    ok("the beat animation ends when the heartbeat ends", over);
     ok("no page errors on the PC", !errs.length, errs.join(" | "));
 
     /* ---------- phone ---------- */

@@ -1037,10 +1037,12 @@ The number on a tab is how many tasks are queued, or how many cards are on the b
    in All Mail). Not important hides the card. Done completes the to-do in Todoist.
    Settings: "board" in atlas-settings.json (the search, how often, which tools).
 
-68. HEARTBEAT SPEED (BPM) AND THE PULSE
+68. HEARTBEAT SPEED (BPM) AND THE CORE DURING A BEAT
 The heartbeat is how often Atlas checks in on its own. Autonomy tab (PC) and Settings (phone): a slider from 1/60 BPM
 (one beat an hour) to 60 BPM (one beat a second), slow on the left. It starts at 1/30 BPM, one beat every 30 minutes, as
-before; "Back to every 30 minutes" resets it. Every time a beat starts, the core shows a pulse (two rings and a glow).
+before; "Back to every 30 minutes" resets it. For the whole beat the core shows it, in Atlas orange: a band of raised
+tiles circles the inner core, speeding up each step, while ripples roll through the particle field (inward while Atlas
+looks and reflects, outward while it decides and acts). It eases back when the beat ends.
 Fast beats are safe: beats never overlap, chatting always comes first, and Gmail, Calendar and Todoist (and the open-
 question web search) are read at most every 15 minutes ("feedsEveryMinutes" in the heartbeat settings). A faster beat
 thinks again with what was last seen, using only the local model. At very fast speeds your graphics card stays busy.

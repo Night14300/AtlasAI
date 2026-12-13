@@ -187,13 +187,6 @@
 .av-todo .av-btn { min-height: 30px; font-size: 11px; }
 .av-todos { display: grid; gap: 6px; }
 
-/* Heartbeat pulse on the core (views.js, on the "beat" event) */
-.av-beat { position: absolute; inset: 0; pointer-events: none; z-index: 2; background: radial-gradient(circle at 50% 50%, rgb(var(--accent-rgb) / .28), transparent 42%); animation: av-beat-glow 1.6s ease-out both; }
-.av-beat i { position: absolute; left: 50%; top: 50%; width: 30%; aspect-ratio: 1 / 1; border-radius: 50%; border: 2px solid rgb(var(--accent-rgb) / .85); box-shadow: 0 0 18px rgb(var(--accent-rgb) / .6), inset 0 0 12px rgb(var(--accent-rgb) / .35); transform: translate(-50%, -50%) scale(.6); opacity: 0; animation: av-beat-ring 1.4s cubic-bezier(.15, .7, .3, 1) both; }
-.av-beat i + i { animation-delay: .22s; border-width: 1px; }
-@keyframes av-beat-ring { 0% { opacity: .95; transform: translate(-50%, -50%) scale(.6); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(2.9); } }
-@keyframes av-beat-glow { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .av-beat i { display: none; } .av-beat { animation-duration: 1.2s; } }
 
 /* Heartbeat BPM slider (views.js bpmSlider, Autonomy tab) */
 .av-bpm { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); background: rgb(7 16 25 / .6); }

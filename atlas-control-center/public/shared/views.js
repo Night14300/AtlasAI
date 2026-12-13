@@ -585,15 +585,25 @@
     A.on("tasks", function (v) { var q = 0; Object.keys(v.groups || {}).forEach(function (g) { q += v.groups[g].length; }); btns.mission.querySelector(".av-count").textContent = q || ""; });
     A.on("board", function (v) { btns.board.querySelector(".av-count").textContent = (v.emails.length + v.tasks.length) || ""; });
     setTimeout(counts, 1500);
-    // A heartbeat started: a pulse ripples out of the core (two rings and a short glow). Fast beats never stack pulses.
-    var lastBeat = 0;
-    A.on("beat", function () {
-      var st = document.getElementById("stage"), now = Date.now();
-      if (!st || now - lastBeat < 900) return;
-      lastBeat = now;
-      var b = el("i", "av-beat"); b.setAttribute("aria-hidden", "true"); b.appendChild(el("i")); b.appendChild(el("i"));
-      st.appendChild(b); setTimeout(function () { b.remove(); }, 1700);
-    });
+    // While a heartbeat runs, the core shows it for the whole beat (sweep + tide in holo.js), following each step.
+    // A missed "done" event can't leave it on: it stops on its own after the longest a beat may run.
+    // A very quick beat still shows for at least 2.5 seconds, so it reads as a beat and not a flicker.
+    var beatStop = 0, beatFrom = 0;
+    function beatFx(step) {
+      var H = window.AtlasHolo; if (!H || !H.beat) return;
+      clearTimeout(beatStop);
+      if (!step) {
+        if (!beatFrom) return;
+        var left = beatFrom + 2500 - Date.now();
+        if (left > 0) { beatStop = setTimeout(function () { beatFx(null); }, left); return; }
+        beatFrom = 0; H.beat(null); document.documentElement.removeAttribute("data-beat"); return;
+      }
+      if (!beatFrom) beatFrom = Date.now();
+      H.beat(step); document.documentElement.setAttribute("data-beat", step);
+      beatStop = setTimeout(function () { beatFrom = 1; beatFx(null); }, 7 * 60000);
+    }
+    A.on("beat", function () { beatFx("observe"); });
+    A.on("heartbeat", function (v) { if (v && typeof v.running === "boolean") beatFx(v.running ? (v.step || "observe") : null); });
     try { var last = localStorage.getItem("atlasView"); if (last && last !== "core" && panes[last]) go(last); } catch (x) {}
     return { go: go, current: function () { return cur; } };
   }
