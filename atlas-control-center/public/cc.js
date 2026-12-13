@@ -673,6 +673,7 @@
   });
   A.on("devices", loadDevices);
   window.AtlasReservations.mount($("reslist"));
+  window.AtlasViews.mount({ tabs: $("viewTabs"), host: $("left"), onChange: function (v) { $("left").classList.toggle("av-other", v !== "core"); } });
 
   A.start();
 })();

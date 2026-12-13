@@ -1005,3 +1005,34 @@ Visor (an Android app that replaces the Meta AI app) can send "Hey Meta" questio
  - If Atlas is already answering something, the glasses are told to ask again in a moment.
  - The address works only inside your Tailscale network, and the key opens nothing else. Ten wrong keys in five minutes
    lock it for a few minutes. glasses.on: false turns the address off entirely.
+
+67. MISSION CONTROL, MEMORY MAP AND BOARD (new tabs)
+Above the core (PC) and under the header (phone) there are four tabs: Core, Mission, Memory and Board. Core is the view you
+know. The other three replace the core; on the PC the chat stays on the right, on the phone approval cards stay on top.
+The number on a tab is how many tasks are queued, or how many cards are on the board.
+ - Mission: what Atlas is doing right now (a running task or work session with its live notes, the next heartbeat, how
+   many Composio calls and pings it has used today), the task queue, finished tasks with their reports, the newest tool
+   calls and the activity log.
+   The queue has four groups: Urgent, High, Normal and Later. Add a task (a goal, optional details, minutes), drag it
+   between groups or use the arrows and the group menu, edit or delete it. When autonomy is on and Atlas is idle, it
+   starts the next task by itself as a work session: Urgent first, then in order. It waits during quiet hours
+   (23:00 to 07:30), within 3 minutes of your last message, while it is answering, resting or in another session, and
+   whenever the kill switch is off. Run now starts a task straight away whatever those rules say. A finished task shows
+   Done, Time up, Stopped or Failed with Atlas's report; Queue again puts it back. Sending, changing and deleting inside a
+   task still need your OK, as in every work session. Settings: "queue" in atlas-settings.json.
+ - Memory: everything in Atlas's memory note ("Atlas Memory" in Notes) as a map: you in the middle, groups (People,
+   Work, Preferences, Routines, Health, Places, Interests, Projects, Other) around you, facts around each group. Tap a fact
+   to change or delete it, tap a group to focus it, search, or add a new fact with its group. Drag to move the map, scroll
+   or pinch to zoom. Facts saved before this (or typed into the note by hand) show as Unsorted until you press Sort, which
+   asks the model once which group each belongs in; it never changes their words. When Atlas remembers something in chat
+   it now picks a group too. The note stays the one place memory lives: each fact is a line like "- [Work] ...".
+ - Board: email from the last three days that Atlas thinks needs you, and to-dos due today or overdue.
+   Atlas judges each new email once (a real person, a client, money due, appointments, deadlines, account problems;
+   not newsletters or ads) and says why in one line; "Today" marks ones that need action today. It checks every 30
+   minutes while autonomy is on (not in quiet hours), when you open the tab if the last check is over 15 minutes old,
+   and when you press Check now.
+   Respond: write what you want to say in a few words, press Write reply, and Atlas turns it into a short professional
+   reply in the same thread, keeping only what you said (no new promises or dates), signed with your name. Read and edit
+   it, then press Send and confirm. Nothing is sent before that. Archive takes that conversation out of the inbox (still
+   in All Mail). Not important hides the card. Done completes the to-do in Todoist.
+   Settings: "board" in atlas-settings.json (the search, how often, which tools).

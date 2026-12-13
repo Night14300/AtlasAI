@@ -124,12 +124,13 @@ module.exports = function createNotes(o) {
     if (!t) return "";
     return t.length > MAX_MEMORY_SHOWN ? "(older lines left out)\n" + t.slice(-MAX_MEMORY_SHOWN) : t;
   }
-  function remember(fact) {
+  function remember(fact, category) { // category: an optional memory-map group, like "Work"
     const f = String(fact || "").replace(/\s+/g, " ").trim().slice(0, 300);
     if (f.length < 3) throw new Error("What should I remember?");
     const cur = memory();
     if (cur.toLowerCase().indexOf(f.toLowerCase()) >= 0) return { duplicate: true, fact: f };
-    save(MEMORY, "- " + f, "append");
+    const c = String(category || "").replace(/[^A-Za-z ]/g, "").trim().slice(0, 20);
+    save(MEMORY, "- " + (c ? "[" + c.charAt(0).toUpperCase() + c.slice(1).toLowerCase() + "] " : "") + f, "append");
     return { duplicate: false, fact: f };
   }
 

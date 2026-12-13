@@ -28,6 +28,9 @@ const createGateway = require("./composio/gateway");
 const createCapabilities = require("./composio/capabilities");
 const createFeeds = require("./composio/feeds");
 const createMailTidy = require("./mailtidy");
+const createTasks = require("./tasks");
+const createMemoryMap = require("./memorymap");
+const createBoard = require("./board");
 
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { console.warn("web-push is not installed, so phone notifications are off. Run: npm install"); }
@@ -123,6 +126,12 @@ const journal = createJournal({ notesDir: notes.dir, dataDir, settings: () => se
 const askgate = createAskGate({ settings: () => settings.get().askGate, statsFile: path.join(dataDir, "gate-stats.json"), log: (k, t) => activity.log(k, t) });
 // Smart glasses through Visor (glasses.js): an OpenAI-compatible address that runs Atlas's own chat in spoken mode.
 const glasses = createGlasses({ file: path.join(dataDir, "glasses.json"), log: (k, t) => activity.log(k, t) });
+// The Mission Control, Memory map and Board tabs (tasks.js, memorymap.js, board.js).
+const ownerName = () => String(cfg.ownerName || cfg.reservationName || "the person").trim();
+const localTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } };
+const tasks = createTasks({ file: path.join(dataDir, "tasks.json"), emit: (v) => emit("tasks", v) });
+const memmap = createMemoryMap({ notes, owner: ownerName, chatOnce: (x) => chatOnce(x), emit: (v) => emit("memory", v) });
+const board = createBoard({ file: path.join(dataDir, "board.json"), gateway, settings: () => settings.get().board, chatOnce: (x) => chatOnce(x), connected: (tk) => connectedTo(tk), owner: ownerName, timezone: localTz, emit: (v) => emit("board", v) });
 // Honesty (honesty.js): critic pass, positions before framing, pushback checks, preference pairs.
 const honesty = createHonesty({ settings: () => settings.get().honesty, dataDir, log: (k, t) => activity.log(k, t) });
 const hAsk = (messages, schema) => chatOnce({ model: store.settings.model, messages, format: schema, temperature: schema ? 0.2 : 0.5, maxTokens: schema ? 700 : 1500, noWake: true });
@@ -504,12 +513,13 @@ function startSession(goal, minutes, carry, by) {
   const now = Date.now();
   sess = { id: newId(), goal, minutes: mins, startedAt: now, deadline: now + mins * 60000, status: "running", turns: 0, notes: [], untrusted: false, stopping: false, wrapping: false, doneReport: "", stall: 0, errors: 0, milestoneTs: 0, lastText: "" };
   if (carry && Array.isArray(carry.notes)) { sess.notes = carry.notes.filter((n) => n.kind !== "progress").slice(-50); sess.notes.push({ ts: now, kind: "info", text: "This continues an earlier session that ended as: " + carry.status + "." }); }
-  if (by === "heartbeat") { sess.byHeartbeat = true; addMessage("event", "Atlas started a work session on its own (" + mins + " min): " + goal + ". It pings your phone at milestones and when it's done; press Stop to end it."); }
+  if (by && by.task) { sess.taskId = by.task; addMessage("event", "Mission Control: Atlas started the task \"" + short(goal, 160) + "\" as a work session (" + mins + " min). Press Stop to end it."); }
+  else if (by === "heartbeat") { sess.byHeartbeat = true; addMessage("event", "Atlas started a work session on its own (" + mins + " min): " + goal + ". It pings your phone at milestones and when it's done; press Stop to end it."); }
   else addMessage("user", "Work session (" + mins + " min): " + goal);
-  if (by !== "heartbeat") addMessage("assistant", "Starting a work session. I'll work on this on my own until about " + sessionStamp(sess.deadline) + ", ping your phone at milestones, and tell you as soon as I'm done. Press Stop to end it earlier.");
+  if (by !== "heartbeat" && !(by && by.task)) addMessage("assistant", "Starting a work session. I'll work on this on my own until about " + sessionStamp(sess.deadline) + ", ping your phone at milestones, and tell you as soon as I'm done. Press Stop to end it earlier.");
   sessionSave(); emit("state", snapshot());
   setTimeout(sessionTurn, 400);
-  return { ok: true };
+  return { ok: true, id: sess.id };
 }
 function sessionStop() {
   if (!sess) return;
@@ -604,6 +614,7 @@ function endSession(status, report) {
   }
   s.report = rep.slice(0, 8000);
   sess = null; store.sessions.current = null;
+  if (s.taskId) tasks.sessionEnded(s.id, status, rep);
   store.sessions.past.unshift(s); store.sessions.past = store.sessions.past.slice(0, 20); persist.sessions();
   const label = { done: "Work session finished", time: "Work session time is up", stopped: "Work session stopped", stalled: "Work session ended: I wasn't making progress", loop: "Work session ended: I was repeating the same step", error: "Work session ended after an error" }[status] || "Work session ended";
   const mins = Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000));
@@ -929,8 +940,8 @@ const TOOLS = [{
   type: "function",
   function: {
     name: "remember",
-    description: "Save a lasting fact about the person to your memory, so you know it in future conversations. Use when they ask you to remember something, or tell you a standing preference. One short plain sentence. Do not save passwords, card numbers or other secrets.",
-    parameters: { type: "object", properties: { fact: { type: "string", description: "The fact, one short sentence" } }, required: ["fact"] }
+    description: "Save a lasting fact about the person to your memory, so you know it in future conversations. Use when they ask you to remember something, add something to your memory or memory map, or tell you a standing preference. When they give you the fact, save it right away without asking first; if they ask you to add something but don't say what, just ask what. One short plain sentence. Do not save passwords, card numbers or other secrets.",
+    parameters: { type: "object", properties: { fact: { type: "string", description: "The fact, one short sentence" }, category: { type: "string", enum: ["People", "Work", "Preferences", "Routines", "Health", "Places", "Interests", "Projects", "Other"], description: "Which group of your memory map it belongs in" } }, required: ["fact"] }
   }
 }, {
   type: "function",
@@ -1604,7 +1615,8 @@ const TOOL_HANDLERS = {
     return { ok: true, note: "Okay, I'll remind you " + when + ": " + msg + (subscribed() ? "" : " Notifications aren't turned on for your phone yet, so you'd only see it in the chat.") };
   },
   remember(a) {
-    const r = notes.remember(a.fact);
+    const r = notes.remember(a.fact, memmap.catOf(a.category));
+    if (!r.duplicate) emit("memory", memmap.view());
     return { ok: true, note: r.duplicate ? "I already had that in my memory." : "Okay, I'll remember that: " + r.fact };
   },
   note_about_myself(a) {
@@ -1701,9 +1713,10 @@ async function runWebCall(c) {
   }
 }
 
+let pendingGateResume = false; // the next chat carries on after a gate Yes/No: the person already made their call, so no second card
 function startChat(sessionMode) {
-  const r = (run = { id: newId(), req: null, raw: "", tag: null, text: "", aborted: false, got: false, toolCalls: [], extra: [], rounds: 0, untrusted: sessionMode ? !!(sess && sess.untrusted) : hasFreshFiles(), spoken: sessionMode ? false : pendingSpoken, session: !!sessionMode });
-  pendingSpoken = false;
+  const r = (run = { id: newId(), req: null, raw: "", tag: null, text: "", aborted: false, got: false, toolCalls: [], extra: [], rounds: 0, untrusted: sessionMode ? !!(sess && sess.untrusted) : hasFreshFiles(), spoken: sessionMode ? false : pendingSpoken, session: !!sessionMode, gateResume: !sessionMode && pendingGateResume });
+  pendingSpoken = false; pendingGateResume = false;
   if (!r.session) emit("start", { id: r.id });
   prepare().catch(() => {}).then(() => { if (!r.aborted) round(); else finish(""); });
 
@@ -1799,7 +1812,7 @@ function startChat(sessionMode) {
     const g = await askgate.check(ask, contextMessages().concat(r.extra), gateCall ? "(ask_user) " + gateText : (r.raw || text), !!r.failOut, { tried: r.rounds > 0, n: r.gateChecks });
     if (!one(g.form.tried) && r.rounds > 0) g.form.tried = toolTrace(r).map((t) => t.name + (t.result ? " (" + short(t.result, 90) + ")" : "")).join("; "); // what it really ran
     if (r.aborted) return finish("");
-    if (!g.escalate && g.done) { if (!g.unusable) askgate.noteAllowed(gateText); return afterGate(text); }
+    if (!g.escalate && g.done) { if (g.ask) askgate.noteAsked(gateText); else if (!g.unusable) askgate.noteAllowed(gateText); return afterGate(text); }
     if (!g.escalate) {
       if (r.gateChecks < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) && r.rounds < maxRounds() - 1) {
         askgate.noteSentBack((g.lookupFirst ? "[look it up first] " : "") + gateText); r.gateSentBack = true; r.rounds++;
@@ -1956,6 +1969,15 @@ function startChat(sessionMode) {
     if (CLAIM_I.test(text)) return true;
     return !(r && r.looked) && CLAIM_PASSIVE.test(text) && !/\?\s*$/.test(text.trim()); // after a lookup, passive wording is just reporting what is there
   }
+  // "I've remembered that", "I added Leo to your People category": a memory save is claimed. Only the remember tool saves.
+  const MEM_WORD = /\b(?:remember(?:ed)?|memory|memories|memory map|categor(?:y|ies)|people|work|preferences|routines|health|places|interests|projects)\b/i;
+  const MEM_DONE = /\b(?:i(?:'|’)ve|i have|i(?:'|’)ll|i will|i)\s+(?:now\s+|also\s+)?(?:remembered|remember|added|saved|stored|noted|put|filed|logged|recorded)\b|\b(?:it(?:'|’)s|that(?:'|’)s|is) (?:now )?(?:saved|stored|in (?:my|your) memory)\b|\bgot it\b/i;
+  const MEM_NOT = /\b(?:can(?:'|’)t|cannot|couldn(?:'|’)t|didn(?:'|’)t|haven(?:'|’)t|have not|not (?:saved|added)|isn(?:'|’)t (?:saved|in))\b/i;
+  function claimsMemorySave(text, r) {
+    const t = String(text || "");
+    if (!MEM_WORD.test(t) || !MEM_DONE.test(t) || MEM_NOT.test(t) || /\?\s*$/.test(t.trim())) return false;
+    return !toolTrace(r).some((x) => x.name === "remember");
+  }
   // "It's waiting for your OK", "I've prepared the email": a pending approval is claimed.
   const PENDING = /\bwaiting (?:for|on) your (?:ok|okay|approval|go-?ahead|confirmation)\b|\bneeds? your (?:ok|okay|approval)\b|\btap approve\b|\b(?:i(?:'|’)ve|i have) (?:prepared|drafted|queued|set up) (?:that|the|an|your|a) (?:email|message|reply|request)\b|\b(?:ready|queued) for your (?:approval|ok|okay)\b|\bsent (?:you )?an approval\b/i;
   function claimsPendingApproval(text) { return PENDING.test(String(text || "")); }
@@ -2028,6 +2050,14 @@ function startChat(sessionMode) {
           r.extra.push({ role: "user", content: "SYSTEM CHECK: you said something is waiting for the person's approval, but you never called run_tool, so NO approval request exists and nothing was prepared. Call find_tools and then run_tool now for exactly what they asked; the tool itself sends them the approval request. Answer only from the tool results, and do not mention this check; the person cannot see it." });
           round(); return;
         }
+        // The model says it saved something to memory but never called remember. Make it really do it.
+        if (!r.session && !r.memNudged && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) {
+          r.memNudged = true; r.rounds++;
+          emit("working", { id: r.id, text: "Double-checking that it was really saved." });
+          r.extra.push({ role: "assistant", content: r.raw });
+          r.extra.push({ role: "user", content: "SYSTEM CHECK: you said you saved that to memory, but you did not call the remember tool, so NOTHING was saved. Call remember now: fact = the fact the person gave you (look back through the conversation if they said it earlier), as one short plain sentence, and category = the group they asked for or the best fit. Then answer only from the tool result. Do not mention this check; the person cannot see it." });
+          round(); return;
+        }
         // The model says it added/changed something on the calendar or in Todoist but never called a tool. Make it really do it.
         if (!r.session && !r.nudged && !r.wrote && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && (claimsUnbackedChange(text, r) || ungrounded(text, r))) {
           const change = claimsUnbackedChange(text, r);
@@ -2044,6 +2074,7 @@ function startChat(sessionMode) {
         if (!r.session && (r.nudged || r.untrusted) && !r.wrote && !callsOf(r, text).calls.length && claimsUnbackedChange(text, r)) text = r.untrusted && !r.nudged
           ? "I looked, but I haven't added or changed anything yet. Please ask me again in a new message and I'll do it."
           : "I couldn't make that change just now, so nothing was added or changed. Please ask me again.";
+        if (!r.session && r.memNudged && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) text = "I didn't actually save that, so it isn't in my memory yet. Please tell me the fact again and I'll save it.";
         if (!r.session && composioOn() && !(r.approvals || []).length && !callsOf(r, text).calls.length && claimsPendingApproval(text)) text = "I didn't actually set that up, so nothing is waiting for your approval and nothing was sent or changed. Please ask me again.";
         if (!r.session && !callsOf(r, text).calls.length) text = changeFacts(stripFactLines(text), r); // a fact line the model wrote itself is never trusted
         if (r.nudged || r.approvalNudged) text = stripCheckApology(text);
@@ -2051,7 +2082,7 @@ function startChat(sessionMode) {
           const gateCall = callsOf(r, text).calls.find((c) => c && c.function && c.function.name === "ask_user");
           const gateText = gateCall ? String(parseArgs(gateCall).question || "") : stripFactLines(text);
           const needs = settings.get().askGate.on && (r.failOut || askgate.applies(gateText, lastUserText(), r.rounds > 0 || !!gateCall)) && (r.gateChecks || 0) < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) + 1;
-          if (needs && !r.gateEscalated) { r.gateEscalated = r.failOut; runGate(text, gateCall, gateText).catch((e) => { activity.log("gate", "The gate check failed: " + e.message); complete(text); }); return; }
+          if (needs && !r.gateEscalated && !(r.gateResume && !r.failOut)) { r.gateEscalated = r.failOut; runGate(text, gateCall, gateText).catch((e) => { activity.log("gate", "The gate check failed: " + e.message); complete(text); }); return; }
           if (r.gateSentBack) { r.gateSentBack = false; askgate.noteResolved(lastUserText()); }
           return afterGate(text);
         }
@@ -2144,7 +2175,7 @@ function answerPing(id, choice) {
   emit("pingupdate", publicPing(p));
   if (p.notifyId) notifications.answered(p.notifyId, choice).catch((e) => console.warn("Notification action failed: " + e.message));
   else addMessage("event", "You answered \"" + choice + "\" to: " + p.text);
-  if (p.gate && !run && !sess && !resting && live.online && store.settings.model) setTimeout(() => { if (!run && !sess && !resting) startChat(); }, 300); // Atlas carries on with your answer
+  if (p.gate && !run && !sess && !resting && live.online && store.settings.model) setTimeout(() => { if (!run && !sess && !resting) { pendingGateResume = true; startChat(); } }, 300); // Atlas carries on with your answer
   if (p.reservationId) reservations.answered(p.reservationId, choice);
   if (p.composioApproval) { // a RED action through Composio: only this tap can make it run, exactly as it was shown
     const id = p.composioApproval, what = p.actionLabel || "that action";
@@ -2256,6 +2287,76 @@ async function askFromGlasses(b) {
     const giveUp = setTimeout(stop, 15 * 60 * 1000);
     emitTaps.add(tap);
   });
+}
+
+/* ---------- Mission Control, Memory map and Board tabs (tasks.js, memorymap.js, board.js) ---------- */
+// Why the queue can't start a task right now (null = it may). force (Run now) skips the autonomy, quiet-hours and idle rules.
+function queueBlocked(force) {
+  const q = settings.get().queue;
+  if (!force && !q.on) return "The queue is switched off (atlas-settings.json, queue.on).";
+  if (!force && !autonomyOn()) return "Autonomy is stopped (kill switch).";
+  if (sess) return "A work session is already running.";
+  if (run) return "Atlas is answering.";
+  if (heartbeat.isBusy()) return "The heartbeat is running.";
+  if (reflecting || jBusy) return "Atlas is writing in its journal.";
+  if (!live.online || !store.settings.model) return "Atlas's model isn't available.";
+  if (!force && resting) return "Atlas is resting; it waits for your next message.";
+  if (!force && q.quietHours && heartbeat.inQuiet(new Date())) return "Quiet hours (" + settings.get().heartbeat.quietStart + " to " + settings.get().heartbeat.quietEnd + ").";
+  const m = Number(q.idleMinutes) || 0;
+  if (!force && m && Date.now() - lastUserTs() < m * 60000) return "You chatted in the last " + m + " minutes.";
+  return null;
+}
+function startTask(t, force) {
+  const why = queueBlocked(force); if (why) return { ok: false, error: why };
+  const r = startSession(tasks.goalOf(t), t.minutes, null, { task: t.id });
+  if (!r.ok) return r;
+  tasks.started(t.id, r.id);
+  activity.log("queue", "Started the task \"" + short(t.title, 120) + "\" (" + t.group + ") as a work session.");
+  return { ok: true };
+}
+function queueTick() { const t = tasks.next(); if (t && !queueBlocked(false)) startTask(t, false); }
+function boardTick() {
+  const b = settings.get().board, every = Number(b.everyMinutes) || 0;
+  if (!b.on || !every || !autonomyOn() || board.busy() || run || sess || !netState.up || !live.online || !store.settings.model) return;
+  if (heartbeat.inQuiet(new Date()) || Date.now() - board.view().checkedAt < every * 60000) return;
+  board.check(true).catch((e) => console.warn("Board: " + e.message));
+}
+function missionView() {
+  return { session: sessionView(sess, true), queue: tasks.view(), waiting: tasks.next() ? queueBlocked(false) : null, heartbeat: Object.assign(heartbeat.view(), { autonomyOn: autonomyOn() }),
+    calls: usage.recent(40), usage: usage.stats(), activity: activity.recent(30), busy: !!run };
+}
+async function tasksAction(b) {
+  const a = String(b.action || "");
+  if (a === "add") tasks.add({ title: b.title, detail: b.detail, group: b.group, minutes: b.minutes || settings.get().queue.defaultMinutes });
+  else if (a === "edit") tasks.update(b.id, b);
+  else if (a === "move") tasks.move(b.id, b.group, b.index);
+  else if (a === "delete") tasks.remove(b.id);
+  else if (a === "requeue") tasks.update(b.id, { requeue: true });
+  else if (a === "clear") tasks.clearFinished();
+  else if (a === "run") { const t = tasks.byId(b.id); if (!t || t.status !== "queued") throw new Error("That task isn't in the queue."); const r = startTask(t, true); if (!r.ok) throw new Error(r.error); }
+  else if (a === "stop") { if (!sess) throw new Error("Nothing is running."); sessionStop(); }
+  else throw new Error("Unknown action.");
+  return missionView();
+}
+async function memoryAction(b) {
+  const a = String(b.action || "");
+  if (a === "add") memmap.add(b.text, b.category);
+  else if (a === "edit") memmap.edit(b.id, b.text, b.category);
+  else if (a === "delete") memmap.remove(b.id);
+  else if (a === "sort") { if (!live.online || !store.settings.model) throw new Error("Atlas's model isn't available right now."); const n = await memmap.sort(); return Object.assign(memmap.view(), { message: n ? "Sorted " + n + " memor" + (n === 1 ? "y" : "ies") + "." : "Nothing needed sorting." }); }
+  else throw new Error("Unknown action.");
+  return memmap.view();
+}
+async function boardAction(b) {
+  const a = String(b.action || "");
+  const needModel = () => { if (!live.online || !store.settings.model) throw new Error("Atlas's model isn't available right now."); };
+  if (a === "check") { if (!netState.up) throw new Error("The internet is down."); needModel(); board.check(true).catch((e) => console.warn("Board: " + e.message)); await new Promise((r) => setTimeout(r, 200)); return board.view(); }
+  if (a === "archive") { const c = await board.archive(b.id); addMessage("event", "Board: archived \"" + short(c.subject, 120) + "\" from " + c.from + "."); return board.view(); }
+  if (a === "dismiss") { board.dismiss(b.id); return board.view(); }
+  if (a === "draft") { needModel(); return Object.assign(board.view(), { draft: await board.draft(b.id, b.brief) }); }
+  if (a === "send") { const c = await board.send(b.id, b.body); addMessage("event", "Board: replied to " + c.from + " about \"" + short(c.subject, 120) + "\"."); activity.log("board", "Sent your reply to " + c.fromEmail + " (you pressed Send)."); return board.view(); }
+  if (a === "done") { const t = await board.done(b.id); addMessage("event", "Board: completed the to-do \"" + short(t.content, 120) + "\"."); return board.view(); }
+  throw new Error("Unknown action.");
 }
 
 /* ---------- http helpers ---------- */
@@ -2546,6 +2647,16 @@ const server = http.createServer((req, res) => {
       } catch (e) { json(res, 400, { error: e.message }); }
     });
   }
+  if (req.method === "GET" && p === "/api/mission") return json(res, 200, missionView());
+  if (req.method === "POST" && p === "/api/tasks") return readBody(req, res, async (b) => { try { json(res, 200, await tasksAction(b || {})); } catch (e) { json(res, 400, { error: e.message }); } });
+  if (req.method === "GET" && p === "/api/memory") return json(res, 200, memmap.view());
+  if (req.method === "POST" && p === "/api/memory") return readBody(req, res, async (b) => { try { json(res, 200, await memoryAction(b || {})); } catch (e) { json(res, 400, { error: e.message }); } });
+  if (req.method === "GET" && p === "/api/board") {
+    const v = board.view();
+    if (settings.get().board.on && !v.checking && Date.now() - v.checkedAt > 15 * 60000 && netState.up && live.online && store.settings.model && !run && !sess) board.check(false).catch((e) => console.warn("Board: " + e.message));
+    return json(res, 200, board.view());
+  }
+  if (req.method === "POST" && p === "/api/board") return readBody(req, res, async (b) => { try { json(res, 200, await boardAction(b || {})); } catch (e) { json(res, 400, { error: e.message }); } });
   if (req.method === "GET" && p === "/api/mailtidy") return json(res, 200, tidyView());
   if (req.method === "POST" && p === "/api/mailtidy") {
     return readBody(req, res, async (b) => {
@@ -2941,6 +3052,8 @@ server.listen(cfg.port, cfg.host, () => {
   console.log("Talking to Ollama at " + cfg.ollamaUrl + " (default model " + cfg.model + ")");
   refreshOllama(); setInterval(refreshOllama, 4000); probeInternet(); setInterval(probeInternet, 20000);
   setInterval(morningTick, 30000);
+  setInterval(queueTick, Number(process.env.ATLAS_QUEUE_CHECK_MS) || 30000);
+  setInterval(boardTick, 60000);
   setInterval(() => journalTick().catch((e) => console.warn("Journal: " + e.message)), 60000);
   setInterval(() => heartbeat.maybeTick().catch((e) => console.warn("Heartbeat: " + e.message)), Number(process.env.ATLAS_HEARTBEAT_CHECK_MS) || 60000);
   setInterval(() => notifications.tick().catch((e) => console.warn("Notifications: " + e.message)), 5000);

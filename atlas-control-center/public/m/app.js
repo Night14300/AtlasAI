@@ -525,5 +525,7 @@
   }
 
   window.AtlasReservations.mount($("reslist"));
+  var appEl = document.querySelector(".app");
+  window.AtlasViews.mount({ tabs: $("viewTabs"), host: $("viewHost"), onChange: function (v) { appEl.classList.toggle("av-other", v !== "core"); } });
   A.start();
 })();

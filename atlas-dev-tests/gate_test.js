@@ -30,6 +30,9 @@ require("./mock_base.js")({
     const real = c.msgs.filter((m) => m.role === "user" && !/^(ASK GATE|SYSTEM)/.test(String(m.content))).pop() || {}, u = String(real.content || "");
     const sentBack = /^ASK GATE/.test(String(c.last.content || "")), lastTool = c.last.role === "tool" ? String(c.last.content) : "";
     calls.push({ chat: true, u, last: c.last.role, lastText: String(c.last.content || "").slice(0, 600) });
+    if (/You answered "Yes" to: Atlas recommends: Save the fact now/.test(u)) return c.say("Which fact would you like me to save?");
+    if (/brother named Leo/.test(u)) return /^SYSTEM CHECK/.test(String(c.last.content || "")) ? c.call("remember", { fact: "Quinn has a brother named Leo", category: "People" }) : c.say("I've remembered that. I added it to your People category.");
+    if (/add something to the memory map/.test(u)) return c.say("What would you like me to add to your memory?");
     if (/You answered "Yes"/.test(u)) return c.say("Great, going ahead with it now.");
     if (/add milk/.test(u)) {
       if (lastTool) return c.say("Added milk to your Groceries note.");
@@ -118,6 +121,33 @@ let srv = null, out = "";
     ok("stats count repeats, used-up budgets and escalations by reason", st.repeatsBlocked >= 1 && st.attemptsUsed === 1 && st.reasons.other_person === 1 && st.reasons.attempts_used === 1 && st.allowed === 1, JSON.stringify(st));
     const act = (await req("GET", "/api/activity?n=60")).json.entries.filter((e) => e.kind === "gate").map((e) => e.text);
     ok("every gate decision is in the activity log", act.some((t) => /^Sent back/.test(t)) && act.some((t) => /^Resolved without asking/.test(t)) && act.some((t) => /^Escalated \(it involves another person\)/.test(t)) && act.some((t) => /^Refused a repeat/.test(t)), act.join(" | "));
+    // 7. a question for missing details (what to save) goes through as a plain question, never a Yes/No card
+    const open = async () => ((await req("GET", "/api/pings")).json.pings || []).filter((p) => p.status === "open").length;
+    gateReply = () => ({ already_done: false, ways: ["a", "b", "c"], cheapest: "Ask", needs_info: false, escalate: true, reason: "preference", tried: "", failed: "", recommendation: "I should ask Quinn exactly what they want me to store in my long-term memory.", question: "Should I go ahead with that?" });
+    let o0 = await open();
+    reply = await say("Can you add something to the memory map");
+    ok("an escalation that only means 'ask the person' becomes the plain question", reply === "What would you like me to add to your memory?" && (await open()) === o0, reply);
+    gateReply = () => ({ already_done: false, ways: ["a", "b", "c"], cheapest: "Ask", needs_info: true, escalate: false, reason: "none", tried: "", failed: "", recommendation: "", question: "" });
+    reply = await say("Can you add something to the memory map");
+    ok("needs_info lets the plain question through too", reply === "What would you like me to add to your memory?" && (await open()) === o0, reply);
+    st = await stats();
+    ok("stats count questions for missing details", st.asked === 2, JSON.stringify(st));
+
+    // 8. after a gate Yes, the resumed chat is never gated again (no card loop)
+    gateReply = () => ({ already_done: false, ways: ["a", "b", "c"], cheapest: "Save", needs_info: false, escalate: true, reason: "preference", tried: "", failed: "", recommendation: "Save the fact now.", question: "Should I save it?" });
+    reply = await say("please send the report to Dana");
+    const card2 = ((await req("GET", "/api/pings")).json.pings || []).filter((p) => p.status === "open").pop();
+    ok("a preference escalation still makes a card", card2 && /Save the fact now/.test(card2.text), JSON.stringify(card2));
+    const g2 = gates(), o2 = await open();
+    await req("POST", "/api/pings/" + card2.id + "/answer", { choice: "Yes" }); await sleep(800); await idle();
+    const h2 = (await req("GET", "/api/history")).json.messages;
+    ok("the chat resumed after Yes asks plainly, without a second gate or card", gates() === g2 && h2.filter((m) => m.role === "assistant").pop().text === "Which fact would you like me to save?" && (await open()) === o2 - 1, gates() - g2 + " / " + h2.slice(-1)[0].text);
+
+    // 9. "I've remembered that" without calling remember: Atlas is made to really save it
+    reply = await say("Remember that I have a brother named Leo");
+    const mem = fs.existsSync(path.join(VAULT, "Atlas Memory.md")) ? fs.readFileSync(path.join(VAULT, "Atlas Memory.md"), "utf8") : "";
+    ok("a claimed memory save with no remember call is checked and really saved", /^- \[People\] Quinn has a brother named Leo\s*$/m.test(mem) && /remember/i.test(reply), reply + " || " + mem);
+
     ok("no server errors", !/TypeError|ReferenceError|SyntaxError|Unhandled/.test(out), out.slice(-800));
   } catch (e) { ok("crashed", false, e.stack); }
   try { srv && srv.kill(); } catch (e) { /* gone */ }

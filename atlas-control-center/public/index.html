@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atlas · Project Pleiades</title>
+<link rel="stylesheet" href="shared/views.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap">
 <style>
 /* Layout: one-screen app. Phone portrait stacks hologram over chat; wide screens and landscape phones put them side by side. */
@@ -312,6 +313,8 @@ body { background: radial-gradient(1100px 650px at 28% 38%, rgb(var(--accent-rgb
 .rform textarea { width: 100%; box-sizing: border-box; font-size: 14px; }
 .rrow { display: flex; gap: 8px; }
 .rrow button { all: unset; cursor: pointer; font-size: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--accent); }
+/* Mission, Memory and Board views replace the core in the left column */
+.left.av-other > .stage-wrap, .left.av-other > .readout, .left.av-other > .meters { display: none; }
 /* tabs */
 .chathead { gap: 0; border-bottom: 1px solid var(--line); align-items: stretch; row-gap: 0; padding-bottom: 8px; }
 .chathead select { order: 9; flex: 1 1 100%; margin: 8px 0 0; height: 34px; font-size: 13px; color: var(--dim); }
@@ -364,7 +367,8 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
   </header>
 
   <main class="layout">
-    <section class="left" aria-label="Core">
+    <section class="left" id="left" aria-label="Core">
+      <nav id="viewTabs"></nav>
       <div class="stage-wrap">
         <div class="stage" id="stage">
           <canvas id="core" role="img" aria-label="Animated holographic particle sphere that changes color and motion with Atlas's state"></canvas>
@@ -691,6 +695,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
 <script src="shared/holo.js"></script>
 <script src="shared/atlas-client.js"></script>
 <script src="shared/connections-ui.js"></script>
+<script src="shared/views.js"></script>
 <script src="shared/voice.js"></script>
 <script src="shared/listen.js"></script>
 <script src="shared/reservations-ui.js"></script>

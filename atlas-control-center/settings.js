@@ -106,8 +106,28 @@ const DEFAULTS = {
                                   // Atlas is still working, and the finished answer goes to your phone instead
     lateToPhone: true             // send an answer that missed the glasses to the phone as a notification
   },
+  // Mission Control's task queue (tasks.js). With autonomy on, Atlas starts the next queued task as a work session when
+  // it is idle: highest group first (urgent, high, normal, later). Run now in the tab starts one whatever these say.
+  queue: {
+    on: true,
+    quietHours: true,             // wait during the heartbeat's quiet hours (heartbeat.quietStart to quietEnd)
+    idleMinutes: 3,               // no task starts within this many minutes of your last message
+    defaultMinutes: 20            // a new task's work-session length
+  },
+  // The board (board.js): important email and due to-dos as cards. The model only judges new mail, once per email.
+  // Archive, Send and Done run on your tap (each is made as an approval and run by that tap).
+  board: {
+    on: true,
+    everyMinutes: 30,             // checked this often in the background while autonomy is on (not in quiet hours); 0 = only when you open the tab or press Check
+    maxCards: 25,
+    mail: { slug: "GMAIL_FETCH_EMAILS", args: { query: "in:inbox newer_than:3d -category:promotions -category:social", max_results: 25, include_payload: true, verbose: true } },
+    tasks: { slug: "TODOIST_FILTER_TASKS", args: { query: "today | overdue", limit: 40 } },
+    archive: { slug: "GMAIL_BATCH_MODIFY_MESSAGES", idsArg: "messageIds", args: { removeLabelIds: ["INBOX"] } },
+    reply: { slug: "GMAIL_REPLY_TO_THREAD", threadArg: "thread_id", toArg: "recipient_email", bodyArg: "message_body", timezoneArg: "timezone", args: { is_html: false, include_signature: false } },
+    done: { slug: "TODOIST_CLOSE_TASK", idArg: "task_id", args: {} }
+  },
   chat: {
-    maxSteps: 8               // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8              // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.
