@@ -5,9 +5,9 @@ const fakeOllama = require("./mock_base");
 const LOG = "mock3.log", PORT = 4555;
 
 const PAGES = {
-  "/a": "<title>Panera Bread Juniper Flats</title><p>Call (951) 555-0142.</p><p>100 Main St, Juniper Flats, CA 90000</p><p>Mon-Fri 7am - 9pm</p>",
-  "/b": "<title>Panera listing</title><p>Phone: 951-555-0142</p><p>100 Main St, Juniper Flats, CA 90000</p>",
-  "/c": "<title>Panera company</title><p>Customer care 800-555-0199. Old number (951) 555-0177.</p>",
+  "/a": "<title>Panera Bread Juniper Flats</title><p>Call (312) 555-0142.</p><p>100 Main St, Juniper Flats, CA 90000</p><p>Mon-Fri 7am - 9pm</p>",
+  "/b": "<title>Panera listing</title><p>Phone: 312-555-0142</p><p>100 Main St, Juniper Flats, CA 90000</p>",
+  "/c": "<title>Panera company</title><p>Customer care 800-555-0199. Old number (312) 555-0177.</p>",
   "/pizza": "<title>Best pizza</title><script>hidden()</script><p>Tony's has the best pizza in town.</p>"
 };
 const row = (url, title, snippet) => '<div class="result"><a class="result__a" href="' + url + '">' + title + '</a><a class="result__snippet">' + snippet + "</a></div>";

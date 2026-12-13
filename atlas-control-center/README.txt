@@ -238,7 +238,7 @@ Atlas can phone a real restaurant to book a table. It NEVER dials without your O
      them to add them to the reservation.
   c) Ask for a call, either way:
        - Control center > Phone > Restaurant call: name, number, day and time, party size, flexibility.
-       - Or chat: "Book Test Bistro for 2 on Friday at 7:30, their number is 951-555-0123". Atlas will only
+       - Or chat: "Book Test Bistro for 2 on Friday at 7:30, their number is 312-555-0123". Atlas will only
          use a number you typed or one it found with its restaurant lookup.
   d) Atlas shows an approval (control center and phone notification): restaurant, number, request.
      Tap "Call now" to let it dial, or "Cancel". Approvals expire after 30 minutes.

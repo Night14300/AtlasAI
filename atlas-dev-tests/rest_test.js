@@ -68,26 +68,26 @@ async function runCall(hostLines, opts) {
   let r = await req("POST", "/api/reservations", { restaurant: "Bad Number", when: "Friday 7 PM", partySize: 2, phone: "555" }); ok("bad number refused", r.status === 400 && /phone number/.test(r.body), r.body.slice(0, 90));
   r = await req("POST", "/api/reservations", { restaurant: "Premium", when: "Friday 7 PM", partySize: 2, phone: "+1 976 555 0100" }); ok("premium-rate number refused", r.status === 400 && /won't call/.test(r.body), r.body.slice(0, 90));
   r = await req("POST", "/api/reservations", { restaurant: "Self", when: "Friday 7 PM", partySize: 2, phone: "+15550002222" }); ok("Atlas's own number refused", r.status === 400, r.body.slice(0, 90));
-  r = await req("POST", "/api/reservations", { restaurant: "", when: "Friday 7 PM", phone: "+19515550101" }); ok("missing restaurant name refused", r.status === 400);
+  r = await req("POST", "/api/reservations", { restaurant: "", when: "Friday 7 PM", phone: "+13125550101" }); ok("missing restaurant name refused", r.status === 400);
 
   // ---------- approval gate: asking never dials ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Cancel Cafe", when: "Friday 7 PM", partySize: 2, phone: "(951) 555-0100" });
+  r = await req("POST", "/api/reservations", { restaurant: "Cancel Cafe", when: "Friday 7 PM", partySize: 2, phone: "(312) 555-0100" });
   let res = r.json && r.json.reservation;
-  ok("request waits for approval", r.status === 200 && res.status === "awaiting_approval" && res.simulated === false && res.phone === "+19515550100", r.body.slice(0, 160));
+  ok("request waits for approval", r.status === 200 && res.status === "awaiting_approval" && res.simulated === false && res.phone === "+13125550100", r.body.slice(0, 160));
   await sleep(400);
   let ps = await pings(); let ping = ps.find(p => /Cancel Cafe/.test(p.text) && p.status === "open");
-  ok("an approval ping with the number was created", !!ping && /\(951\) 555-0100/.test(ping.text) && /real call/i.test(ping.text) && ping.options.join() === "Call now,Cancel", ping && ping.text);
+  ok("an approval ping with the number was created", !!ping && /\(312\) 555-0100/.test(ping.text) && /real call/i.test(ping.text) && ping.options.join() === "Call now,Cancel", ping && ping.text);
   ok("nothing dialed before approval", (await rec()).calls.length === 0);
-  r = await req("POST", "/api/reservations", { restaurant: "Second", when: "Friday 7 PM", phone: "+19515550101" }); ok("only one pending real request at a time", r.status === 400 && /already/.test(r.body), r.body.slice(0, 90));
+  r = await req("POST", "/api/reservations", { restaurant: "Second", when: "Friday 7 PM", phone: "+13125550101" }); ok("only one pending real request at a time", r.status === 400 && /already/.test(r.body), r.body.slice(0, 90));
   await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Cancel" }); await sleep(300);
   res = await getRes(res.id); ok("Cancel cancels", res.status === "cancelled"); ok("still nothing dialed after Cancel", (await rec()).calls.length === 0);
 
   // ---------- S1: straight booking ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Test Bistro", when: "Friday 7 PM", partySize: 2, phone: "+19515550101" }); let id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Test Bistro", when: "Friday 7 PM", partySize: 2, phone: "+13125550101" }); let id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Test Bistro/.test(p.text) && p.status === "open");
   await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   let out = await runCall(["Thanks for calling Test Bistro, how can I help you?", "Yes, we have a table at 7 PM for two.", "Great, you're all set, confirmed under Quinn. See you then."]);
-  ok("Twilio was asked to call the restaurant, not the owner", out.c0 && out.c0.to === "+19515550101" && out.c0.from === "+15550002222", out.c0 && out.c0.to);
+  ok("Twilio was asked to call the restaurant, not the owner", out.c0 && out.c0.to === "+13125550101" && out.c0.from === "+15550002222", out.c0 && out.c0.to);
   ok("Atlas stays quiet until the restaurant speaks", out.st && out.st.silentAtStart);
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "booked" ? x : null; }, 6000);
   ok("booking recorded", !!res, res ? res.summary : JSON.stringify(await getRes(id)));
@@ -98,7 +98,7 @@ async function runCall(hostLines, opts) {
   ok("Twilio told to hang up", (await rec()).hangups.length >= 1);
 
   // ---------- S1b: notes are passed on once the table is confirmed ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Notes Noodle", when: "Friday 7 PM", partySize: 2, phone: "+19515550109", notes: "a window seat, it is a birthday" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Notes Noodle", when: "Friday 7 PM", partySize: 2, phone: "+13125550109", notes: "a window seat, it is a birthday" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Notes Noodle/.test(p.text) && p.status === "open");
   ok("approval shows the notes", /Notes to mention: "a window seat, it is a birthday"/.test(ping.text), ping.text);
   await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
@@ -109,7 +109,7 @@ async function runCall(hostLines, opts) {
   ok("notes saved on the reservation card", res && res.notes === "a window seat, it is a birthday");
 
   // ---------- S2: different time, no hold, you decide, Atlas calls back ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Alt Grill", when: "Friday 7 PM", partySize: 2, phone: "+19515550102" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Alt Grill", when: "Friday 7 PM", partySize: 2, phone: "+13125550102" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Alt Grill/.test(p.text) && p.status === "open");
   await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   out = await runCall(["Alt Grill, how can I help?", "We're full at 7 but we have 7:30 open.", "Sorry, we can't hold tables over the phone."]);
@@ -121,13 +121,13 @@ async function runCall(hostLines, opts) {
   ok("a ping offers the new time", !!ping && ping.options.join() === "Confirm,Decline", ping && ping.text);
   await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Confirm" });
   out = await runCall(["Alt Grill, how can I help?", "Yes, 7:30 is still available, you're all set, confirmed."]);
-  ok("callback goes to the same restaurant", out.c0 && out.c0.to === "+19515550102", out.c0 && out.c0.to);
+  ok("callback goes to the same restaurant", out.c0 && out.c0.to === "+13125550102", out.c0 && out.c0.to);
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "booked" ? x : null; }, 6000);
   ok("callback books the offered time", !!res && /7:30 PM/.test(res.summary), res && res.summary);
   ok("callback intro mentions the earlier offer", res && res.transcript.some(l => l.who === "atlas" && /again.*7:30 PM/.test(l.text)));
 
   // ---------- S3: time within the flexible window is accepted on the spot ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Flex Diner", when: "Friday 7:00 PM", partySize: 4, phone: "+19515550103", flex: 30 }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Flex Diner", when: "Friday 7:00 PM", partySize: 4, phone: "+13125550103", flex: 30 }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Flex Diner/.test(p.text) && p.status === "open"); ok("flexibility shown in the approval", /30 minutes either way/.test(ping.text));
   await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   out = await runCall(["Flex Diner.", "We don't have 7, but we have 7:30.", "Booked, you're all set."]);
@@ -136,7 +136,7 @@ async function runCall(hostLines, opts) {
   ok("Atlas accepted instead of asking for a hold", res && res.transcript.some(l => /7:30 PM works/.test(l.text)) && !res.transcript.some(l => /hold that/.test(l.text)));
 
   // ---------- S4: fully booked ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Full House", when: "Friday 7 PM", partySize: 2, phone: "+19515550104" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Full House", when: "Friday 7 PM", partySize: 2, phone: "+13125550104" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Full House/.test(p.text) && p.status === "open"); await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   await runCall(["Full House.", "We're fully booked that night.", "Nothing else, we're fully booked."]);
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "failed" ? x : null; }, 6000);
@@ -144,14 +144,14 @@ async function runCall(hostLines, opts) {
   ok("Atlas asked for other times once", res && res.transcript.filter(l => /any other time/.test(l.text)).length === 1);
 
   // ---------- S5: voicemail ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Voice Mail Cafe", when: "Friday 7 PM", partySize: 2, phone: "+19515550105" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Voice Mail Cafe", when: "Friday 7 PM", partySize: 2, phone: "+13125550105" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Voice Mail/.test(p.text) && p.status === "open"); await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   out = await runCall(["You've reached Voice Mail Cafe. Please leave a message after the tone."]);
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "failed" ? x : null; }, 6000);
   ok("voicemail: hung up without leaving a message", !!res && /recording or phone menu/.test(res.summary) && !res.transcript.some(l => l.who === "atlas"), res && res.summary);
 
   // ---------- S6: asks for a card ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Card Bar", when: "Friday 7 PM", partySize: 2, phone: "+19515550106" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Card Bar", when: "Friday 7 PM", partySize: 2, phone: "+13125550106" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Card Bar/.test(p.text) && p.status === "open"); await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   await runCall(["Card Bar.", "We need a credit card deposit to hold it."]);
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "failed" ? x : null; }, 6000);
@@ -159,7 +159,7 @@ async function runCall(hostLines, opts) {
   ok("no card details or private info spoken", res && !res.transcript.some(l => l.who === "atlas" && /\d{4}/.test(l.text)));
 
   // ---------- S7: you end the call ----------
-  r = await req("POST", "/api/reservations", { restaurant: "Hangup Hut", when: "Friday 7 PM", partySize: 2, phone: "+19515550107" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Hangup Hut", when: "Friday 7 PM", partySize: 2, phone: "+13125550107" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Hangup Hut/.test(p.text) && p.status === "open"); await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   await runCall(["Hangup Hut.", "One moment please.", "Thanks for waiting."], { afterLine: [null, async () => { const h = await req("POST", "/api/call/hangup"); ok("hang-up button ends a restaurant call", h.json && h.json.hungUp === true); }] });
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "failed" ? x : null; }, 6000);
@@ -167,7 +167,7 @@ async function runCall(hostLines, opts) {
 
   // ---------- S8: Twilio refuses ----------
   await new Promise(res => http.get("http://127.0.0.1:4667/fail", x => { x.resume(); x.on("end", res); }));
-  r = await req("POST", "/api/reservations", { restaurant: "Refused Roost", when: "Friday 7 PM", partySize: 2, phone: "+19515550108" }); id = r.json.reservation.id; await sleep(300);
+  r = await req("POST", "/api/reservations", { restaurant: "Refused Roost", when: "Friday 7 PM", partySize: 2, phone: "+13125550108" }); id = r.json.reservation.id; await sleep(300);
   ping = (await pings()).find(p => /Refused Roost/.test(p.text) && p.status === "open"); await req("POST", "/api/pings/" + ping.id + "/answer", { choice: "Call now" });
   res = await waitFor(async () => { const x = await getRes(id); return x.status === "failed" ? x : null; }, 6000);
   ok("Twilio refusal reported", !!res && /couldn't place the call/.test(res.summary) && /unverified/.test(res.summary), res && res.summary);
@@ -177,7 +177,7 @@ async function runCall(hostLines, opts) {
   await req("POST", "/api/send", { text: "TOOLGUESS book it" }); await sleep(1500);
   let hist = (await req("GET", "/api/history")).json.messages;
   ok("tool refuses a number Atlas made up", (await req("GET", "/api/reservations")).json.reservations.length === before && hist.some(m => m.role === "assistant" && /only call numbers I looked up or that you typed/.test(m.text)), hist.filter(m => m.role === "assistant").slice(-1).map(m => m.text).join());
-  await req("POST", "/api/send", { text: "TOOLTYPED book Typed Cafe, the number is 951-555-0166" }); await sleep(1500);
+  await req("POST", "/api/send", { text: "TOOLTYPED book Typed Cafe, the number is 312-555-0166" }); await sleep(1500);
   const list = (await req("GET", "/api/reservations")).json.reservations;
   const typed = list.find(x => x.restaurant === "Typed Cafe");
   ok("tool accepts a number you typed, still waits for approval", !!typed && typed.status === "awaiting_approval" && typed.simulated === false, typed && typed.status);

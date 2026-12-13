@@ -93,8 +93,8 @@ module.exports = function createPhone(o) {
     const m = [];
     if (!cfg.twilioSid) m.push("twilioSid");
     if (!cfg.twilioToken) m.push("twilioToken");
-    if (!cfg.twilioNumber) m.push("twilioNumber (your Twilio number, like +19515550123)");
-    if (!/^\+[1-9]\d{7,14}$/.test(String(cfg.myPhone || ""))) m.push("myPhone (your own cell, like +19515550123)");
+    if (!cfg.twilioNumber) m.push("twilioNumber (your Twilio number, like +13125550123)");
+    if (!/^\+[1-9]\d{7,14}$/.test(String(cfg.myPhone || ""))) m.push("myPhone (your own cell, like +13125550123)");
     if (!wss) m.push("the ws package (run npm install)");
     return m;
   }

@@ -15,8 +15,8 @@ fakeOllama({
   once(b, c) { return b.format && b.format.properties && b.format.properties.say ? decide(c.lastText) : "ok"; },
   stream(b, c) {
     if (c.last.role === "tool") return c.say("RESULT: " + c.lastText.replace(/\s+/g, " ").slice(0, 300));
-    if (/TOOLGUESS/.test(c.u)) return c.call("book_restaurant", { restaurant: "Guess Grill", when: "Friday 7 PM", party_size: 2, phone: "+19515559999" });
-    if (/TOOLTYPED/.test(c.u)) return c.call("book_restaurant", { restaurant: "Typed Cafe", when: "Friday 7 PM", party_size: 2, phone: "951-555-0166" });
+    if (/TOOLGUESS/.test(c.u)) return c.call("book_restaurant", { restaurant: "Guess Grill", when: "Friday 7 PM", party_size: 2, phone: "+13125559999" });
+    if (/TOOLTYPED/.test(c.u)) return c.call("book_restaurant", { restaurant: "Typed Cafe", when: "Friday 7 PM", party_size: 2, phone: "312-555-0166" });
     c.say("ok");
   }
 });

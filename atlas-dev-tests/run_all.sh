@@ -65,7 +65,7 @@ suite voice          voice_run.sh     120 'say clicks -> requests: [1-9]'
 suite talk           talk_run.sh      120 '/api/voice/listen'
 suite wake           wake_run.sh      120 'sent: \[.+\]' 'LINES_JSON=["hey atlas what time is it","what time is it"]'
 suite web            web_run.sh       120 'From the web: .*Tony'
-suite find-restaurant find_run.sh      60 '951\) 555-0142'
+suite find-restaurant find_run.sh      60 '312\) 555-0142'
 suite real-call-gate off_run.sh        60 'awaiting|switched off|Real calls'
 suite morning        weather_run.sh   120 '' TESTJS=morning_test.js MORNING=1
 suite morning-ui     weather_run.sh   120 '' TESTJS=morning_ui.js MORNING=1
