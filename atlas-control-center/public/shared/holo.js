@@ -206,7 +206,8 @@
       bands.push({ a: a, u: f[0], v: f[1], r: .5 + .5 * Math.sqrt(Math.random()), om: rnd(.15, .55) * sgn(), thick: rnd(.03, .2),
                    cl: [rnd(0, TAU), rnd(0, TAU), rnd(0, TAU)] });
     }
-    var nDust = Math.floor(n * .6), nBand = Math.floor(n * .32);
+    // dust and bands only: the center is left clear for the piston core
+    var nBand = Math.floor(n * .32), nDust = n - nBand;
     for (var i = 0; i < n; i++) {
       var ax_, fu, o, t;
       if (i < nDust) {
@@ -214,18 +215,13 @@
         th[i] = rnd(0, TAU); om[i] = rnd(.2, 1.1) * sgn();
         rad[i] = 1 - .72 * Math.pow(Math.random(), 2); o = gauss() * .1;
         br[i] = .1 + .9 * Math.pow(Math.random(), 2.4); fr[i] = Math.random() < .2 ? rnd(2.5, 5) : rnd(.6, 1.6);
-      } else if (i < nDust + nBand) {
+      } else {
         typ[i] = 1; var bd = bands[(Math.random() * bands.length) | 0];
         ax_ = bd.a; fu = [bd.u, bd.v];
         t = Math.random() < .3 ? rnd(0, TAU) : bd.cl[(Math.random() * 3) | 0] + gauss() * rnd(.25, .9);
         th[i] = ((t % TAU) + TAU) % TAU; om[i] = bd.om * rnd(.8, 1.25);
         rad[i] = bd.r * (1 + gauss() * .035); o = gauss() * bd.thick;
         br[i] = .22 + .78 * Math.pow(Math.random(), 1.7); fr[i] = rnd(.5, 1.5);
-      } else {
-        typ[i] = 2; ax_ = unit(); fu = basis(ax_);
-        th[i] = rnd(0, TAU); om[i] = rnd(1.5, 4) * sgn();
-        rad[i] = rnd(.03, .24); o = gauss() * .1;
-        br[i] = .35 + .65 * Math.random(); fr[i] = 1;
       }
       o = clamp(o, -.95, .95);
       off[i] = o; kk[i] = Math.sqrt(1 - o * o);
@@ -275,6 +271,102 @@
     if (!N) initParticles(W > 520 ? 3200 : 2400);
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage); else window.addEventListener("resize", resize);
+
+  /* ---------- the core: piston facets ---------- */
+  // A ball of 80 flat tiles (each face of an icosahedron split in four). The tiles never bend: they only slide in and
+  // out along their own normals, pushed by Atlas's voice, its mood and taps. Thinking and scanning send a raised band round.
+  function norm(a) { var l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function rotYX(v, a, b) { var ca = Math.cos(a), sa = Math.sin(a), x = v[0] * ca + v[2] * sa, z = -v[0] * sa + v[2] * ca, cb = Math.cos(b), sb = Math.sin(b); return [x, v[1] * cb - z * sb, v[1] * sb + z * cb]; }
+  var TILES = (function () {
+    var P = (1 + Math.sqrt(5)) / 2, V = [], F = [], out = [], i, j, k;
+    [-1, 1].forEach(function (a) { [-1, 1].forEach(function (b) { V.push(norm([0, a, b * P]), norm([a, b * P, 0]), norm([b * P, 0, a])); }); });
+    function d(a, b) { return Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
+    for (i = 0; i < 12; i++) for (j = i + 1; j < 12; j++) for (k = j + 1; k < 12; k++) if (d(V[i], V[j]) < 1.2 && d(V[j], V[k]) < 1.2 && d(V[i], V[k]) < 1.2) F.push([V[i], V[j], V[k]]);
+    F.forEach(function (f) {
+      function G(a, b) { var c = 2 - a - b; return norm([(f[0][0] * c + f[1][0] * a + f[2][0] * b) / 2, (f[0][1] * c + f[1][1] * a + f[2][1] * b) / 2, (f[0][2] * c + f[1][2] * a + f[2][2] * b) / 2]); }
+      // four tiles per face: three corner tiles and the middle one
+      out.push([G(0, 0), G(1, 0), G(0, 1)], [G(1, 0), G(2, 0), G(1, 1)], [G(0, 1), G(1, 1), G(0, 2)], [G(1, 0), G(1, 1), G(0, 1)]);
+    });
+    return out.map(function (t) {
+      var c = norm([t[0][0] + t[1][0] + t[2][0], t[0][1] + t[1][1] + t[2][1], t[0][2] + t[1][2] + t[2][2]]);
+      // shrink each tile toward its middle so thin gaps show between tiles
+      return { c: c, v: t.map(function (q) { return [c[0] + (q[0] - c[0]) * .88, c[1] + (q[1] - c[1]) * .88, c[2] + (q[2] - c[2]) * .88]; }), ext: 0, pl: 0, q: Math.random() };
+    });
+  })();
+  var coreA = rnd(0, TAU);
+
+  // How loud Atlas is right now, 0 to 1: the real speech clip when the voice is on, the microphone while it hears you,
+  // otherwise a made-up syllable rhythm while a reply streams in, so Speaking still moves without sound.
+  var voice = { level: 0, sim: 0, tgt: 0, timer: 0, on: false };
+  function updateVoice(dt) {
+    var VO = window.AtlasVoice, TK = window.AtlasTalk, out = null, mic = 0;
+    try { out = VO && VO.level ? VO.level() : null; mic = TK && TK.level ? TK.level() : 0; } catch (e) { out = null; }
+    var simOn = out === null && (state.id === "speaking" || (state.id === "listening" && !(TK && TK.on)));
+    if (simOn) {
+      voice.timer -= dt;
+      if (voice.timer <= 0) {
+        voice.on = !voice.on;
+        var sp = state.id === "speaking";
+        if (voice.on) { voice.tgt = sp ? rnd(.55, 1) : rnd(.15, .55); voice.timer = rnd(.09, .28); }
+        else { voice.tgt = sp ? rnd(0, .15) : 0; voice.timer = Math.random() < .12 ? rnd(.4, .9) : rnd(.04, .14); }
+      }
+    } else voice.tgt = 0;
+    var want = Math.max(out === null ? voice.tgt : out, mic * .8);
+    voice.level += (want - voice.level) * (1 - Math.exp(-dt * 22));
+  }
+  // Seven bands, each pointing a different way through the ball, re-rolled every syllable. Their size follows the voice.
+  var VF = { F: [2, 3, 4, 5, 6.5, 8, 10], dir: [], b: [], bt: [], ph: [], rt: 0 };
+  for (var vk = 0; vk < 7; vk++) { VF.dir.push(unit()); VF.b.push(0); VF.bt.push(0); VF.ph.push(rnd(0, TAU)); }
+  function updateBands(dt) {
+    VF.rt -= dt;
+    if (VF.rt <= 0) { VF.rt = rnd(.06, .16); for (var k = 0; k < 7; k++) VF.bt[k] = Math.random() * (cur.wAmp * .55 + voice.level * .42) / (1 + k * .35); }
+    for (var j = 0; j < 7; j++) { VF.b[j] += (VF.bt[j] - VF.b[j]) * (1 - Math.exp(-dt * 14)); VF.ph[j] += dt * (j % 2 ? 1 : -1) * (.4 + cur.wSpd * .25 + j * .05); }
+  }
+  function field(p, amp) { var d = 0; for (var k = 0; k < 7; k++) { var D = VF.dir[k]; d += VF.b[k] * Math.sin(VF.F[k] * 1.6 * (D[0] * p[0] + D[1] * p[1] + D[2] * p[2]) + VF.ph[k]); } return d * amp; }
+  function glowDisc(r, stops) { var g = ctx.createRadialGradient(0, 0, 0, 0, 0, r); for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); }
+
+  function drawCore(dt, c, c2, gl, Sc, cy, sy, cp, sp, breathe, sq, sk, rx, rxb, jit, pulse) {
+    updateVoice(dt); updateBands(dt);
+    coreA += dt * (.2 + cur.spin * .5) * .8;
+    var cb = .55 + .3 * Math.sin(coreA * .37), cA = Math.cos(coreA), sA = Math.sin(coreA), cB = Math.cos(cb), sB = Math.sin(cb);
+    function P(v, s) { // spin the tile point with the core, then with the whole hologram, then project
+      var x = v[0] * cA + v[2] * sA, z0 = -v[0] * sA + v[2] * cA, y = v[1] * cB - z0 * sB, z = v[1] * sB + z0 * cB;
+      x *= s; y *= s; z *= s;
+      var X = x * cy + z * sy, Z1 = -x * sy + z * cy, Y = y * cp - Z1 * sp, Z = y * sp + Z1 * cp, f = 1 / (1 - Z * .22);
+      return [X * f * Sc, Y * f * Sc * sq, Z];
+    }
+    var s = .19 * breathe, hide = clamp((cur.gap - .34) * 1.4, 0, .8), amp = 1 + Math.max(0, rx.flash) * sk * 1.6;
+    var hot = mix(c2, [255, 255, 255], .6), bright = mix(c2, [255, 255, 255], .3), rods = new Path2D(), k, v;
+    glowDisc(s * Sc * 1.9, [[0, rgba(c, .14 * gl)], [.6, rgba(c, .05 * gl)], [1, rgba(c, 0)]]);
+    if (Math.random() < dt * (.6 + cur.pulse)) TILES[(Math.random() * TILES.length) | 0].pl = .3 + cur.pAmp * 2;
+    var dec = Math.exp(-dt * 2.5), ease = 1 - Math.exp(-dt * 20);
+    for (k = 0; k < TILES.length; k++) {
+      var tl = TILES[k], n = tl.c;
+      tl.pl *= dec;
+      var tgt = field(n, amp) * 1.8 + tl.pl * .4 - cur.squash * .6 + rxb * 3 + (jit ? gauss() * jit * 6 : 0);
+      if (cur.sweep > .02) { var da = Math.atan2(n[0], n[2]) - phase.sweep; da -= TAU * Math.round(da / TAU); tgt += cur.sweep * .35 * Math.exp(-da * da * 30); }
+      tl.ext += (tgt - tl.ext) * ease;
+      if (tl.q < hide || (cur.flicker > .01 && Math.random() < cur.flicker * .2)) continue;
+      var off = tl.ext * .3, pts = [], base = [];
+      for (v = 0; v < 3; v++) {
+        var q = tl.v[v], p = P([q[0] + n[0] * off, q[1] + n[1] * off, q[2] + n[2] * off], s);
+        if (jit) { p[0] += gauss() * jit * R * .4; p[1] += gauss() * jit * R * .4; }
+        pts.push(p);
+        if (Math.abs(off) > .015) base.push(P(q, s));
+      }
+      var zc = (pts[0][2] + pts[1][2] + pts[2][2]) / 3, dA = .15 + .85 * clamp((zc / s + 1) / 2, 0, 1), en = clamp(tl.ext * 3, 0, 1);
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]); ctx.lineTo(pts[2][0], pts[2][1]); ctx.closePath();
+      ctx.fillStyle = rgba(mix(c, c2, en), (.03 + en * .32) * gl * dA); ctx.fill();
+      ctx.strokeStyle = rgba(mix(c, bright, .3 + en * .7), (.35 + .6 * en) * gl * dA); ctx.lineWidth = 1; ctx.stroke();
+      if (base.length) for (v = 0; v < 3; v++) { rods.moveTo(base[v][0], base[v][1]); rods.lineTo(pts[v][0], pts[v][1]); }
+    }
+    ctx.strokeStyle = rgba(c, .22 * gl); ctx.lineWidth = 1; ctx.stroke(rods);
+    // a small hot heart inside the ball
+    var hr = R * (.035 + cur.pAmp * pulse * .2 + voice.level * .02);
+    glowDisc(hr * 3.2, [[0, rgba(hot, .4 * gl)], [.35, rgba(c, .13 * gl)], [1, rgba(c, 0)]]);
+    glowDisc(hr, [[0, rgba([255, 255, 255], .76)], [.5, rgba(hot, .56)], [1, rgba(c2, 0)]]);
+  }
+  window.__voiceLevel = function () { return voice.level; };
 
   /* ---------- drawing ---------- */
   function drawRibbons(dt, c, c2, gl, Sc, cy, sy, cp, sp, breathe, sq) {
@@ -358,13 +450,6 @@
     var gy = phase.ring * .5 + user.yaw, gp = .42 + .18 * Math.sin(phase.ring * .17) + user.pitch;
     var cy = Math.cos(gy), sy = Math.sin(gy), cp = Math.cos(gp), sp = Math.sin(gp);
 
-    // core glow
-    var cr = R * (.13 + cur.pAmp * (.3 + .7 * pulse) * .9) * (1 + rx.flash * sk * sk);
-    var hot = mix(c2, [255, 255, 255], .6);
-    g = ctx.createRadialGradient(0, 0, 0, 0, 0, cr * 3);
-    g.addColorStop(0, rgba(hot, .6 * gl)); g.addColorStop(.35, rgba(c, .22 * gl)); g.addColorStop(1, rgba(c, 0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, cr * 3, 0, TAU); ctx.fill();
-
     if (N) {
       // particle cloud
       var orbitMul = .35 + cur.orbit * 1.2, lenMul = .6 + cur.orbit * .9;
@@ -390,7 +475,6 @@
           rad[i] = r;
         }
         var vis = clamp((gapV - q2[i]) * 10, 0, 1);
-        if (typ[i] === 2) vis = 1;
         if (cur.pvis < .999) { vis *= clamp((cur.pvis - sr[i]) * 6 + .5, 0, 1) * (.4 + .6 * cur.pvis); }
         if (vis <= .01) continue;
         var re = r * (1 + (sr[i] - .5) * gapS) * breathe * (rx.scatter && typ[i] === 0 ? 1 + rx.scatter * sk * sk * (sr[i] + .3) : 1);
@@ -437,12 +521,7 @@
       drawRibbons(dt, c, c2, gl, Sc, cy, sy, cp, sp, breathe, sq);
     }
 
-    // bright core and small eye ring
-    g = ctx.createRadialGradient(0, 0, 0, 0, 0, cr);
-    g.addColorStop(0, rgba(hot, 1)); g.addColorStop(.55, rgba(c2, .8)); g.addColorStop(1, rgba(c, .1));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, cr, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(0, 0, R * .062 * (1 + cur.pAmp * pulse), R * .05 * (1 + cur.pAmp * pulse), -.4, 0, TAU);
-    ctx.strokeStyle = rgba(hot, .8); ctx.lineWidth = 1.4; ctx.stroke();
+    drawCore(dt, c, c2, gl, Sc, cy, sy, cp, sp, breathe, sq, sk, rx, rxb, jit, pulse);
     if (sk > .01 && rx.ring > 0) { ctx.beginPath(); ctx.arc(0, 0, rxrr * Sc, 0, TAU); ctx.strokeStyle = rgba(c2, rx.ring * sk); ctx.lineWidth = 1.5; ctx.stroke(); }
     ctx.restore();
   }

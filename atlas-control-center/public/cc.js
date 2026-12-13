@@ -107,7 +107,8 @@
   /* ---------- pings ---------- */
   function renderPings() {
     pingsEl.innerHTML = "";
-    A.pings.filter(function (p) { return p.status === "open"; }).forEach(function (p) {
+    // Suggestions from forwarded phone notifications are handled on the phone only.
+    A.pings.filter(function (p) { return p.status === "open" && !p.fromNotify; }).forEach(function (p) {
       var card = document.createElement("div"); card.className = "ping";
       var q = document.createElement("div"); q.className = "q"; q.textContent = p.text; card.appendChild(q);
       if (p.detail) { var dt = document.createElement("pre"); dt.className = "detail"; dt.textContent = p.detail; card.appendChild(dt); }
@@ -137,6 +138,75 @@
   $("wxUnits").addEventListener("change", function () { wxSave({ units: $("wxUnits").value }); });
   $("wxProv").addEventListener("change", function () { wxSave({ provider: $("wxProv").value }); });
   $("wxAlerts").addEventListener("change", function () { wxSave({ alerts: $("wxAlerts").checked }); });
+  /* ---------- email clean-up: marketing senders -> checklist -> approve -> archive ---------- */
+  var mt = { picked: {}, view: null, timer: 0 };
+  function mtFmt(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function mtPickedList() { return Object.keys(mt.picked).filter(function (k) { return mt.picked[k]; }); }
+  function mtRenderPicked() {
+    var n = mtPickedList().length, emails = 0;
+    ((mt.view && mt.view.senders) || []).forEach(function (s) { if (mt.picked[s.key]) emails += s.count; });
+    $("mtPicked").textContent = n ? n + " ticked (" + mtFmt(emails) + "+ emails found so far)" : "";
+    $("mtCount").disabled = !n || !(mt.view && mt.view.modify) || !$("mtConfirm").hidden;
+    Array.prototype.forEach.call($("mtList").children, function (row) { row.classList.toggle("on", !!mt.picked[row.dataset.key]); });
+  }
+  function mtRender(v) {
+    mt.view = v;
+    var st = "";
+    if (!v.ready) st = "Connect Google with Gmail first (Notes tab).";
+    else if (v.scanning) st = v.total ? "Reading senders: " + mtFmt(v.done) + " of " + mtFmt(v.total) + " emails..." : "Searching your inbox...";
+    else if (v.error) st = v.error;
+    else if (v.last) st = v.last;
+    else if (v.scannedAt) st = "Found " + v.senders.length + " sender" + (v.senders.length === 1 ? "" : "s") + " in " + mtFmt(v.scanned) + " emails" + (v.more ? " (the newest " + mtFmt(v.scanned) + " only; run it again after archiving to find more)" : "") + "." + (v.missed ? " Gmail was busy, so " + mtFmt(v.missed) + " email" + (v.missed === 1 ? " wasn't" : "s weren't") + " read and " + (v.missed === 1 ? "isn't" : "aren't") + " counted here; search again to include them. Archiving still finds every email from a sender." : "");
+    if (v.ready && !v.modify) st += (st ? " " : "") + "To archive, Atlas needs permission to change email: press Connect Google again in the Notes tab.";
+    $("mtStatus").textContent = st;
+    $("mtScan").disabled = !v.ready || v.scanning;
+    $("mtScan").textContent = v.scannedAt ? "Search again" : "Find marketing senders";
+    var known = {}; v.senders.forEach(function (s) { known[s.key] = 1; });
+    Object.keys(mt.picked).forEach(function (k) { if (!known[k]) delete mt.picked[k]; });
+    var list = $("mtList"); list.textContent = "";
+    v.senders.forEach(function (s) {
+      var row = document.createElement("label"); row.className = "mtRow"; row.dataset.key = s.key; row.title = s.emails.join(", ");
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!mt.picked[s.key];
+      cb.addEventListener("change", function () { mt.picked[s.key] = cb.checked; mtHideConfirm(); mtRenderPicked(); });
+      var who = document.createElement("div"); who.className = "mtWho";
+      var b = document.createElement("b"); b.textContent = s.name || s.key;
+      [[s.edu, "College", "edu"], [s.promo, "Promotions", ""], [s.unsub, "Unsubscribe link", ""]].forEach(function (t) { if (t[0]) { var g = document.createElement("span"); g.className = "mtTag " + t[2]; g.textContent = t[1]; b.appendChild(g); } });
+      var sub = document.createElement("span"); sub.textContent = (s.emails.length > 1 ? s.emails.length + " addresses at " + s.domains.join(", ") : s.emails[0]) + " · " + s.subject;
+      who.appendChild(b); who.appendChild(sub);
+      if (s.otherNames && s.otherNames.length) { var al = document.createElement("span"); al.className = "mtAlso"; al.textContent = "Also as: " + s.otherNames.join(", ") + (s.moreNames ? " + " + s.moreNames + " more" : ""); who.appendChild(al); }
+      var n = document.createElement("span"); n.className = "mtN"; n.textContent = mtFmt(s.count);
+      row.appendChild(cb); row.appendChild(who); row.appendChild(n); list.appendChild(row);
+    });
+    $("mtListWrap").hidden = !v.senders.length;
+    if (v.pending) mtShowConfirm(v.pending); else mtHideConfirm();
+    mtRenderPicked();
+    clearTimeout(mt.timer);
+    if (v.scanning) mt.timer = setTimeout(loadMt, 1000);
+  }
+  function mtShowConfirm(p) {
+    $("mtConfirmText").textContent = "Archive " + mtFmt(p.n) + " inbox email" + (p.n === 1 ? "" : "s") + " from " + (p.senders.length === 1 ? p.senders[0] : p.senders.length + " senders") + "? They stay in All Mail." + (p.more ? " More match than this; only these " + mtFmt(p.n) + " would be archived." : "");
+    var fresh = $("mtConfirm").hidden;
+    $("mtYes").dataset.token = p.token; $("mtConfirm").hidden = false; $("mtCount").disabled = true;
+    if (fresh && $("mtConfirm").scrollIntoView) $("mtConfirm").scrollIntoView({ block: "nearest" });
+  }
+  function mtHideConfirm() { $("mtConfirm").hidden = true; delete $("mtYes").dataset.token; }
+  function mtErr(e) { $("mtStatus").textContent = e.message; }
+  function mtPost(body) { return A.api("/api/mailtidy", { body: body }).then(mtRender); }
+  function loadMt() { return A.api("/api/mailtidy").then(mtRender).catch(function () { $("mtStatus").textContent = "Couldn't load email clean-up."; }); }
+  $("mtScan").addEventListener("click", function () { mt.picked = {}; mtPost({ action: "scan" }).catch(mtErr); });
+  $("mtAll").addEventListener("click", function () { ((mt.view && mt.view.senders) || []).forEach(function (s) { mt.picked[s.key] = true; }); mtRender(mt.view); });
+  $("mtNone").addEventListener("click", function () { mt.picked = {}; mtRender(mt.view); });
+  $("mtCount").addEventListener("click", function () {
+    $("mtCount").disabled = true; $("mtStatus").textContent = "Counting every inbox email from those senders...";
+    mtPost({ action: "count", senders: mtPickedList() }).catch(function (e) { mtErr(e); mtRenderPicked(); });
+  });
+  $("mtYes").addEventListener("click", function () {
+    var token = $("mtYes").dataset.token; if (!token) return;
+    $("mtYes").disabled = true; $("mtStatus").textContent = "Archiving...";
+    mtPost({ action: "archive", token: token }).catch(mtErr).then(function () { $("mtYes").disabled = false; });
+  });
+  $("mtNo").addEventListener("click", function () { mtPost({ action: "cancel" }).catch(mtErr); });
+
   $("wxShow").addEventListener("click", function () { A.api("/api/weather", { body: { action: "show" } }).then(function (v) { renderWx(v); $("wxStatus").textContent = "Posted in the chat."; }).catch(function (e) { $("wxStatus").textContent = e.message; }); });
 
   /* ---------- morning summary ---------- */
@@ -211,7 +281,8 @@
       r.appendChild(u); r.appendChild(b); d.appendChild(w); d.appendChild(t); d.appendChild(r); h.appendChild(d);
     });
   }
-  function loadTraining() { A.api("/api/training").then(function (c) { $("trStat").textContent = c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning."; }).catch(function () {}); }
+  function loadTraining() { A.api("/api/training").then(function (c) { $("trStat").textContent = c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning.";
+    var h = c.honesty || { total: 0 }; $("trHonStat").textContent = "Honesty pairs: " + h.total + (h.total ? " (" + ["critic_revision", "held_position", "disagreed", "caved"].filter(function (k) { return h[k]; }).map(function (k) { return h[k] + " " + k.replace("_", " "); }).join(", ") + ")" : "") + "."; }).catch(function () {}); }
   A.on("rated", loadTraining);
   function loadPers() { loadTraining(); return A.api("/api/personality").then(function (v) { persDirty = false; renderPers(v); }).catch(function () { $("persStatus").textContent = "Couldn't load the personality."; }); }
   function persPost(body) {
@@ -231,7 +302,7 @@
   A.on("personality", function (d) { if (!persPanel.hidden) loadPers(); });
 
   /* ---------- panels ---------- */
-  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel");
+  var voiceBtn = $("voiceBtn"), voicePanel = $("voicePanel"), modelsBtn = $("modelsBtn"), modelsPanel = $("modelsPanel"), notesBtn = $("notesBtn"), notesPanel = $("notesPanel"), persBtn = $("persBtn"), persPanel = $("persPanel"), workBtn = $("workBtn"), workPanel = $("workPanel"), morningBtn = $("morningBtn"), morningPanel = $("morningPanel"), weatherBtn = $("weatherBtn"), weatherPanel = $("weatherPanel"), emailBtn = $("emailBtn"), emailPanel = $("emailPanel"), connBtn = $("connBtn"), connPanel = $("connPanel");
   var panels = [
     { panel: statesPanel, btn: statesBtn, label: "States" },
     { panel: phonePanel, btn: phoneBtn, label: "Phone" },
@@ -241,7 +312,11 @@
     { panel: persPanel, btn: persBtn, label: "Personality" },
     { panel: workPanel, btn: workBtn, label: "Work" },
     { panel: morningPanel, btn: morningBtn, label: "Morning" },
-    { panel: weatherPanel, btn: weatherBtn, label: "Weather" }
+    { panel: weatherPanel, btn: weatherBtn, label: "Weather" },
+    { panel: emailPanel, btn: emailBtn, label: "Email" },
+    { panel: connPanel, btn: connBtn, label: "Connections" },
+    { panel: $("jrPanel"), btn: $("jrBtn"), label: "Journal" },
+    { panel: $("auPanel"), btn: $("auBtn"), label: "Autonomy" }
   ];
   function toggle(which) {
     var show = which.panel.hidden;
@@ -254,34 +329,119 @@
   voiceBtn.addEventListener("click", function () { if (toggle(panels[2])) V.refresh(); });
   modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
   weatherBtn.addEventListener("click", function () { if (toggle(panels[8])) loadWx(); });
+  emailBtn.addEventListener("click", function () { if (toggle(panels[9])) loadMt(); });
+  var conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "ghost", isOpen: function () { return !connPanel.hidden; } });
+  connBtn.addEventListener("click", function () { if (toggle(panels[10])) conn.open(); else conn.close(); });
+  $("connRefresh").addEventListener("click", function () { conn.refresh(); });
   morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
   workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
-  notesBtn.addEventListener("click", function () { if (toggle(panels[4])) { loadNotes(); loadTodoist(); loadGoogle(); } });
+  notesBtn.addEventListener("click", function () { if (toggle(panels[4])) loadNotes(); });
+  $("jrBtn").addEventListener("click", function () { if (toggle(panels[11])) loadJournal(); });
+  $("auBtn").addEventListener("click", function () { if (toggle(panels[12])) loadAutonomy(); });
+
+  /* ---------- autonomy: kill switch, heartbeat, activity log ---------- */
+  var auOn = true;
+  function auWhen(ts) { return ts ? new Date(ts).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "never"; }
+  function auLine(parent, text, cls) { var p = document.createElement("p"); p.className = cls || "note"; p.textContent = text; parent.appendChild(p); return p; }
+  function renderAutonomy(v) {
+    auOn = v.autonomyOn !== false;
+    $("auKillState").textContent = auOn ? "Autonomy is on." : "STOPPED: Atlas does nothing on its own until you switch it back on.";
+    $("auKill").textContent = auOn ? "Stop all autonomous activity" : "Switch autonomy back on";
+    $("auStatus").textContent = (v.on ? "On, every " + v.everyMinutes + " min (quiet " + v.quiet + "). " : "Switched off in atlas-settings.json. ") +
+      (v.running ? "Running a tick now (" + v.step + ")... " : (v.waiting ? "Waiting: " + v.waiting + " " : "") + (v.on && auOn ? "Next tick around " + auWhen(v.nextAt) + ". " : "")) +
+      "Last tick: " + auWhen(v.lastTickAt) + ". Heartbeat pings today: " + v.pingsToday + " of " + v.maxPingsPerDay + ".";
+    $("auTick").disabled = !!v.running || !auOn;
+    $("auResume").hidden = !v.loopPausedUntil;
+    var t = $("auTicks"); t.textContent = "";
+    (v.ticks || []).forEach(function (k) {
+      var d = document.createElement("div"); d.className = "persH";
+      auLine(d, auWhen(k.at) + " · " + k.status + (k.ms ? " · " + Math.round(k.ms / 1000) + "s" : "") + (k.reason === "manual" ? " · run by you" : ""), "when");
+      auLine(d, k.summary || "", "");
+      if (k.noticed && k.noticed.length) auLine(d, "Noticed: " + k.noticed.join("; "));
+      t.appendChild(d);
+    });
+    if (!t.firstChild) auLine(t, "No ticks yet.");
+  }
+  function loadActivity() {
+    return A.api("/api/activity?n=60").then(function (o) {
+      var l = $("auLog"); l.textContent = "";
+      (o.entries || []).forEach(function (e) { auLine(l, auWhen(e.ts) + " · " + e.kind + " · " + e.text); });
+      if (!l.firstChild) auLine(l, "Nothing yet.");
+    }).catch(function () {});
+  }
+  // The rest of the panel: queued approvals, ask-gate stats, connection health and usage.
+  function renderExtras(o) {
+    var ap = $("auApprovals"); ap.textContent = "";
+    (o.approvals || []).forEach(function (p) {
+      var d = document.createElement("div"); d.className = "persH";
+      auLine(d, auWhen(p.ts), "when"); auLine(d, p.text, ""); if (p.detail) auLine(d, p.detail);
+      var r = document.createElement("div"); r.className = "row";
+      (p.options || []).forEach(function (opt, i) {
+        var b = document.createElement("button"); b.type = "button"; b.className = i === 0 ? "btn" : "ghost"; b.textContent = opt;
+        b.addEventListener("click", function () { b.disabled = true; A.api("/api/pings/" + p.id + "/answer", { body: { choice: opt } }).then(loadAutonomy).catch(function (e) { $("auMsg").textContent = e.message; }); });
+        r.appendChild(b);
+      });
+      d.appendChild(r); ap.appendChild(d);
+    });
+    if (!ap.firstChild) auLine(ap, "Nothing is waiting for you.");
+    var g = o.gate || {}, rs = g.reasons || {}, names = { irreversible: "can't be undone", costs_money: "costs money", other_person: "involves someone else", preference: "your preference", attempts_used: "attempts used up" };
+    $("auGate").textContent = "Today: checked " + (g.checked || 0) + ", sent back to try alone " + (g.sentBack || 0) + ", solved alone " + (g.resolved || 0) + ", asked you " + (g.escalated || 0) +
+      (Object.keys(rs).length ? " (" + Object.keys(rs).map(function (k) { return rs[k] + " " + (names[k] || k); }).join(", ") + ")" : "") + ", repeats refused " + (g.repeatsBlocked || 0) + ", let through " + (g.letThrough || 0) + ". All time: " + ((g.total || {}).checked || 0) + " checked, " + ((g.total || {}).resolved || 0) + " solved alone, " + ((g.total || {}).escalated || 0) + " asked.";
+    var c = o.connections || {};
+    $("auConn").textContent = !c.configured ? "Composio isn't set up (no API key)." : (!c.internet ? "The internet is down. " : "") + "Connected: " + ((c.connected || []).map(function (x) { return x.name; }).join(", ") || "nothing") + "." +
+      ((c.reconnect || []).length ? " NEEDS RECONNECTING: " + c.reconnect.map(function (x) { return x.name; }).join(", ") + " (Connections tab)." : " All sign-ins are healthy.") + (c.error ? " Last check failed: " + c.error : "") + " Checked " + auWhen(c.refreshedAt) + ".";
+    var u = o.usage || {}, L = u.limits || {};
+    $("auUsage").textContent = "Calls to outside services today: " + (u.total || 0) + " of " + L.dailyCalls + " (" + (u.auto || 0) + " of " + L.dailyAutoCalls + " on its own, " + (u.refused || 0) + " refused at a limit). Autonomous phone pings today: " + ((o.pings || {}).today || 0) + " of " + (o.pings || {}).cap + "." + (o.session ? " Work session running" + (o.session.byHeartbeat ? " (started by Atlas)" : "") + ": " + o.session.goal : "");
+  }
+  function loadAutonomy() { loadActivity(); return A.api("/api/autonomy").then(function (o) { renderAutonomy(Object.assign({ autonomyOn: o.autonomyOn }, o.heartbeat)); renderExtras(o); }).catch(function () { $("auStatus").textContent = "Couldn't load the autonomy status."; }); }
+  function auPost(action) {
+    $("auMsg").textContent = "";
+    return A.api("/api/heartbeat", { body: { action: action } }).then(function () { loadAutonomy(); }).catch(function (e) { $("auMsg").textContent = e.message; });
+  }
+  $("auKill").addEventListener("click", function () { auPost(auOn ? "stop" : "start"); });
+  $("auTick").addEventListener("click", function () { auPost("tick"); });
+  $("auResume").addEventListener("click", function () { auPost("resume"); });
+  A.on("ping", function () { if (!$("auPanel").hidden) loadAutonomy(); });
+  A.on("pingupdate", function () { if (!$("auPanel").hidden) loadAutonomy(); });
+  $("auLogRefresh").addEventListener("click", loadActivity);
+  A.on("heartbeat", function (v) { if (!$("auPanel").hidden) renderAutonomy(Object.assign({ autonomyOn: auOn }, v)); });
+  A.on("activity", function () { if (!$("auPanel").hidden) loadActivity(); });
+
+  /* ---------- journal ---------- */
+  // Body of a journal file without its header paragraph, newest entries first for journal.md.
+  function jrBody(t, newestFirst) {
+    t = String(t || "").replace(/\r\n/g, "\n");
+    var i = t.search(/^(### |\s*[-*] )/m), body = i >= 0 ? t.slice(i).trim() : "";
+    if (newestFirst && body) body = body.split(/\n(?=### )/).reverse().join("\n\n");
+    return body;
+  }
+  function renderJournal(v) {
+    var st = v.state || {};
+    $("jrStatus").textContent = (v.on ? "" : "Switched off in atlas-settings.json. ") + (v.busy ? "Atlas is writing in its journal right now... " : v.pending ? "An entry is waiting for the chat to go quiet. " : "") +
+      v.counts.entries + " entr" + (v.counts.entries === 1 ? "y" : "ies") + ", " + v.counts.opinions + " opinion" + (v.counts.opinions === 1 ? "" : "s") + ", " + v.counts.open + " open question" + (v.counts.open === 1 ? "" : "s") + ". Last reflection: " + persWhen(st.lastReflectAt) + ". Last condensed: " + persWhen(st.lastConsolidateAt) + "." +
+      (st.failures ? " Forms refused so far: " + st.failures + (st.lastError ? " (latest: " + st.lastError + ")" : "") + "." : "") + " Folder: " + v.folder;
+    $("jrOpinions").textContent = jrBody(v.opinions) || "No opinions yet.";
+    $("jrQuestions").textContent = jrBody(v.questions) || "No open questions yet.";
+    $("jrEntries").textContent = jrBody(v.journal, true) || "No entries yet.";
+    $("jrReflect").disabled = $("jrCondense").disabled = !!v.busy || !v.on;
+    var a = $("jrActivity"); a.textContent = "";
+    (v.activity || []).forEach(function (e) { var p = document.createElement("p"); p.className = "note"; p.textContent = persWhen(e.ts) + " · " + e.text; a.appendChild(p); });
+    if (!a.firstChild) { var n = document.createElement("p"); n.className = "note"; n.textContent = "Nothing yet."; a.appendChild(n); }
+  }
+  function loadJournal() { return A.api("/api/journal").then(renderJournal).catch(function () { $("jrStatus").textContent = "Couldn't load the journal."; }); }
+  function jrPost(action) {
+    $("jrMsg").textContent = action === "reflect" ? "Reflecting..." : "Condensing...";
+    $("jrReflect").disabled = $("jrCondense").disabled = true;
+    return A.api("/api/journal", { body: { action: action } }).then(function (v) { renderJournal(v); $("jrMsg").textContent = v.message || ""; })
+      .catch(function (e) { $("jrMsg").textContent = e.message; loadJournal(); });
+  }
+  $("jrReflect").addEventListener("click", function () { jrPost("reflect"); });
+  $("jrCondense").addEventListener("click", function () { jrPost("consolidate"); });
+  A.on("journal", function () { if (!$("jrPanel").hidden) loadJournal(); });
 
   /* ---------- notes ---------- */
   var ntOpen = null;
-  function loadGoogle() {
-    A.api("/api/google/status").then(function (s) {
-      var t = !s.configured ? "Google: not set up. Add googleClientId and googleClientSecret to config.json (README section 16)."
-        : !s.connected ? "Google: ready to connect." + (s.error ? " " + s.error : "")
-        : "Google: connected." + (s.gmail ? " Gmail on." + (s.gmailModify ? " Archive on." : " Archive needs Reconnect Google.") : " Gmail NOT allowed.") + (s.calendar ? " Calendar on." : " Calendar NOT allowed.") + (s.error ? " " + s.error : "");
-      $("googleNote").textContent = t;
-      $("googleConnect").hidden = !s.configured; $("googleConnect").textContent = s.connected ? "Reconnect Google" : "Connect Google";
-      $("googleOff").hidden = !s.connected;
-    }).catch(function (e) { $("googleNote").textContent = "Google: " + e.message; });
-  }
-  $("googleConnect").addEventListener("click", function () {
-    A.api("/api/google/connect", { body: {} }).then(function (r) { window.open(r.url, "_blank", "noopener"); $("googleNote").textContent = "Finish signing in in the new tab, then come back here."; })
-      .catch(function (e) { $("googleNote").textContent = e.message; });
-  });
-  $("googleOff").addEventListener("click", function () { A.api("/api/google/disconnect", { body: {} }).then(loadGoogle); });
-  window.addEventListener("focus", function () { if (!notesPanel.hidden) loadGoogle(); });
-  function loadTodoist() {
-    A.api("/api/todoist/status").then(function (s) {
-      $("todoNote").textContent = !s.configured ? "Todoist: not connected." : s.ok ? "Todoist: connected (" + s.projects + (s.projects === 1 ? " project" : " projects") + ")." : "Todoist: " + s.error;
-    }).catch(function (e) { $("todoNote").textContent = "Todoist: " + e.message; });
-  }
   function ntMsg(t) { $("ntMsg").textContent = t || ""; }
   function loadNotes() {
     return A.api("/api/notes").then(function (r) {
@@ -513,6 +673,7 @@
   });
   A.on("devices", loadDevices);
   window.AtlasReservations.mount($("reslist"));
+  window.AtlasViews.mount({ tabs: $("viewTabs"), host: $("left"), onChange: function (v) { $("left").classList.toggle("av-other", v !== "core"); } });
 
   A.start();
 })();

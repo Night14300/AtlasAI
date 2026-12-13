@@ -72,9 +72,38 @@
     }).then(function (r) {
       if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ("Voice error " + r.status)); });
       var ms = Number(r.headers.get("X-Gen-Ms")) || 0;
-      return r.blob().then(function (b) { return { url: URL.createObjectURL(b), ms: ms }; });
+      return r.blob().then(function (b) { return { url: URL.createObjectURL(b), ms: ms, env: envelopeOf(b) }; });
     });
   }
+
+  // How loud each clip is every 30 ms, worked out from its audio data, so the hologram core can move with the voice.
+  // The sound itself still plays through a plain Audio element, so nothing here can mute or delay it.
+  var dctx = null, curEnv = null, ENV_STEP = 0.03;
+  function envelopeOf(blob) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || !blob.arrayBuffer) return Promise.resolve(null);
+      if (!dctx) dctx = new AC();
+      return blob.arrayBuffer().then(function (buf) {
+        return new Promise(function (ok, no) { dctx.decodeAudioData(buf, ok, no); });
+      }).then(function (ab) {
+        var d = ab.getChannelData(0), n = Math.max(1, Math.round(ab.sampleRate * ENV_STEP)), out = new Float32Array(Math.ceil(d.length / n)), peak = 0, i;
+        for (i = 0; i < out.length; i++) {
+          var s = 0, end = Math.min(d.length, (i + 1) * n);
+          for (var j = i * n; j < end; j++) s += d[j] * d[j];
+          out[i] = Math.sqrt(s / Math.max(1, end - i * n)); if (out[i] > peak) peak = out[i];
+        }
+        if (peak > 0) for (i = 0; i < out.length; i++) out[i] = Math.min(1, out[i] / peak * 1.1);
+        return out;
+      }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+  // 0 to 1 while a clip plays, or null when there is nothing to measure.
+  V.level = function () {
+    if (!audio || audio.paused || !curEnv) return null;
+    var i = Math.floor(audio.currentTime / ENV_STEP);
+    return i < curEnv.length ? curEnv[i] : 0;
+  };
 
   function pump() {
     if (playing) return;
@@ -88,7 +117,9 @@
       if (item.gen !== gen) { URL.revokeObjectURL(clip.url); playing = false; return pump(); }
       V.lastMs = clip.ms; V.error = ""; V.speaking = true; changed();
       var a = audio = new Audio(clip.url);
-      function done() { URL.revokeObjectURL(clip.url); if (audio === a) audio = null; playing = false; pump(); }
+      curEnv = null;
+      if (clip.env) clip.env.then(function (v) { if (audio === a) curEnv = v; });
+      function done() { URL.revokeObjectURL(clip.url); if (audio === a) { audio = null; curEnv = null; } playing = false; pump(); }
       a.onended = done; a.onerror = done;
       var pr = a.play();
       if (pr && pr.catch) pr.catch(function (e) { V.error = e && e.name === "NotAllowedError" ? "Tap anywhere on the page once, then try again, so the browser allows sound." : String(e && e.message || e); changed(); done(); });
@@ -105,7 +136,7 @@
   V.stop = function () {
     gen++; queue = [];
     if (audio) { try { audio.pause(); } catch (e) { /* ignore */ } audio = null; }
-    playing = false;
+    curEnv = null; playing = false;
     if (V.speaking) { V.speaking = false; changed(); }
   };
   V.isBusy = function () { return playing || queue.length > 0; };

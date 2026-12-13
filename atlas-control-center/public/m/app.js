@@ -100,6 +100,10 @@
   /* ---------- full access mode ---------- */
   function renderFull() { $("faBtn").textContent = A.fullAccess ? "On" : "Off"; $("faBtn").setAttribute("aria-pressed", A.fullAccess ? "true" : "false"); $("faBadge").hidden = !A.fullAccess; }
   A.on("state", renderFull); A.on("start", renderFull); renderFull();
+  // The kill switch: stops the heartbeat, self-started work sessions, journal writing and the automatic morning summary.
+  function renderAuto() { var on = A.autonomyOn !== false; $("auBtn").textContent = on ? "Stop" : "Stopped: turn on"; $("auBtn").setAttribute("aria-pressed", on ? "true" : "false"); $("auNote").textContent = on ? "Atlas works on its own every 30 minutes (heartbeat), keeps its journal and can start short work sessions. Stop stops all of it at once." : "Stopped. Atlas does nothing on its own until you turn it back on. Chat and approvals still work."; }
+  A.on("state", renderAuto); renderAuto();
+  $("auBtn").addEventListener("click", function () { var on = A.autonomyOn !== false; A.api("/api/heartbeat", { body: { action: on ? "stop" : "start" } }).then(function (v) { A.autonomyOn = v.autonomyOn; renderAuto(); }).catch(function (e) { addSys(e.message); }); });
   var wxState = { alerts: true };
   function renderWxM(v) {
     if (!v || !v.settings) return;
@@ -144,9 +148,186 @@
   A.on("link", function () { loadWs(); });
   $("faBtn").addEventListener("click", function () { A.setFullAccess(!A.fullAccess).catch(function (e) { addSys(e.message); }); });
 
+  /* ---------- restart ---------- */
+  var restarting = false;
+  function restartAtlas(force) {
+    $("rsNote").textContent = "Asking Atlas to restart.";
+    A.api("/api/restart", { body: { force: !!force } }).then(function () { restarting = true; $("rsNote").textContent = "Restarting. This page reloads when Atlas is back."; }).catch(function (e) {
+      if (e.data && e.data.needsForce) { if (window.confirm(e.message)) restartAtlas(true); else $("rsNote").textContent = "Not restarted."; }
+      else $("rsNote").textContent = e.message;
+    });
+  }
+  $("rsBtn").addEventListener("click", function () { if (window.confirm("Restart Atlas now?")) restartAtlas(false); });
+  A.on("restarting", function () { restarting = true; addSys("Atlas is restarting."); });
+  A.on("link", function (up) { if (up && restarting) location.reload(); });
+
+  /* ---------- notification manager ---------- */
+  // Its own full screen, opened from the bell. Only suggestions waiting for Add or Dismiss are listed.
+  var notifsEl = $("notifs"), nmMsg = "";
+  function setBell(n) { var c = $("bellCount"); c.hidden = !n; c.textContent = n > 9 ? "9+" : String(n || ""); $("bell").setAttribute("aria-label", "Notification manager" + (n ? ", " + n + " waiting" : "")); }
+  function nmCmd(body) { return A.api("/api/notify", { body: body }).then(function (o) { renderNm(o); return o; }).catch(function (e) { nmMsg = e.message; $("nmNote").textContent = e.message; }); }
+  function loadNm() { A.api("/api/notify").then(renderNm).catch(function () {}); }
+  function renderNm(o) {
+    setBell(o.log.length);
+    var on = $("nmOn"); on.textContent = o.on ? "On" : "Off"; on.setAttribute("aria-pressed", o.on ? "true" : "false");
+    $("nmNote").textContent = nmMsg || (o.hasToken ? (o.on ? "Sorting everything MacroDroid forwards." : "Off. Forwarded notifications are ignored.") : "Create a token, then set up Tasker or MacroDroid.");
+    var cl = $("nmAuto"); cl.textContent = o.autoClear ? "Clear spam: on" : "Clear spam: off"; cl.setAttribute("aria-pressed", o.autoClear ? "true" : "false");
+    $("nmToken").textContent = o.hasToken ? "Replace token" : "Create token";
+    if (o.endpoint) $("nmUrl").textContent = o.endpoint;
+    var log = $("nmLog"); log.innerHTML = "";
+    if (!o.log.length) { var none = document.createElement("p"); none.textContent = "Nothing needs your answer."; log.appendChild(none); }
+    o.log.forEach(function (e) {
+      var p = e.proposal || {};
+      var row = document.createElement("div"); row.className = "nm-item";
+      var head = document.createElement("strong");
+      head.textContent = e.outcome === "todo" ? "Add to Todoist: \"" + p.title + "\", due " + (p.due || "today at 7 PM") : "Add to calendar: \"" + p.title + "\" on " + p.start;
+      row.appendChild(head);
+      var body = [e.title, e.text].filter(Boolean).join(": ");
+      if (body) { var t = document.createElement("div"); t.textContent = "From " + (e.app || "an app") + ". " + body; row.appendChild(t); }
+      var meta = document.createElement("small"); meta.textContent = new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); row.appendChild(meta);
+      var btns = document.createElement("div"); btns.style.cssText = "display:flex;gap:8px;margin-top:4px";
+      ["Add", "Dismiss"].forEach(function (choice) {
+        var b = document.createElement("button"); b.type = "button"; b.className = choice === "Add" ? "btn" : "btn plain"; b.textContent = choice;
+        b.addEventListener("click", function () { btns.querySelectorAll("button").forEach(function (x) { x.disabled = true; }); nmCmd({ action: "answer", id: e.id, choice: choice }); });
+        btns.appendChild(b);
+      });
+      row.appendChild(btns);
+      log.appendChild(row);
+    });
+  }
+  $("nmOn").addEventListener("click", function () { nmCmd({ action: "settings", on: $("nmOn").getAttribute("aria-pressed") !== "true" }); });
+  $("nmAuto").addEventListener("click", function () { nmCmd({ action: "settings", autoClear: $("nmAuto").getAttribute("aria-pressed") !== "true" }); });
+  $("nmToken").addEventListener("click", function () {
+    if ($("nmToken").textContent === "Replace token" && !window.confirm("Replace the token? Tasker or MacroDroid will need the new one.")) return;
+    nmCmd({ action: "token" }).then(function (o) { if (o && o.token) { $("nmSecret").hidden = false; $("nmSecret").textContent = o.token; nmMsg = "Copy this token now. It is only shown once."; $("nmNote").textContent = nmMsg; } });
+  });
+  $("nmTest").addEventListener("click", function () { nmCmd({ action: "test" }).then(function (o) { if (o) { nmMsg = "Test sent. Result: " + o.result + ". It shows above only if it needs your answer."; $("nmNote").textContent = nmMsg; } }); });
+  function openNotifs() { nmMsg = ""; $("nmSecret").hidden = true; $("nmSecret").textContent = ""; notifsEl.hidden = false; loadNm(); }
+  $("bell").addEventListener("click", openNotifs);
+  $("nmOpen").addEventListener("click", openNotifs);
+  $("closeNotifs").addEventListener("click", function () { notifsEl.hidden = true; nmMsg = ""; $("nmSecret").hidden = true; $("nmSecret").textContent = ""; });
+  // The live update carries the waiting count, so the bell stays current without asking the PC each time.
+  A.on("notify", function (d) { if (!notifsEl.hidden) loadNm(); else if (d && typeof d.waiting === "number") setBell(d.waiting); });
+  A.on("link", function (up) { if (up) loadNm(); });
+
+  /* ---------- email clean-up: marketing senders -> checklist -> approve -> archive (same API as the PC tab) ---------- */
+  var mt = { picked: {}, view: null, timer: 0, el: $("mailtidy") };
+  function mtFmt(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function mtPickedList() { return Object.keys(mt.picked).filter(function (k) { return mt.picked[k]; }); }
+  function mtBar() {
+    var v = mt.view || {}, p = v.pending, n = mtPickedList().length, emails = 0;
+    (v.senders || []).forEach(function (s) { if (mt.picked[s.key]) emails += s.count; });
+    $("mtBar").hidden = !p && !n;
+    $("mtCount").hidden = !!p; $("mtYes").hidden = !p; $("mtNo").hidden = !p;
+    $("mtCount").disabled = !n || !v.modify;
+    $("mtCount").textContent = n ? "Archive " + n + " sender" + (n === 1 ? "" : "s") : "Archive selected";
+    if (p) {
+      $("mtConfirmText").textContent = "Archive " + mtFmt(p.n) + " inbox email" + (p.n === 1 ? "" : "s") + " from " + (p.senders.length === 1 ? p.senders[0] : p.senders.length + " senders") + "? They stay in All Mail." + (p.more ? " More match than this; only these " + mtFmt(p.n) + " would be archived." : "");
+      $("mtYes").dataset.token = p.token;
+    } else {
+      $("mtConfirmText").textContent = n ? n + " ticked (" + mtFmt(emails) + "+ emails found so far)" : "";
+      delete $("mtYes").dataset.token;
+    }
+    $("mtPicked").textContent = "";
+    Array.prototype.forEach.call($("mtList").children, function (row) { row.classList.toggle("on", !!mt.picked[row.dataset.key]); });
+  }
+  function renderMt(v) {
+    mt.view = v;
+    var st = "";
+    if (!v.ready) st = "Connect Google with Gmail first (on the PC: Notes tab).";
+    else if (v.scanning) st = v.total ? "Reading senders: " + mtFmt(v.done) + " of " + mtFmt(v.total) + " emails..." : "Searching your inbox...";
+    else if (v.error) st = v.error;
+    else if (v.last) st = v.last;
+    else if (v.scannedAt) st = "Found " + v.senders.length + " sender" + (v.senders.length === 1 ? "" : "s") + " in " + mtFmt(v.scanned) + " emails" + (v.more ? " (the newest " + mtFmt(v.scanned) + " only; search again after archiving to find more)" : "") + "." + (v.missed ? " Gmail was busy, so " + mtFmt(v.missed) + " email" + (v.missed === 1 ? " wasn't" : "s weren't") + " read and " + (v.missed === 1 ? "isn't" : "aren't") + " counted here; search again to include them. Archiving still finds every email from a sender." : "");
+    if (v.ready && !v.modify) st += (st ? " " : "") + "To archive, Atlas needs permission to change email: press Connect Google again on the PC (Notes tab).";
+    $("mtStatus").textContent = st;
+    $("mtScan").disabled = !v.ready || v.scanning;
+    $("mtScan").textContent = v.scannedAt ? "Search again" : "Find marketing senders";
+    var known = {}; v.senders.forEach(function (s) { known[s.key] = 1; });
+    Object.keys(mt.picked).forEach(function (k) { if (!known[k]) delete mt.picked[k]; });
+    var list = $("mtList"); list.textContent = "";
+    v.senders.forEach(function (s) {
+      var row = document.createElement("label"); row.className = "mtRow"; row.dataset.key = s.key; row.title = s.emails.join(", ");
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!mt.picked[s.key];
+      cb.addEventListener("change", function () {
+        mt.picked[s.key] = cb.checked;
+        if (mt.view && mt.view.pending) { mt.view.pending = null; mtCmd({ action: "cancel" }); } // ticks changed, so the old count is wrong
+        mtBar();
+      });
+      var who = document.createElement("div"); who.className = "mtWho";
+      var b = document.createElement("b"); b.textContent = s.name || s.key;
+      [[s.edu, "College", "edu"], [s.promo, "Promo", ""], [s.unsub, "Unsub", ""]].forEach(function (t) { if (t[0]) { var g = document.createElement("span"); g.className = "mtTag " + t[2]; g.textContent = t[1]; b.appendChild(g); } });
+      var sub = document.createElement("span"); sub.textContent = (s.emails.length > 1 ? s.emails.length + " addresses at " + s.domains.join(", ") : s.emails[0]) + " · " + s.subject;
+      who.appendChild(b); who.appendChild(sub);
+      if (s.otherNames && s.otherNames.length) { var al = document.createElement("span"); al.className = "mtAlso"; al.textContent = "Also as: " + s.otherNames.join(", ") + (s.moreNames ? " + " + s.moreNames + " more" : ""); who.appendChild(al); }
+      var n = document.createElement("span"); n.className = "mtN"; n.textContent = mtFmt(s.count);
+      row.appendChild(cb); row.appendChild(who); row.appendChild(n); list.appendChild(row);
+    });
+    $("mtListWrap").hidden = !v.senders.length;
+    mtBar();
+    clearTimeout(mt.timer);
+    if (v.scanning && !mt.el.hidden) mt.timer = setTimeout(loadMt, 1000);
+  }
+  function mtErr(e) { $("mtStatus").textContent = e.message; }
+  function mtCmd(body) { return A.api("/api/mailtidy", { body: body }).then(renderMt); }
+  function loadMt() { return A.api("/api/mailtidy").then(renderMt).catch(function () { $("mtStatus").textContent = "Couldn't reach Atlas."; }); }
+  $("mtOpen").addEventListener("click", function () { mt.el.hidden = false; mt.el.scrollTop = 0; loadMt(); });
+  var connPanel = $("connections"), conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "btn plain", isOpen: function () { return !connPanel.hidden; } });
+  $("connOpen").addEventListener("click", function () { connPanel.hidden = false; connPanel.scrollTop = 0; conn.open(); });
+  $("closeConn").addEventListener("click", function () { connPanel.hidden = true; conn.close(); });
+  $("closeMt").addEventListener("click", function () { mt.el.hidden = true; clearTimeout(mt.timer); });
+  $("mtScan").addEventListener("click", function () { mt.picked = {}; mtCmd({ action: "scan" }).catch(mtErr); });
+  $("mtAll").addEventListener("click", function () { ((mt.view && mt.view.senders) || []).forEach(function (s) { mt.picked[s.key] = true; }); renderMt(mt.view); });
+  $("mtNone").addEventListener("click", function () { mt.picked = {}; renderMt(mt.view); });
+  $("mtCount").addEventListener("click", function () {
+    $("mtCount").disabled = true; $("mtConfirmText").textContent = "Counting every inbox email from those senders...";
+    mtCmd({ action: "count", senders: mtPickedList() }).catch(function (e) { mtErr(e); mtBar(); });
+  });
+  $("mtYes").addEventListener("click", function () {
+    var token = $("mtYes").dataset.token; if (!token) return;
+    $("mtYes").disabled = true; $("mtConfirmText").textContent = "Archiving...";
+    mtCmd({ action: "archive", token: token }).catch(function (e) { mtErr(e); mtBar(); }).then(function () { $("mtYes").disabled = false; });
+  });
+  $("mtNo").addEventListener("click", function () { mtCmd({ action: "cancel" }).catch(mtErr); });
+
   /* ---------- settings ---------- */
   var settingsEl = $("settings");
-  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); loadGl(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+
+  // Glasses (Visor): the address, key and model to paste into Visor. The key is shown once, right after it is made.
+  function glLine(label, value, secret) {
+    var row = document.createElement("div"); row.className = "connRow"; row.style.gridTemplateColumns = "1fr auto"; row.style.alignItems = "center";
+    var info = document.createElement("div"); info.className = "connInfo";
+    var s = document.createElement("strong"); s.textContent = label; info.appendChild(s);
+    var v = document.createElement("small"); v.textContent = value; v.style.color = "var(--text)"; if (secret) v.className = "glKeyValue"; info.appendChild(v);
+    row.appendChild(info);
+    var b = document.createElement("button"); b.className = "btn plain"; b.type = "button"; b.textContent = "Copy";
+    b.addEventListener("click", function () {
+      var ok = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+      try { navigator.clipboard.writeText(value).then(ok, function () { b.textContent = "Select and copy"; }); } catch (e) { b.textContent = "Select and copy"; }
+    });
+    row.appendChild(b); return row;
+  }
+  function renderGl(v) {
+    var box = $("glInfo"); box.textContent = "";
+    if (!v) return;
+    if (v.on === false) { $("glNote").textContent = "The glasses address is turned off (glasses.on in atlas-settings.json on the PC)."; return; }
+    box.appendChild(glLine("Address (base URL)", v.address || "Turn on Tailscale on the PC first"));
+    box.appendChild(glLine("Model", v.model));
+    if (v.key) box.appendChild(glLine("Key (shown only now)", v.key, true));
+    else if (v.hasKey) { var n = document.createElement("small"); n.textContent = "A key is set" + (v.lastUsed ? "; last used " + new Date(v.lastUsed).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "; not used yet") + ". It is only shown when it is made. Make a new key if you need it again (the old one stops working)."; n.style.color = "var(--dim)"; box.appendChild(n); }
+    $("glKey").textContent = v.hasKey ? "New key" : "Make key";
+    $("glRemove").hidden = !v.hasKey;
+  }
+  function loadGl() { return A.api("/api/glasses").then(renderGl).catch(function () {}); }
+  $("glKey").addEventListener("click", function () {
+    if ($("glKey").textContent === "New key" && !confirm("Make a new key? The key Visor uses now stops working.")) return;
+    A.api("/api/glasses", { body: { action: "key" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
+  });
+  $("glRemove").addEventListener("click", function () {
+    if (!confirm("Remove the key? Visor can't reach Atlas until you make a new one.")) return;
+    A.api("/api/glasses", { body: { action: "remove" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
+  });
   $("closeSettings").addEventListener("click", function () { settingsEl.hidden = true; });
   $("clearBtn").addEventListener("click", function () { A.clear().then(function () { settingsEl.hidden = true; }); });
   // Forget this phone's pairing and every saved file, then reload so the pairing screen comes up fresh.
@@ -344,5 +525,7 @@
   }
 
   window.AtlasReservations.mount($("reslist"));
+  var appEl = document.querySelector(".app");
+  window.AtlasViews.mount({ tabs: $("viewTabs"), host: $("viewHost"), onChange: function (v) { appEl.classList.toggle("av-other", v !== "core"); } });
   A.start();
 })();

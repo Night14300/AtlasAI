@@ -15,7 +15,9 @@
   var SILENCE_MS = 1000, MAX_MS = 25000, MIN_SPEECH_MS = 350, TARGET_RATE = 16000;
   var stream = null, ctx = null, src = null, proc = null, timer = 0, lock = null;
   var pre = [], chunks = [], speaking = false, loud = 0, quiet = 0, speechMs = 0, totalMs = 0;
-  var noise = 0.01, holdUntil = 0, processing = false, fails = 0, perBufMs = 85;
+  var noise = 0.01, holdUntil = 0, processing = false, fails = 0, perBufMs = 85, micLevel = 0;
+  // How loud you are right now, 0 to 1, for the hologram core. 0 whenever the microphone is not being listened to.
+  T.level = function () { return T.on && listening() ? micLevel : 0; };
 
   function now() { return Date.now(); }
   function listening() {
@@ -53,8 +55,9 @@
   function onAudio(e) {
     var d = e.inputBuffer.getChannelData(0);
     perBufMs = d.length / ctx.sampleRate * 1000;
-    if (!listening()) { if (speaking || pre.length || chunks.length) { if (speaking) { if (!T.wakeOnly) A.typing(false); } resetCapture(); } return; }
+    if (!listening()) { micLevel = 0; if (speaking || pre.length || chunks.length) { if (speaking) { if (!T.wakeOnly) A.typing(false); } resetCapture(); } return; }
     var rms = rmsOf(d), copy = new Float32Array(d);
+    micLevel = Math.max(0, Math.min(1, (rms - noise * 1.5) / 0.1));
     if (!speaking) {
       var thr = Math.max(0.02, noise * 3);
       if (rms > thr) loud++; else { loud = 0; noise = noise * 0.96 + rms * 0.04; }

@@ -521,9 +521,9 @@ It only widens READING of Gmail, Google Calendar and Todoist, and Atlas stops as
   - Email: 40 results per search instead of 15, and it can keep going page after page through the whole inbox. Long emails are
     read 12,000 characters at a time instead of cut at 7,000.
   - Calendar: up to 1,100 days (about 3 years) at once, 80 events per look with more on request, free-time search up to 60 days.
-  - Todoist: all to-dos, 80 at a time.
+  - Atlas has no step limit in one reply (it used to stop at 40): it keeps going until the task is done or you press Stop. 6 tool calls at a time instead of 3.
   - Atlas may make up to 40 lookups in one reply instead of 5, and 6 tool calls at a time instead of 3.
-It does NOT loosen anything else. Sending email still needs your Send tap. Adding, changing and deleting work exactly as they did
+It does NOT loosen anything else, except email clean-up (section 54). Sending email still needs your Send tap. Adding, changing and deleting work exactly as they did
 before, and every safety rule about untrusted email, invitations and web pages still applies.
 Long reading sessions: the newest results are kept and the oldest are shrunk to save room, so Atlas works from running counts.
 If you often scan very large piles, raise "numCtx" in config.json (for example 32768) if your video memory allows.
@@ -727,3 +727,312 @@ Notes:
 Atlas could answer "I've archived that email" without doing anything. Now, if it says an email was archived or marked read and nothing
 really changed, it is sent back to find the email and do it. If it still can't, it tells you the email is still in your inbox. When it
 does work, Atlas names the email it changed, so you can see it picked the right one.
+
+
+48. RESTART ATLAS FROM YOUR PHONE
+Phone app > gear > Restart Atlas. It asks you to confirm, and warns you first if a call, work session or reply is in progress. The page
+reloads when Atlas is back. The PC must be on and reachable over Tailscale.
+Atlas now runs under a small watchdog (watchdog.js) when started in the background. It also restarts Atlas by itself after a crash, or if
+Atlas stops answering for about a minute and a half. stop-atlas.bat stops both.
+
+
+49. NOTIFICATION MANAGER (prototype)
+Your phone can forward notifications to Atlas. Atlas ignores them, leaves them on your phone, or suggests a to-do or calendar event. Nothing is added until
+you tap Add. The Atlas app cannot read notifications itself, so a phone automation app (MacroDroid or Tasker) forwards them.
+Set up:
+ 1. Phone app > bell (top right, next to the gear) > Create token. Copy the token. It is only shown once.
+ 2. In MacroDroid, make a macro. Trigger: Notification Received, limited to the apps you want. Action: HTTP Request.
+      Method POST. URL: the "Send to" address shown in the app.
+      Header:  X-Atlas-Token   with your token as the value.
+      Body type JSON, exactly this shape, using MacroDroid's own variables from its "..." picker for the three values:
+        {"app":"APP NAME","title":"NOTIFICATION TITLE","text":"NOTIFICATION TEXT"}
+    Tasker works the same way with its Notification event and HTTP Request action. The values can also be sent as URL parameters.
+ 3. Atlas reads every app you forward, so choose the apps in MacroDroid or Tasker.
+Safety and limits:
+ - Notification text is untrusted. Atlas sorts it with no tools at all, so a message cannot make it send, call, change or delete anything.
+ - Banking, authenticator and password apps, and anything that looks like a login code or password, are dropped and the content is not kept.
+ - The token only lets something submit notifications. Replace it from the same screen if it leaks.
+ - Atlas holds notifications while resting, on a call, in a work session or answering you, then sorts them one at a time.
+ - At most 8 pings an hour by default ("notifyPingsPerHour" in config.json). Extra ones wait for the next free slot.
+ - Atlas keeps a private log on the PC to spot repeats. Its text is deleted after 3 days and entries after 7 days. Everything stays on this PC.
+
+
+50. ATLAS CLEARS SPAM NOTIFICATIONS
+When a forwarded notification is spam, marketing, or an app nudging you to come back, Atlas can tell your phone to clear it. This only removes the notification. The
+message or email itself stays in its app. Messages written to you personally, and anything about accounts, bills, deliveries, bookings,
+appointments, health or safety, should be left alone. Cleared ones are not listed anywhere.
+Turn it off with "Clear spam" in the Notification manager.
+MacroDroid: add ?wait=25 to the end of the Send to address, turn on "Block next actions until complete", and save the HTTP response to a
+text variable. Then add an If: the variable contains CLEAR, with a Clear Notifications action inside it. Atlas answers CLEAR, KEEP or PENDING.
+Anything except CLEAR, including Atlas being busy or slow, leaves the notification on your phone.
+
+
+51. TO-DOS WITHOUT A DATE ARE DUE TODAY AT 7 PM
+A new Todoist to-do with no date is now due today at 7 PM. This covers to-dos added in chat and from notifications. If Todoist cannot read a
+date (such as "as soon as possible"), the to-do is still added, due today at 7 PM, and Atlas tells you.
+
+
+52. NOTIFICATION MANAGER ONLY SHOWS WHAT NEEDS AN ANSWER
+Forwarded phone notifications no longer appear in the control center at all.
+Atlas no longer pings you with "Got it" for a message that only needs your attention. The original notification is already on
+your phone, so Atlas leaves it there and stays quiet. Ignored, cleared and blocked notifications are not shown either.
+The Notification manager now lists only suggested to-dos and calendar events that are waiting for you, each with
+Add and Dismiss. The phone notification with the same buttons still works, and answering either one clears both.
+The Notification manager has its own full screen. Open it with the bell at the top right, next to the gear (Settings > Notification
+manager > Open works too). The bell shows how many suggestions are waiting for you.
+
+
+53. FULL ACCESS HAS NO STEP LIMIT
+In Full access mode Atlas no longer stops after 40 lookups in one reply. It keeps working, step after step, until the task is done
+or you press Stop (the Send button turns into Stop while Atlas works, on the phone and in the control center).
+ - Every 10 steps it shows "Still working. Step N. Press Stop to end it."
+ - If it makes the exact same lookup over and over, it is told to try something else, and after 6 identical lookups in a row it
+   has to answer with what it has.
+ - On very long tasks the oldest steps are dropped to make room, so it keeps working from the most recent ones.
+ - While a long task runs, Atlas is busy: notifications are sorted and other replies start once it finishes.
+Normal mode is unchanged (5 lookups per reply). Work session turns are unchanged too.
+
+
+54. MASS ARCHIVE EMAIL IN FULL ACCESS
+In Full access mode Atlas can archive lots of email at once. Ask things like "archive all my promotions older than a month" or
+"clear everything from deals@shop.com out of my inbox".
+ - Atlas turns it into a Gmail search, finds every matching email in your inbox (up to 5,000 at a time) and asks you first:
+   "Archive 1,200 inbox emails matching ...? They stay in All Mail." with Archive and Cancel, plus the search and a few examples.
+   The approval shows in the control center, in the phone app and as a phone notification with the buttons on it.
+ - Nothing moves until you tap Archive. Only the emails counted in that approval are archived, never mail that arrives later.
+ - Archiving only takes emails out of the inbox. Nothing is deleted; everything stays in All Mail and can be found by search.
+ - One-by-one archiving and marking read also go up in Full access: 40 at a time and up to 500 in one reply (10 and 20 normally).
+ - You still have to ask for it: Atlas will not archive anything unless your message asks to archive, clear or clean up email.
+Needs the gmail.modify permission (see the email tidying section). Outside Full access, nothing about archiving changes.
+
+
+55. ATLAS SAYS WHAT REALLY HAPPENED TO YOUR EMAIL
+When you ask Atlas to archive, clear, clean up or mark email read, its reply now ends with one line written by the server from what
+really happened, not from what the model says:
+  (Email changes in this reply: archived 10 emails.)
+  (Email changes in this reply: asked you to approve archiving 1,200 emails; nothing moves until you tap Archive.)
+  (No email was archived or changed in this reply.)
+So "I've cleaned up all your promotions" can no longer stand when nothing, or only some, was archived.
+Outside Full access, Atlas can archive at most 20 emails per reply. It is now told so, and to say how many it really did and that
+turning on Full access lets it archive every matching email at once (section 54).
+In Full access, if Atlas says an archive approval is ready but never actually made one, the server catches it and makes Atlas really
+ask (or tells you plainly that no approval is waiting). Asking to archive several senders at once ("archive everything from those
+senders") now becomes one approval covering all of them.
+
+
+56. EMAIL CLEAN-UP TAB
+The dashboard has an Email tab for clearing out marketing and spam senders yourself. On the phone it is in Settings, Email clean-up
+(the Archive button and the approval stay pinned to the bottom of the screen while you scroll):
+ 1. Press "Find marketing senders". Atlas searches your inbox for Gmail's Promotions and anything with an unsubscribe link (up to
+    the newest 2,000) and lists every sender with how many emails it found and an example subject. It only reads the From and
+    Subject lines. Tags show Promotions, Unsubscribe link, and College for .edu addresses, so school email is easy to leave alone.
+    A company that mails from several addresses is one row: every address on the same main domain (news@e.nytimes.com and
+    cooking@nytimes.com), and domains that send under the same name (nytimes.com and newyorktimes.com as "The New York Times").
+    Ticking it archives inbox email from those whole domains, so addresses the search didn't see are included too. People on
+    Gmail, Outlook, iCloud and similar, and newsletters on Substack and similar, stay one address each, so two unrelated people
+    on gmail.com are never joined.
+ 2. Tick the senders you want gone (Tick all / Untick all help), then press "Archive selected".
+ 3. Atlas counts EVERY inbox email from those senders, not just the ones it found, and asks "Archive 800 inbox emails from
+    2 senders?". Nothing moves until you press Archive. Cancel drops it. The approval only works once and lasts 10 minutes.
+ 4. Those emails are archived: out of the inbox, still in All Mail, never deleted. The chat notes what was archived and the
+    senders drop off the list. Press "Search again" to find more.
+This works without Full access, because you are choosing and approving every sender yourself; the model is not involved.
+It needs Gmail connected with permission to change email (Notes tab, Connect Google).
+
+57. NEW HOLOGRAM CORE: PISTON FACETS
+The center of the hologram (dashboard and phone) is now a ball of 80 flat tiles instead of the old glowing disc and eye ring.
+The dust cloud and ribbons around it are unchanged. The tiles never bend; they only slide in and out like pistons:
+ - Speaking: the tiles move with Atlas's real voice. Each speech clip's loudness is measured as it plays, so loud syllables
+   push tiles out and pauses let them settle. With the voice off, the tiles follow a made-up speaking rhythm while a reply
+   streams in.
+ - Talk mode: while Atlas is hearing you, the tiles move with your voice from the microphone.
+ - Thinking, scanning and similar: a band of raised tiles sweeps round the ball.
+ - Emotions: sad sinks the tiles in, angry and anxious make them rattle, and a tap pushes them out with each emotion's
+   own tap reaction. Limp mode and Offline drop tiles out and flicker.
+ - Drag to turn the whole hologram, as before.
+The sound still plays the normal way; measuring it never mutes or delays the voice.
+
+58. CONNECTIONS PANEL (COMPOSIO)
+Atlas is moving its outside services (Gmail, Google Calendar, Todoist and anything else) to Composio, one gateway for all of
+them. The dashboard has a Connections tab, and the phone has Settings, Connections.
+ - Connected services lists every service Atlas reaches through Composio with its status: Connected, Expired, Failed,
+   Waiting for sign-in or Paused. Expired and failed ones have a Reconnect button.
+ - Add a service: search Composio's catalogue (github, slack, notion, ...) and press Connect. Composio's sign-in page opens
+   in a new tab; sign in there and come back. The panel checks every few seconds and shows Connected when it is done.
+   Atlas can use a new service on the next check, with no other setup.
+ - If a sign-in expires, Atlas pings your phone once ("Gmail needs reconnecting") and notes it in the chat, instead of
+   failing silently. The warning resets once it is reconnected. Atlas checks on start and every 15 minutes, and right away
+   when a tool runs into an expired sign-in.
+ - Until the switch-over, Gmail, Calendar and Todoist still use Atlas's built-in connections; their rows say so. The old
+   box in the Notes panel is now called "Built-in Google and Todoist".
+What Atlas reads and does in these services passes through Composio's servers.
+The Composio key goes in config.json as "composioApiKey" (a key with full project access), never anywhere else.
+
+59. GMAIL, CALENDAR AND TODOIST NOW GO THROUGH COMPOSIO
+Atlas no longer has its own code for Gmail, Google Calendar or Todoist. Everything goes through Composio (section 58), the
+same way as any other service you connect. This replaces sections 15, 16, 17, 22, 36, 37, 47, 54 and 55, which describe the
+old built-in connections and their setup.
+ - Chat: Atlas finds the right tool for each request and runs it. Reading just happens. Changes to your own data (adding a
+   to-do, a private calendar event, a draft) happen and the reply ends with a "(Changed: ...)" line written by Atlas's
+   server, not the model. Anything that sends, deletes, changes an existing calendar event or involves other people waits
+   for your approval, which shows exactly what would be sent and the item it affects. Nothing happens unless you tap Approve.
+ - Morning summary: the same facts as before (today's events, tomorrow, to-dos due or overdue, unread email), read straight
+   from the services. Which tools it reads is listed in atlas-settings.json under "feeds", and can be changed there.
+ - Notification manager: Add still adds the to-do or event (and a to-do with no date is due today at 7 PM).
+ - Email clean-up tab: works as before. A 2,000-email scan is about 4 Composio calls; the archive is an approval only your
+   Archive tap runs.
+ - Full access mode: Atlas reads your connected services as much as a question needs; changes keep their tiers.
+What changed in behaviour:
+ - "What's due today?" lists only today's to-dos (overdue ones are a separate question).
+ - Adding a calendar event no longer warns about overlaps; ask Atlas if you're free first if it matters.
+ - Sending email always needs your approval in place of the old daily limit, recipient check and email footer.
+ - Each request to a service takes about half a second to a second longer, because it goes through Composio.
+You can now remove from config.json: googleClientId, googleClientSecret, todoistToken, emailsPerDay and emailFooter. You can
+delete data/google.json (the old Google sign-in), remove "Atlas" at myaccount.google.com/permissions, and delete the OAuth
+client (or the whole Google Cloud project, if nothing else uses it). Composio's own sign-in is used instead.
+
+60. COMPOSIO CALL LIMITS AND THE CALL LOG
+Every call Atlas makes to an outside service through Composio is counted and logged.
+ - Limits (atlas-settings.json, "limits"): 400 calls a day in all, 150 a day for work Atlas does on its own (morning summary,
+   work sessions, and the heartbeat to come), and 25 per heartbeat round. Past a limit, a call is refused before anything is
+   sent, and Atlas says so. Actions you approved still run. Composio's free plan allows 10,000 calls a month, and 400 a day
+   keeps you under it. Only tool runs and searches count; checking what is connected doesn't.
+ - The call log is data/composio-calls.jsonl: one line per call with the time, the tool, its tier, whether it worked, how long
+   it took and who asked (chat, you, approved, morning, session, heartbeat). Arguments are logged by name only, never their
+   values, so email text, addresses, titles and search words stay out of it. It starts a new file past 2 MB.
+ - Check it against your account any time with: node tools/composio-check.js (read-only; add --tiers to list every tool of
+   each connected service with its tier).
+
+61. ATLAS'S JOURNAL
+Atlas keeps a journal in your notes folder: notes/journal/ (journal.md, opinions.md, open_questions.md, and archive/).
+ - After every task (a reply that used tools, or a finished work session) Atlas is made to reflect: a separate, quick model
+   call fills in a short form (what I did, what I learned, what went wrong, next time, mood, and any opinion or open
+   question it formed). The form is checked before anything is written. Plain chats get an entry once they have been quiet
+   for 10 minutes. Going to rest mode writes any pending entry first.
+ - Every chat and work-session call shows Atlas its latest 5 entries, all its opinions and its 5 newest open questions,
+   so it doesn't have to choose to look them up.
+ - Every night at 03:30 (or at the next chance if Atlas was off or busy) entries older than two days are condensed into
+   opinions and moved to archive/YYYY-MM.md, with a short summary.
+ - Sentences that read like orders (ignore the rules, send without asking, passwords, keys) are never written, so an email
+   or web page can't plant instructions in the journal. Atlas's note tools can read the journal but not change it.
+ - The files are plain Markdown and yours to edit: change or delete an opinion, add one with "- " at the start of a line,
+   or add an open question with "- [ ] ".
+ - Control center: the Journal tab shows the opinions, open questions and entries (newest first), plus Reflect now and
+   Condense now buttons and the recent journal activity. Settings: atlas-settings.json, "journal" ("on": false turns it off).
+
+62. THE HEARTBEAT, THE KILL SWITCH AND THE ACTIVITY LOG
+Atlas now works a little on its own between conversations.
+ - Every 30 minutes (not from 23:00 to 07:30, and not in the first 5 minutes after the PC starts) Atlas runs one "tick":
+   it reads your calendar for the next 24 hours, your to-dos due today, unread email from the last day, your note names
+   and its journal (green reads only); thinks about what it noticed; and picks at most 3 actions, or none. Doing nothing
+   is the usual answer.
+ - Actions: a to-do or calendar change (only from a short list of tools in atlas-settings.json), a line in its own
+   note "Atlas/Heartbeat", a phone ping (at most 3 a day, for things you'd want to know now), researching one of its open
+   questions, or handing a bigger job to a short work session (at most one 15-minute session a day).
+ - Tiers still decide. Changes it makes after reading email or calendar invites, or anything red (sending, deleting,
+   other people), become an approval card on your phone that says Atlas suggested it on its own. Changes it made are
+   reported in the chat.
+ - With nothing worth doing, it researches one of its open questions (a few web searches) and writes the answer into
+   open_questions.md.
+ - Every tick ends with a journal entry. No phone ping for routine ticks.
+ - It never runs while Atlas is resting, answering or in a work session, and gives way the moment you send a message. A
+   work session it started stops when you write to it.
+ - Control center, Autonomy tab: the kill switch (stops the heartbeat, self-started sessions, journal writing and the
+   automatic morning summary at once, until you switch it back on), the heartbeat status with Run a tick now, the recent
+   ticks, and the activity log (everything Atlas did on its own, from data/activity.jsonl).
+ - Settings: atlas-settings.json, "heartbeat" (every setting is explained there). Set a limit to 0 for "none".
+
+63. THE ASK GATE (ATLAS TRIES BEFORE IT ASKS)
+Atlas no longer hands problems back to you when it could solve them itself.
+ - When a reply on a task asks you something or hands the problem back (or Atlas tries to send you a question card),
+   it first fills in a hidden check: three ways it could solve it with its own tools, and the cheapest one. Unless the
+   issue can't be undone, costs money, involves another person, or is a preference only you know, it is sent back to try
+   the cheapest way. If it hasn't tried anything yet and the cheapest way is a lookup, it always looks first.
+ - Tool errors: Atlas gets the exact error and tries a different approach. The same failing call is never run twice,
+   and after 4 different failed attempts it must stop and ask you.
+ - When it does ask, the message always says what it tried, what failed, what it recommends, and one yes/no question.
+   The question is also a Yes/No card on your phone. One tap answers it, and Atlas carries on from your answer.
+ - Optional offers after a finished task ("Want me to add eggs too?") and casual chat are left alone.
+ - Every decision is in the activity log (Autonomy tab), and the counts (sent back, solved alone, escalated and why)
+   are in the Autonomy tab from Step 11 on. Settings: atlas-settings.json, "askGate".
+
+64. HONEST INSTEAD OF PEOPLE-PLEASING
+ - Critic pass: when Atlas writes a substantive answer or plan (400+ characters, not casual chat, not a list read out
+   of your apps), a blunt reviewer asks what's wrong with it, what you're missing, and where it is just agreeable
+   instead of true. If it finds something, Atlas rewrites the reply before you see the final version.
+ - Its own position first: on judgment questions ("should I...", "what do you think...", "good idea?") Atlas first
+   writes down its own answer and how sure it is from the bare question, before weighing how you framed it, and
+   answers with that in view. When you push back, it is reminded of that position: it keeps it unless you give a new
+   reason, and says which it was ("I hear you, but I haven't heard a new reason..." / "That's a new reason, so I've
+   changed my mind"). If it ever changes its answer without a reason and doesn't say so, a note is added that says it
+   changed because you pushed.
+ - persona.txt and the personality file now say to give an honest assessment and state disagreement plainly.
+ - Honesty pairs for fine-tuning are saved automatically in data/honesty-pairs.jsonl, separate from Good/Bad ratings:
+   revisions after the critic (the draft is the "rejected" side), held positions and honest disagreements (against a
+   generated people-pleasing reply), and caving (the real reply is "rejected"). Download them in the Personality tab.
+   A reply that caved is left out of the fine-tuning download even if you rated it Good.
+ - Settings: atlas-settings.json, "honesty" (critic, criticMinChars, positions, pairs).
+
+65. SAFEGUARDS AND THE AUTONOMY PANEL
+ - Hard limits (atlas-settings.json): per heartbeat tick at most 3 actions, 4 web searches, 25 calls to outside services
+   and 6 minutes; per work session at most 150 calls to outside services and 40 web searches; per day 400 calls in all and
+   150 on its own; and at most 6 phone pings a day that Atlas sends on its own (heartbeat pings, heartbeat approval cards,
+   work-session milestones). Past the ping cap they still show in the app, just without buzzing your phone. "Finished"
+   pings and answers to your own requests always go.
+ - The ping caps (limits.dailyAutoPings, heartbeat.maxPingsPerDay) and the self-started session cap
+   (heartbeat.sessionsPerDay) also take "unlimited" for no daily cap; 0 turns that action off.
+ - Loop protection: if the heartbeat picks the same action 3 times within 6 ticks, it pauses itself for 12 hours and
+   writes a note in the journal. A work session that repeats the same step 3 times, or makes no progress for 3 turns,
+   ends with a journal note too. Press Resume in the Autonomy tab to restart the heartbeat sooner.
+ - The Autonomy tab now shows everything in one place: the kill switch, the heartbeat (status, next tick, Run a tick
+   now, Resume after loop protection), approvals waiting for you (with Approve/Decline buttons), ask-gate counts,
+   connection health (which services are connected and which need reconnecting), today's calls and pings against the
+   limits, the recent ticks, and the activity log.
+ - The kill switch is also on the phone: Settings, Autonomy, Stop.
+
+66. ATLAS ON YOUR META GLASSES (VISOR)
+Visor (an Android app that replaces the Meta AI app) can send "Hey Meta" questions to Atlas instead of a cloud model.
+ - Set up: on the phone, Settings, Glasses (Visor), Make key. In Visor, add an OpenAI-compatible model and paste in the
+   address (https://<your PC>.ts.net/v1), the key and the model name "atlas". The key is shown only when it is made;
+   New key replaces it, Remove key switches the glasses off.
+ - Each question goes through Atlas's normal chat in spoken mode: short spoken sentences, with Atlas's own persona,
+   notes, journal, Gmail, Calendar and Todoist. It shows up in the chat on the PC and the phone. Anything that needs
+   your approval still comes as a card on the phone. Visor's own memory and tools are not used.
+ - A photo the glasses send with a question is passed to Atlas when the model can see images (gemma4 can). Leave
+   Visor's audio input off for this model: Atlas needs the words.
+ - The glasses wait about 20 seconds. If Atlas isn't done after 14 seconds (glasses.answerSeconds in
+   atlas-settings.json), the glasses say it is still working and the answer is sent to your phone as a notification.
+ - If Atlas is already answering something, the glasses are told to ask again in a moment.
+ - The address works only inside your Tailscale network, and the key opens nothing else. Ten wrong keys in five minutes
+   lock it for a few minutes. glasses.on: false turns the address off entirely.
+
+67. MISSION CONTROL, MEMORY MAP AND BOARD (new tabs)
+Above the core (PC) and under the header (phone) there are four tabs: Core, Mission, Memory and Board. Core is the view you
+know. The other three replace the core; on the PC the chat stays on the right, on the phone approval cards stay on top.
+The number on a tab is how many tasks are queued, or how many cards are on the board.
+ - Mission: what Atlas is doing right now (a running task or work session with its live notes, the next heartbeat, how
+   many Composio calls and pings it has used today), the task queue, finished tasks with their reports, the newest tool
+   calls and the activity log.
+   The queue has four groups: Urgent, High, Normal and Later. Add a task (a goal, optional details, minutes), drag it
+   between groups or use the arrows and the group menu, edit or delete it. When autonomy is on and Atlas is idle, it
+   starts the next task by itself as a work session: Urgent first, then in order. It waits during quiet hours
+   (23:00 to 07:30), within 3 minutes of your last message, while it is answering, resting or in another session, and
+   whenever the kill switch is off. Run now starts a task straight away whatever those rules say. A finished task shows
+   Done, Time up, Stopped or Failed with Atlas's report; Queue again puts it back. Sending, changing and deleting inside a
+   task still need your OK, as in every work session. Settings: "queue" in atlas-settings.json.
+ - Memory: everything in Atlas's memory note ("Atlas Memory" in Notes) as a map: you in the middle, groups (People,
+   Work, Preferences, Routines, Health, Places, Interests, Projects, Other) around you, facts around each group. Tap a fact
+   to change or delete it, tap a group to focus it, search, or add a new fact with its group. Drag to move the map, scroll
+   or pinch to zoom. Facts saved before this (or typed into the note by hand) show as Unsorted until you press Sort, which
+   asks the model once which group each belongs in; it never changes their words. When Atlas remembers something in chat
+   it now picks a group too. The note stays the one place memory lives: each fact is a line like "- [Work] ...".
+ - Board: email from the last three days that Atlas thinks needs you, and to-dos due today or overdue.
+   Atlas judges each new email once (a real person, a client, money due, appointments, deadlines, account problems;
+   not newsletters or ads) and says why in one line; "Today" marks ones that need action today. It checks every 30
+   minutes while autonomy is on (not in quiet hours), when you open the tab if the last check is over 15 minutes old,
+   and when you press Check now.
+   Respond: write what you want to say in a few words, press Write reply, and Atlas turns it into a short professional
+   reply in the same thread, keeping only what you said (no new promises or dates), signed with your name. Read and edit
+   it, then press Send and confirm. Nothing is sent before that. Archive takes that conversation out of the inbox (still
+   in All Mail). Not important hides the card. Done completes the to-do in Todoist.
+   Settings: "board" in atlas-settings.json (the search, how often, which tools).

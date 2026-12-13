@@ -22,3 +22,7 @@ __pycache__/
 /atlas-dev-tests/config.bak*
 /atlas-dev-tests/srv.pid
 *.log
+
+# Atlas tunables (personal; written on first start)
+/atlas-control-center/atlas-settings.json
+/atlas-control-center/tier-overrides.json

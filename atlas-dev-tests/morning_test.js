@@ -3,9 +3,7 @@ function req(method,path,body){return new Promise((res,rej)=>{const d=body?JSON.
 let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?"PASS ":"FAIL ")+n+(c?"":" | "+x))};
 const hist=async()=>(await req("GET","/api/history")).json.messages;
 (async()=>{
- let r=await req("POST","/api/google/connect",{});const u=new URL(r.json.url);
- await new Promise(res=>http.get("http://127.0.0.1:4999/challenge?c="+encodeURIComponent(u.searchParams.get("code_challenge")),x=>{x.resume();x.on("end",res)}));
- await req("GET","/google/callback?code=goodcode&state="+u.searchParams.get("state"));
+ let r; for(let i=0;i<40;i++){const s=(await req("GET","/api/composio/status")).json;if(s&&s.refreshedAt)break;await sleep(500);} // services come from the fake Composio
  let m=await req("GET","/api/morning");
  ok("defaults on at 07:30, calendar + gmail connected",m.json.settings.on&&m.json.settings.time==="07:30"&&m.json.connected.calendar&&m.json.connected.gmail&&!m.json.latest,JSON.stringify(m.json));
  // settings validation
@@ -21,7 +19,6 @@ const hist=async()=>(await req("GET","/api/history")).json.messages;
   for(let i=0;i<40&&!(await req("GET","/api/morning")).json.latest;i++)await sleep(1000);
   m=await req("GET","/api/morning");
   ok("auto summary generated at the set time",m.json.latest&&m.json.latest.source==="auto",JSON.stringify(m.json.latest).slice(0,200));
-  const gl=fs.readFileSync("mock_google.log","utf8");
   ok("an auto summary lands in the chat",(await hist()).some(x=>x.role==="assistant"&&/^Good morning\. Here is /.test(x.text)),"");
   await sleep(33000);const n=(await hist()).filter(x=>/^Good morning\. Here is /.test(x.text)).length;
   ok("auto runs once a day",n===1,String(n));
@@ -29,12 +26,13 @@ const hist=async()=>(await req("GET","/api/history")).json.messages;
  // manual
  m=await req("POST","/api/morning",{action:"generate"});
  const t=m.json.latest&&m.json.latest.text||"";
- ok("manual summary has today's events with times and place",/Today's calendar\n- 9:00 AM to 9:30 AM {2}Morning standup\n- 12:00 PM to 1:00 PM {2}Lunch with Sam \(at Cafe Nero\)/.test(t),t);
- ok("tomorrow preview",/Tomorrow\n- 10:00 AM to 11:00 AM {2}Planning review/.test(t),t);
+ ok("manual summary has today's events with times and place",/Today's calendar\n- 9:00 AM {2}Morning standup\n- 12:00 PM {2}Lunch with Sam {2}Cafe Nero/.test(t),t);
+ ok("tomorrow preview",/Tomorrow\n- 10:00 AM {2}Planning review/.test(t),t);
+ ok("to-dos due today or overdue come from Todoist",/To-dos due today or overdue\n- Pay rent {2}today\n- Call mom {2}yesterday/.test(t),t);
+ ok("the summary only reads (every tool it ran is read-only)",fs.readFileSync("fake_composio.log","utf8").trim().split("\n").map(l=>JSON.parse(l)).filter(x=>x.exec).every(x=>/_(FILTER_TASKS|EVENTS_LIST|FETCH_EMAILS)$/.test(x.exec)),"");
  ok("unread email section",/Unread email from the last day\n- /.test(t),t);
  ok("model heads-up added (mock says ok)",m.json.latest.intro==="ok"&&/Here is [A-Z][a-z]+day, [A-Z][a-z]+ \d+\.\n\nok\n/.test(t),JSON.stringify(m.json.latest.intro));
  ok("no event ids leak into the text",!/\[e\d\]|\bm1\b/.test(t),t);
- const sr=fs.readFileSync("mock_google.log","utf8");
  // typed command
  const nb=(await hist()).length;
  r=await req("POST","/api/send",{text:"give me my morning summary"});await sleep(2500);

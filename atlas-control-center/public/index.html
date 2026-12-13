@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atlas · Project Pleiades</title>
+<link rel="stylesheet" href="shared/views.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap">
 <style>
 /* Layout: one-screen app. Phone portrait stacks hologram over chat; wide screens and landscape phones put them side by side. */
@@ -177,6 +178,31 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(
 .chip[aria-pressed="true"] { border-color: var(--dot); background: rgb(var(--dot-rgb) / .15); color: #fff; box-shadow: 0 0 14px rgb(var(--dot-rgb) / .25); }
 .chip:focus-visible { outline-offset: -2px; }
 .note { margin: 0; font-size: 12px; color: var(--dim); }
+/* email clean-up checklist */
+.mtList { display: grid; gap: 4px; }
+.connList { display: grid; gap: 4px; }
+.connRow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--deep); min-width: 0; }
+.connInfo { display: grid; gap: 2px; min-width: 0; }
+.connInfo small { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.connRight { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.connPill { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; padding: 2px 8px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.connPill.ok { border-color: rgb(var(--accent-rgb) / .8); color: var(--accent); }
+.connPill.bad { border-color: #e2554f; color: #ff8a84; }
+.connNote { margin: 0; font-size: 12px; color: var(--dim); }
+.connInfo small.connLegacy { color: var(--text); opacity: .75; }
+.mtRow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--deep); cursor: pointer; min-width: 0; }
+.mtRow:hover { border-color: var(--dim); }
+.mtRow.on { border-color: var(--accent); }
+.mtRow input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.mtWho { min-width: 0; display: grid; gap: 2px; }
+.mtWho b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtWho span { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtWho .mtAlso { white-space: normal; overflow-wrap: anywhere; font-style: italic; }
+.mtN { font-size: 13px; color: var(--dim); white-space: nowrap; text-align: right; }
+.mtTag { display: inline-block; margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); vertical-align: 1px; }
+.mtTag.edu { border-color: #c9a23a; color: #e3c46a; }
+.mtConfirm { padding: 10px 12px; border: 1px solid var(--accent); background: var(--deep); display: grid; gap: 8px; }
+.mtConfirm p { margin: 0; font-size: 14px; }
 
 @media (min-width: 600px) {
   .tag { font-size: 11px; }
@@ -287,6 +313,8 @@ body { background: radial-gradient(1100px 650px at 28% 38%, rgb(var(--accent-rgb
 .rform textarea { width: 100%; box-sizing: border-box; font-size: 14px; }
 .rrow { display: flex; gap: 8px; }
 .rrow button { all: unset; cursor: pointer; font-size: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--accent); }
+/* Mission, Memory and Board views replace the core in the left column */
+.left.av-other > .stage-wrap, .left.av-other > .readout, .left.av-other > .meters { display: none; }
 /* tabs */
 .chathead { gap: 0; border-bottom: 1px solid var(--line); align-items: stretch; row-gap: 0; padding-bottom: 8px; }
 .chathead select { order: 9; flex: 1 1 100%; margin: 8px 0 0; height: 34px; font-size: 13px; color: var(--dim); }
@@ -339,7 +367,8 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
   </header>
 
   <main class="layout">
-    <section class="left" aria-label="Core">
+    <section class="left" id="left" aria-label="Core">
+      <nav id="viewTabs"></nav>
       <div class="stage-wrap">
         <div class="stage" id="stage">
           <canvas id="core" role="img" aria-label="Animated holographic particle sphere that changes color and motion with Atlas's state"></canvas>
@@ -371,10 +400,14 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <button class="ghost" id="modelsBtn" type="button" aria-expanded="false">Models</button>
         <button class="ghost" id="notesBtn" type="button" aria-expanded="false">Notes</button>
         <button class="ghost" id="voiceBtn" type="button" aria-expanded="false">Voice</button>
+        <button class="ghost" id="emailBtn" type="button" aria-expanded="false">Email</button>
+        <button class="ghost" id="connBtn" type="button" aria-expanded="false">Connections</button>
         <button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button>
         <button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button>
         <button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button>
         <button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button>
+        <button class="ghost" id="jrBtn" type="button" aria-expanded="false">Journal</button>
+        <button class="ghost" id="auBtn" type="button" aria-expanded="false">Autonomy</button>
         <button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button>
       </div>
 
@@ -466,13 +499,42 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <p class="note">Atlas reads and writes these as plain .md files, so you can also open the folder in Obsidian. Deleting moves a note to the _trash folder inside it.</p>
         </div>
         <div class="group stack">
-          <h2>Connections</h2>
-          <div class="note" id="todoNote">Checking Todoist...</div>
-          <div class="note" id="googleNote">Checking Google...</div>
-          <div class="row"><button class="btn" id="googleConnect" type="button" hidden>Connect Google</button><button class="ghost" id="googleOff" type="button" hidden>Disconnect</button></div>
+          <h2>Full access</h2>
           <label class="check"><input type="checkbox" id="fullAccess"> Full access mode</label>
-          <p class="note">Off by default. When it is on, Atlas reads Gmail, Calendar and Todoist as much as a question needs, with no limit on how far back or ahead or how many emails, and does not ask first. It can only READ. Sending, adding, changing and deleting work exactly as before. A red "Full access" tag shows at the top while it is on.</p>
-          <p class="note">To connect Todoist, add your token to config.json as "todoistToken" (Todoist, Settings, Integrations, Developer) and restart Atlas.</p>
+          <p class="note">Off by default. When it is on, Atlas reads your connected services (Gmail, Calendar, Todoist and the rest) as much as a question needs, with no limit on how far back or ahead, and does not ask first. It only widens READING: changes keep their tiers, so anything that sends, deletes or involves other people still needs your approval. A red "Full access" tag shows at the top while it is on. Services are connected in the Connections tab.</p>
+        </div>
+      </div>
+
+      <div class="states" id="emailPanel" hidden>
+        <div class="group stack">
+          <h2>Email clean-up</h2>
+          <p class="note">Atlas looks through your inbox for marketing and spam senders (Gmail's Promotions, plus anything with an unsubscribe link) and lists them. Tick the ones you want gone, press Archive selected, check the number, and approve. Every inbox email from those senders is archived: out of the inbox, still in All Mail, never deleted.</p>
+          <div class="row"><button class="btn" id="mtScan" type="button">Find marketing senders</button><span class="note" id="mtStatus" role="status"></span></div>
+        </div>
+        <div class="group stack" id="mtListWrap" hidden>
+          <h2>Senders</h2>
+          <div class="row"><button class="ghost" id="mtAll" type="button">Tick all</button><button class="ghost" id="mtNone" type="button">Untick all</button><span class="note" id="mtPicked"></span></div>
+          <div class="mtList" id="mtList"></div>
+          <div class="row"><button class="btn" id="mtCount" type="button" disabled>Archive selected</button></div>
+          <div class="mtConfirm" id="mtConfirm" hidden>
+            <p id="mtConfirmText"></p>
+            <div class="row"><button class="btn" id="mtYes" type="button">Archive</button><button class="ghost" id="mtNo" type="button">Cancel</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="states" id="connPanel" hidden>
+        <div class="group stack">
+          <h2>Connected services</h2>
+          <p class="note">Atlas reaches your outside services through Composio. Connect a service here and Atlas can use it on the next check, with no other setup. What Atlas reads and does in these services passes through Composio's servers.</p>
+          <p class="note" id="connStatus" role="status">Checking...</p>
+          <div class="connList" id="connList"></div>
+          <div class="row"><button class="ghost" id="connRefresh" type="button">Check again</button></div>
+        </div>
+        <div class="group stack">
+          <h2>Add a service</h2>
+          <div class="row"><input id="connSearch" placeholder="Search, like github, slack or notion" maxlength="60" aria-label="Search services" autocomplete="off"><button class="btn" id="connGo" type="button">Search</button></div>
+          <div class="connList" id="connResults"></div>
         </div>
       </div>
 
@@ -513,6 +575,39 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <div class="group stack"><h2>Past sessions</h2><div class="stack" id="wkPast"></div></div>
       </div>
 
+      <div class="states" id="auPanel" hidden>
+        <div class="group stack">
+          <h2>Kill switch</h2>
+          <p class="note" id="auKillState">Loading...</p>
+          <div class="row"><button class="btn" id="auKill" type="button">Stop all autonomous activity</button><span class="note" id="auMsg" role="status"></span></div>
+          <p class="note">Stops at once everything Atlas does on its own: heartbeat ticks (a running one stops at its next step), work sessions it started itself, journal writing and the nightly condensing, and the automatic morning summary. Chat, your own work sessions and approvals keep working. It stays off until you switch it back on.</p>
+        </div>
+        <div class="group stack">
+          <h2>Heartbeat</h2>
+          <p class="note" id="auStatus">Loading...</p>
+          <div class="row"><button class="ghost" id="auTick" type="button">Run a tick now</button><button class="ghost" id="auResume" type="button" hidden>Resume heartbeat</button></div>
+          <p class="note">Every 30 minutes outside quiet hours, Atlas looks at your calendar, to-dos, unread email, notes and its journal, thinks about what it noticed, and picks at most 3 actions. Its own changes are reported in the chat; anything red (sending, deleting, other people) is only an approval request on your phone. With nothing worth doing it researches one of its open questions. It never runs while Atlas is resting or busy, and gives way the moment you start chatting. Settings: atlas-settings.json, "heartbeat".</p>
+        </div>
+        <div class="group stack"><h2>Waiting for your approval</h2><div class="stack" id="auApprovals"></div></div>
+        <div class="group stack"><h2>Ask gate</h2><p class="note" id="auGate">Loading...</p><p class="note">How often Atlas was stopped from handing a task back to you, solved it alone, or asked you (and why). Counts reset at midnight.</p></div>
+        <div class="group stack"><h2>Connections and limits</h2><p class="note" id="auConn">Loading...</p><p class="note" id="auUsage"></p></div>
+        <div class="group stack"><h2>Recent ticks</h2><div class="stack" id="auTicks"></div></div>
+        <div class="group stack"><h2>Activity log</h2><div class="row"><button class="ghost" id="auLogRefresh" type="button">Refresh</button></div><div class="stack" id="auLog"></div><p class="note">Everything Atlas did on its own, newest first (data/activity.jsonl).</p></div>
+      </div>
+
+      <div class="states" id="jrPanel" hidden>
+        <div class="group stack">
+          <h2>Journal</h2>
+          <p class="note" id="jrStatus">Loading...</p>
+          <div class="row"><button class="btn" id="jrReflect" type="button">Reflect now</button><button class="ghost" id="jrCondense" type="button">Condense now</button><span class="note" id="jrMsg" role="status"></span></div>
+          <p class="note">After every task (a reply that used tools, or a finished work session) Atlas fills in a short journal form; plain chats get an entry once they go quiet. The latest entries, every opinion and the newest open questions are shown to Atlas in every conversation. Each night older entries are condensed into opinions and moved to the archive. The files are plain Markdown in your notes folder, and you can edit them. Settings: atlas-settings.json, "journal".</p>
+        </div>
+        <div class="group stack"><h2>Opinions</h2><pre class="persBox" id="jrOpinions"></pre></div>
+        <div class="group stack"><h2>Open questions</h2><pre class="persBox" id="jrQuestions"></pre></div>
+        <div class="group stack"><h2>Entries</h2><pre class="persBox" id="jrEntries" style="max-height:420px"></pre></div>
+        <div class="group stack"><h2>Recent journal activity</h2><div class="stack" id="jrActivity"></div></div>
+      </div>
+
       <div class="states" id="persPanel" hidden>
         <div class="group stack">
           <h2>Personality</h2>
@@ -534,7 +629,9 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         <div class="group stack">
           <h2>Training data</h2>
           <p class="note" id="trStat">Loading...</p>
-          <div class="row"><a class="btn" id="trSft" href="/api/training-export?kind=sft" download>Download for fine-tuning</a><a class="ghost" id="trPref" href="/api/training-export?kind=preferences" download>Download good/bad pairs</a></div>
+          <div class="row"><a class="btn" id="trSft" href="/api/training-export?kind=sft" download>Download for fine-tuning</a><a class="ghost" id="trPref" href="/api/training-export?kind=preferences" download>Download good/bad pairs</a><a class="ghost" id="trHon" href="/api/training-export?kind=honesty" download>Download honesty pairs</a></div>
+          <p class="note" id="trHonStat"></p>
+          <p class="note">Honesty pairs are saved automatically and kept apart from your ratings: when the reviewer made Atlas revise a too-agreeable reply, when Atlas held its position under pushback, when it disagreed with what you seemed to want, and when it caved (that reply becomes the "rejected" side). A reply that caved is left out of the fine-tuning file even if you rated it Good, so thumbs-up data doesn't teach Atlas to flatter.</p>
           <p class="note">Press Good reply or Bad reply under any Atlas message (on the PC or the phone). On a bad reply you can type what Atlas should have said. The first file holds good replies plus your corrections, ready for LoRA fine-tuning; the second keeps good and bad examples for preference training. Ratings are saved separately from the chat, so clearing the chat does not lose them.</p>
         </div>
         <div class="group stack">
@@ -597,6 +694,8 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
 </div>
 <script src="shared/holo.js"></script>
 <script src="shared/atlas-client.js"></script>
+<script src="shared/connections-ui.js"></script>
+<script src="shared/views.js"></script>
 <script src="shared/voice.js"></script>
 <script src="shared/listen.js"></script>
 <script src="shared/reservations-ui.js"></script>
