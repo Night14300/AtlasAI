@@ -18,6 +18,8 @@ __pycache__/
 
 # Disposable test copy and test leftovers
 /atlas-test-sandbox/
+/atlas-test-sandbox-*/
+/atlas-track-reports/
 /atlas-dev-tests/atlas-control-center/
 /atlas-dev-tests/config.bak*
 /atlas-dev-tests/srv.pid

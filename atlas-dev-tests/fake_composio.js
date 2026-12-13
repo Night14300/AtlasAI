@@ -8,7 +8,9 @@ function state() { try { return JSON.parse(fs.readFileSync(process.env.ATLAS_FAK
 const connected = () => state().connected || ["todoist", "googlecalendar", "gmail"];
 
 // ---- the data
-const day = (k, h, m) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + k, h, m || 0).toISOString(); };
+// Local time with its offset, like Google Calendar returns (2026-12-13T09:00:00-08:00), not UTC.
+const pad2 = (n) => String(n).padStart(2, "0");
+const day = (k, h, m) => { const d = new Date(), x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + k, h, m || 0), off = -x.getTimezoneOffset(); return x.getFullYear() + "-" + pad2(x.getMonth() + 1) + "-" + pad2(x.getDate()) + "T" + pad2(x.getHours()) + ":" + pad2(x.getMinutes()) + ":00" + (off >= 0 ? "+" : "-") + pad2(Math.floor(Math.abs(off) / 60)) + ":" + pad2(Math.abs(off) % 60); };
 const events = () => [
   { id: "ev1", summary: "Morning standup", start: { dateTime: day(0, 9) }, end: { dateTime: day(0, 9, 30) }, status: "confirmed" },
   { id: "ev2", summary: "Lunch with Sam", location: "Cafe Nero", start: { dateTime: day(0, 12) }, end: { dateTime: day(0, 13) }, status: "confirmed" },
@@ -40,9 +42,13 @@ const TOOLS = {
   TODOIST_GET_TASK: P(["task_id"], ["task_id"], RO, "Get task"),
   TODOIST_CREATE_TASK: P(["content", "due_string", "priority"], ["content"], [], "Create task"),
   TODOIST_CLOSE_TASK: P(["task_id"], ["task_id"], [], "Close task"),
+  TODOIST_UPDATE_TASK: P(["task_id", "content", "due_string", "priority"], ["task_id"], [], "Update task"),
   TODOIST_DELETE_TASK: P(["task_id"], ["task_id"], ["destructiveHint"], "Delete task"),
   GOOGLECALENDAR_EVENTS_LIST: P(["calendarId", "timeMin", "timeMax", "singleEvents", "orderBy", "maxResults", "query"], [], RO, "List events"),
   GOOGLECALENDAR_CREATE_EVENT: P(["summary", "start_datetime", "end_datetime", "start_date", "end_date", "calendar_id", "attendees"], ["summary"], [], "Create event"),
+  GOOGLECALENDAR_UPDATE_EVENT: P(["event_id", "summary", "start_datetime", "end_datetime", "calendar_id", "location", "description"], ["event_id"], [], "Update event"),
+  GOOGLECALENDAR_PATCH_EVENT: P(["event_id", "summary", "start_time", "end_time", "calendar_id", "location", "description"], ["event_id"], [], "Patch event"),
+  GOOGLECALENDAR_FIND_EVENT: P(["query", "timeMin", "timeMax", "calendar_id"], [], RO, "Find event"),
   GOOGLECALENDAR_DELETE_EVENT: P(["event_id", "calendar_id"], ["event_id"], ["destructiveHint"], "Delete event"),
   GMAIL_FETCH_EMAILS: P(["query", "max_results", "page_token", "include_payload", "verbose"], [], RO, "Fetch emails"),
   GMAIL_LIST_MESSAGES: P(["q", "max_results", "page_token"], [], RO, "List messages"),
@@ -65,6 +71,9 @@ function run(slug, a) {
       return { data: { items: events().filter((e) => new Date(e.start.dateTime) >= from && new Date(e.start.dateTime) < to) } };
     }
     case "GOOGLECALENDAR_CREATE_EVENT": return { data: { id: "evnew", summary: a.summary } };
+    case "GOOGLECALENDAR_FIND_EVENT": { const q = String(a.query || "").toLowerCase(); return { data: { items: events().filter((e) => !q || q.split(/ +/).some((w) => w.length > 2 && e.summary.toLowerCase().indexOf(w) >= 0)) } }; }
+    case "GOOGLECALENDAR_UPDATE_EVENT": case "GOOGLECALENDAR_PATCH_EVENT": { const e = events().find((x) => x.id === a.event_id); return e ? { data: Object.assign({}, e, a.summary ? { summary: a.summary } : {}) } : { data: {}, error: "Event not found: " + a.event_id, resultType: "failed" }; }
+    case "TODOIST_UPDATE_TASK": case "TODOIST_CLOSE_TASK": { const t = tasks.find((x) => x.id === a.task_id); return t ? { data: Object.assign({}, t, a.content ? { content: a.content } : {}) } : { data: {}, error: "Task not found", resultType: "failed" }; }
     case "GMAIL_FETCH_EMAILS": {
       const q = String(a.query || "");
       if (/newer_than:3d/.test(q)) return { data: { messages: boardMail() } };
@@ -76,6 +85,9 @@ function run(slug, a) {
       return { data: { messages: /is:unread/.test(q) ? unread : unread } };
     }
     case "GMAIL_LIST_MESSAGES": {
+      // "from:sam" or "from:sam@example.com" (one sender, no brackets): the normal inbox, like Gmail search.
+      const one = String(a.q || "").match(/from:([^\s()]+)/);
+      if (one && !/from:\(/.test(String(a.q))) { const w = one[1].toLowerCase(); return { data: { messages: unread.concat(boardMail()).filter((m) => m.sender.toLowerCase().indexOf(w) >= 0).map((m) => ({ id: m.messageId, messageId: m.messageId, threadId: m.threadId || m.messageId, sender: m.sender, subject: m.subject, preview: m.messageText || m.subject })) } }; }
       const terms = (String(a.q || "").match(/from:\(([^)]*)\)/) || ["", ""])[1].split(/\s+OR\s+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
       const hit = (from) => { const addr = from.match(/<(.+)>/)[1].toLowerCase(); return terms.some((t) => t.indexOf("@") >= 0 ? addr === t : addr.endsWith("@" + t) || addr.endsWith("." + t)); };
       const ids = []; for (let i = 0; i < 1200; i++) { const m = promo(i); if (!archived.has(m.messageId) && hit(m.sender)) ids.push({ id: m.messageId }); }
@@ -91,7 +103,11 @@ function session(id) {
     sessionId: id,
     async toolkits(o) { const list = connected().map((slug) => ({ slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail" }[slug] || slug, isNoAuth: false, connection: { isActive: (state().expired || []).indexOf(slug) < 0, connectedAccount: { status: (state().expired || []).indexOf(slug) < 0 ? "ACTIVE" : "EXPIRED", id: "ca_" + slug } } })); return { items: o && o.isConnected ? list.filter((x) => x.connection.isActive) : list, cursor: undefined, totalPages: 1 }; },
     async search(p) {
-      const want = String(p.query).toLowerCase(), hits = Object.keys(TOOLS).filter((s) => (!p.toolkits || p.toolkits.indexOf(toolkitOf(s)) >= 0) && want.split(/\s+/).some((w) => w.length > 3 && s.toLowerCase().indexOf(w.replace(/s$/, "")) >= 0));
+      // Ranked roughly like Composio's search: the action word counts most (with a few synonyms), then the other words.
+      const want = String(p.query).toLowerCase(), words = want.split(/\s+/).filter((w) => w.length > 3).map((w) => w.replace(/s$/, ""));
+      const VERBS = [[/\b(delete|remove|trash|erase)/, /DELETE/], [/\b(move|reschedul|change|rename|update|edit|shift|postpone)/, /UPDATE|PATCH/], [/\b(add|create|schedul|new|book|put|block)/, /CREATE/], [/\b(done|complete|finish|close|mark|check off)/, /CLOSE/], [/\b(find|search|look)/, /FIND|FILTER|FETCH|LIST/], [/\b(list|show|what|get|check|read|any|today|tomorrow)/, /LIST|FILTER|FETCH|GET/]];
+      const score = (s) => VERBS.reduce((n, v) => n + (v[0].test(want) && v[1].test(s) ? 3 : 0), 0) + words.filter((w) => s.toLowerCase().indexOf(w) >= 0).length;
+      const hits = Object.keys(TOOLS).filter((s) => (!p.toolkits || p.toolkits.indexOf(toolkitOf(s)) >= 0) && score(s) > 0).sort((a, b) => score(b) - score(a));
       log({ search: p.query });
       return { success: true, error: null, results: [{ index: 0, useCase: p.query, primaryToolSlugs: hits.slice(0, 3), relatedToolSlugs: hits.slice(3, 6), toolkits: [] }], toolSchemas: Object.fromEntries(hits.map((s) => [s, { toolSlug: s, toolkit: toolkitOf(s), description: TOOLS[s].name, inputSchema: { properties: TOOLS[s].properties, required: TOOLS[s].required } }])), toolkitConnectionStatuses: [] };
     },

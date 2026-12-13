@@ -2,17 +2,19 @@
 # Rebuilds ../atlas-test-sandbox from the current app and tests, then optionally runs one runner there.
 #   bash sandbox.sh                rebuild only
 #   bash sandbox.sh cal_run.sh     rebuild, then run cal_run.sh inside the sandbox
+#   ATLAS_BOX=track bash sandbox.sh track_run.sh   use ../atlas-test-sandbox-track instead, so a long run (like the real-model
+#                                  test track) can go on while other tests use the normal sandbox
 # Only files git tracks (or could track) are copied, so config.json, data/ and notes/ never enter it.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 TOP=$(dirname "$HERE")
 APP="$TOP/atlas-control-center"
-BOX="$TOP/atlas-test-sandbox"
+BOX="$TOP/atlas-test-sandbox${ATLAS_BOX:+-$ATLAS_BOX}"
 BOX_APP="$BOX/atlas-control-center"
 OLD_ROOT="/tmp/claude-0/-home-claude/6d39e9b7-ea27-5798-bb1f-899f70cf5218/scratchpad/"
 
-[ "$(basename "$BOX")" = "atlas-test-sandbox" ] || { echo "Refusing: unexpected sandbox path $BOX"; exit 1; }
+[[ "$(basename "$BOX")" =~ ^atlas-test-sandbox(-[a-z0-9]+)?$ ]] || { echo "Refusing: unexpected sandbox path $BOX"; exit 1; }
 [ -f "$APP/server.js" ] || { echo "Refusing: app not found at $APP"; exit 1; }
 git -C "$TOP" rev-parse --git-dir >/dev/null
 
