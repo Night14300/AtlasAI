@@ -2195,7 +2195,11 @@ function startChat(sessionMode) {
     return f.length && t ? t + "\n\n(" + f.join(" ") + ")" : text;
   }
   // A reply about the calendar or Todoist with no lookup at all is a guess. Never let it stand.
-  function ungrounded(text, r) { return aboutCalTodo() && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !(/\?\s*$/.test(text.trim()) && text.length < 200); }
+  // A short reply that asks the person something ("What time is the meeting? I'll need that to add it.") isn't an answer
+  // about the calendar, unless it also states what is or isn't on it.
+  const STATES_SCHEDULE = /\b(?:you have|you've got|you are free|you're free|you're busy|nothing (?:on|due|scheduled)|no (?:events?|meetings?|tasks?|to-?dos?)|(?:is|are) scheduled|on your (?:calendar|list) (?:is|are))\b/i;
+  function asksOnly(text) { const t = text.replace(/\[state:[a-z]+\]/gi, "").trim(); return t.length < 250 && /\?/.test(t) && !STATES_SCHEDULE.test(t); }
+  function ungrounded(text, r) { return aboutCalTodo() && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !asksOnly(text); }
 
   function round() {
     r.raw = ""; r.rawAll = ""; r.gemmaCalls = []; r.tag = null; r.text = ""; r.got = false; r.toolCalls = [];
