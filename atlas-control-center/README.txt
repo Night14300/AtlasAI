@@ -110,13 +110,13 @@ when Atlas starts, marked as late). If no phone has notifications turned on, Atl
 ---------------------------
 Atlas can look things up on its own when a question needs it (news, hours, prices, phone numbers,
 scores, weather). Try:  "Search for the phone number of <restaurant> in <city>"  or
-"What's the weather in Menifee tomorrow?"  While it works, the hologram switches to Searching and
+"What's the weather in Juniper Flats tomorrow?"  While it works, the hologram switches to Searching and
 the status line shows what it is looking up. It also has a page reader for opening one result.
 No account is needed. By default it uses DuckDuckGo's plain search page.
   - If searches fail with a "human check" message, wait a few minutes, or add a search key to
     config.json:   "braveKey": "..."   (Brave Search API)   or   "tavilyKey": "..."   (Tavily)
     A key makes it steadier. Only one is used (Brave first).
-  - Restaurants: ask "What's the phone number for Panera Bread in Menifee?" Atlas checks several
+  - Restaurants: ask "What's the phone number for Panera Bread in Juniper Flats?" Atlas checks several
     sites and tells you which number the most sites agree on, plus the address and hours it found.
     Toll-free company numbers are ignored. Hours are unverified. If only one site lists a number, or
     sites disagree, Atlas says so. Always glance at the number before relying on it.
@@ -663,9 +663,9 @@ key), and US severe-weather alerts come from the National Weather Service (also 
   - A steady background check, every 3 hours from 6 am to 10 pm, that only speaks up when something is worth knowing: a weather
     alert, rain likely in the next 3 hours, a high of 100 F or more, a freeze, or gusts of 45 mph or more. Each is announced once
     (chat line plus phone ping). Switch it off with "Ping me about notable weather".
-Control center > Weather tab: set the place ("Menifee, CA"; it is looked up for you and the state picks the right town), units
+Control center > Weather tab: set the place ("Juniper Flats, CA"; it is looked up for you and the state picks the right town), units
 (F/C), source, the pings toggle, and see the forecast. Phone > gear > Weather: alerts on/off and Show weather.
-Default place is Menifee, CA.
+Default place is Juniper Flats, CA.
 
 About "the Google weather app": Google does not let other programs read that app, and your Google sign-in does not cover it. What
 Google offers is the Google Maps Platform Weather API, which needs an API key from a Google Cloud project with billing turned on

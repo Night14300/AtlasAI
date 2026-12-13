@@ -1087,7 +1087,7 @@ const WEB_TOOLS = [{
   function: {
     name: "web_search",
     description: "Search the web. Use for anything current or outside your own knowledge: news, prices, opening hours, phone numbers, addresses, sports, weather, facts you are not sure of. Write a short, specific query.",
-    parameters: { type: "object", properties: { query: { type: "string", description: "The search query, for example: Cheesecake Factory Temecula phone number" } }, required: ["query"] }
+    parameters: { type: "object", properties: { query: { type: "string", description: "The search query, for example: Cheesecake Factory Juniper Flats phone number" } }, required: ["query"] }
   }
 }, {
   type: "function",
@@ -1106,7 +1106,7 @@ WEB_TOOLS.push({
       type: "object",
       properties: {
         name: { type: "string", description: "Restaurant name, for example Panera Bread" },
-        city: { type: "string", description: "City and state, for example Menifee, CA. Ask the person if you do not know." }
+        city: { type: "string", description: "City and state, for example Juniper Flats, CA. Ask the person if you do not know." }
       },
       required: ["name"]
     }

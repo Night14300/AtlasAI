@@ -6,7 +6,7 @@ http.createServer((q,r)=>{const u=new URL(q.url,"http://x");const send=(c,o)=>{r
  fs.appendFileSync(LOG,JSON.stringify({path:u.pathname,q:Object.fromEntries(u.searchParams),ua:q.headers["user-agent"]})+"\n");
  const S=scn();
  if(u.pathname==="/geo/search"){const n=u.searchParams.get("name");
-  if(/menifee/i.test(n))return send(200,{results:[{name:"Menifee",admin1:"New South Wales",country:"Australia",country_code:"AU",latitude:-33.1,longitude:151.1,timezone:"Australia/Sydney"},{name:"Menifee",admin1:"California",country:"United States",country_code:"US",latitude:33.6797,longitude:-117.1856,timezone:"America/Los_Angeles"}]});
+  if(/juniper flats/i.test(n))return send(200,{results:[{name:"Juniper Flats",admin1:"New South Wales",country:"Australia",country_code:"AU",latitude:-33.1,longitude:151.1,timezone:"Australia/Sydney"},{name:"Juniper Flats",admin1:"California",country:"United States",country_code:"US",latitude:35.1234,longitude:-118.4567,timezone:"America/Los_Angeles"}]});
   if(/boston/i.test(n))return send(200,{results:[{name:"Boston",admin1:"Massachusetts",country:"United States",country_code:"US",latitude:42.36,longitude:-71.06,timezone:"America/New_York"}]});
   return send(200,{});}
  if(u.pathname==="/meteo/forecast"){const f=u.searchParams.get("temperature_unit")==="fahrenheit",T=c=>f?Math.round(c*9/5+32):c,now=new Date();now.setMinutes(0);

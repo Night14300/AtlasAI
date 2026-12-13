@@ -37,15 +37,15 @@ function create(o) {
     });
   }
 
-  const S = () => Object.assign({ place: "Menifee, CA", lat: 33.68, lon: -117.19, units: "imperial", provider: "open-meteo", alerts: true }, settings() || {});
+  const S = () => Object.assign({ place: "Juniper Flats, CA", lat: 35.12, lon: -118.46, units: "imperial", provider: "open-meteo", alerts: true }, settings() || {});
   const imperial = (s) => (s || S()).units !== "metric";
   const tU = (s) => (imperial(s) ? "°F" : "°C"), wU = (s) => (imperial(s) ? "mph" : "km/h");
   const rnd = (x) => (x == null || isNaN(x) ? null : Math.round(Number(x)));
 
-  // "Menifee, CA" -> best match. The geocoder wants just the city name, so the state or country part picks among the matches.
+  // "Juniper Flats, CA" -> best match. The geocoder wants just the city name, so the state or country part picks among the matches.
   async function geocode(text) {
     const parts = String(text || "").split(",").map((x) => x.trim()).filter(Boolean);
-    if (!parts.length) throw new Error("Type a city, like \"Menifee, CA\".");
+    if (!parts.length) throw new Error("Type a city, like \"Juniper Flats, CA\".");
     const hint = (parts[1] || "").toLowerCase(), hintFull = (STATES[(parts[1] || "").toUpperCase()] || "").toLowerCase();
     const j = await getJson(B.geo() + "/search?name=" + encodeURIComponent(parts[0]) + "&count=10&language=en&format=json");
     const r = (j && j.results) || [];
