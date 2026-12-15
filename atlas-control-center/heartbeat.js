@@ -133,7 +133,7 @@ module.exports = function createHeartbeat(o) {
       const old = seen[f.title];
       let r;
       if (old && Date.now() - old.at < feedMs()) r = { lines: old.lines, cached: true };
-      else { r = await o.feeds.read(f, d, "heartbeat", t.id); if (r.skipped) continue; seen[f.title] = { at: Date.now(), lines: r.lines }; t.calls++; }
+      else { r = await o.feeds.read(f, d, "heartbeat", t.id); if (r.skipped) continue; seen[f.title] = { at: Date.now(), lines: r.lines, rows: r.error ? null : r.rows, toolkit: tk, error: r.error || "" }; t.calls++; }
       if (!o.trusted(tk)) untrusted = true; // email and calendar hold other people's text
       const marked = r.lines.map((l) => { const isNew = l !== f.empty && fresh(f.title, l); if (isNew) t.newItems.push(f.title + ": " + l); return "  " + (isNew ? "[new] " : "") + l; });
       parts.push(f.title + (r.cached ? " (as of " + Math.round((Date.now() - old.at) / 60000) + " min ago)" : "") + ":\n" + marked.join("\n"));
@@ -406,5 +406,25 @@ module.exports = function createHeartbeat(o) {
       loopPausedUntil: st.loopPausedUntil > Date.now() ? st.loopPausedUntil : 0, loopReason: st.loopPausedUntil > Date.now() ? st.loopReason : ""
     };
   }
-  return { maybeTick, beatMs, tick, view, resume, isBusy: () => busy, inQuiet, THINK_SCHEMA, DECIDE_SCHEMA, CURIOUS_SCHEMA };
+  // The glasses HUD reads the same feed snapshots the heartbeat saw (no extra calls to outside services). refreshFeeds reads
+  // only the feeds older than feedsEveryMinutes, as GREEN reads with source "hud", and shares the result with the next tick.
+  function seenFeeds() { const out = {}; Object.keys(seen).forEach((k) => { out[k] = Object.assign({}, seen[k]); }); return out; }
+  let refreshing = null;
+  function refreshFeeds() {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      const d = now();
+      for (const f of S().feeds || []) {
+        const tk = String(f.slug || "").split("_")[0].toLowerCase();
+        if (!o.connected(tk)) continue;
+        const old = seen[f.title];
+        if (old && Date.now() - old.at < Math.max(feedMs(), 60000)) continue;
+        const r = await o.feeds.read(f, d, "hud").catch((e) => ({ error: e.message, lines: [] }));
+        if (r.skipped) continue;
+        seen[f.title] = { at: Date.now(), lines: r.lines || [], rows: r.error ? null : r.rows, toolkit: tk, error: r.error || "" };
+      }
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  return { maybeTick, beatMs, tick, view, resume, isBusy: () => busy, inQuiet, seenFeeds, refreshFeeds, told: () => toldRecently().slice(), THINK_SCHEMA, DECIDE_SCHEMA, CURIOUS_SCHEMA };
 };

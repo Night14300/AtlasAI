@@ -1239,3 +1239,70 @@ top of the PC's Health panel (with a Restart button beside it).
    until you switch it on. Switching off asks first, and asks again if a call, a reply or a work session is running.
  - The Autonomy switch is separate: it only stops what Atlas does on its own; this one stops Atlas entirely.
 Test: bash ../atlas-dev-tests/sandbox.sh power_run.sh
+
+82. ATLAS ON THE META RAY-BAN DISPLAY (GLASSES HUD) - ATLAS SIDE
+The Atlas side of the glasses HUD. The Android app that puts it on the glasses (Meta's Wearables Device Access Toolkit)
+comes next; until then these addresses can be tried with the key. They use the same glasses key as Visor (phone Settings,
+Glasses, Make key) and work over Tailscale only.
+ - GET /hud/feed: one snapshot with the clock, weather, a briefing, notifications and Atlas's health.
+ - GET /hud/frame.svg?tab=dashboard|health&design=core|frame|arc|glance&sel=N: the screen itself, 600 x 600, exactly what
+   the glasses show. Black is see-through on the glasses, so only the orange and white parts are seen. sel highlights
+   the Nth notification. The control center can look at it too: /api/hud/frame.svg (no key needed on the PC).
+ - GET /hud/events: a stream that says when the HUD changed, so the app only redraws then.
+ - POST /hud/answer {ping, choice}: approve or decline (or answer) from the glasses. Logged in the activity log.
+ - Dashboard tab: the time, weather, the briefing and notifications. Health tab: status (HEALTHY / RESTING / NO MODEL /
+   OFFLINE), the current task (and the heartbeat step), the countdown to the next heartbeat, autonomy minutes used today.
+ - Notifications, in this order: approvals and questions waiting on you, events in the next two hours and reminders
+   due within the hour, overdue to-dos, unread email, Atlas's own heads-ups from the last six hours, then later events
+   and to-dos due today. Email shows the sender's name, not the address.
+ - Calendar, to-dos and email come from the same snapshots the heartbeat reads. While the glasses are watching, they are
+   refreshed at most every heartbeat.feedsEveryMinutes (default 15), read-only, and count toward the daily limit for
+   calls Atlas makes on its own.
+ - The briefing: one or two sentences about right now. Code writes it from the facts straight away; when Atlas is idle
+   and the glasses are watching, Atlas rewrites it in its own words (at most every hud.briefingMinutes, and only from
+   those facts). If the facts change, the code version shows until Atlas rewrites it, so it is never out of date.
+ - Settings (atlas-settings.json, hud): on, design, allowAnswers (false = the glasses can only look), briefingMinutes,
+   briefingMaxAgeMinutes, briefingChars, maxNotes, watchMinutes.
+Test: bash ../atlas-dev-tests/sandbox.sh hud_run.sh
+
+83. ATLAS'S BRAIN (THE MEMORY TAB)
+The Memory tab is now Atlas's brain: memories Atlas writes itself, in its own words and from its own point of view, and
+the connections it makes between them. Each dot is a memory (a "neuron"), each line a connection, with Atlas's reason.
+ - The view: a 3D constellation that turns slowly. Drag to turn it, scroll or pinch to zoom. Brighter dots are stronger
+   memories, thicker lines stronger connections; dots further back are smaller and dimmer. Colour shows the kind:
+   white = fact, orange = feeling, amber = lesson, hollow ring = question, glowing white = about Atlas itself.
+ - Tap (or hover on the PC) a memory to read it: its kind, area, strength, age and its strongest connections.
+   Tapping also shows the memory being recalled: a signal runs out along its connections.
+ - That's wrong: say what's wrong and Atlas rewrites the memory. Delete (tap twice) removes it. Only Atlas adds
+   memories and connections; you can't add them by hand.
+ - Growth: after the same conversations, tasks and work sessions the journal reflects on (the next time Atlas is idle,
+   so it never slows a reply), Atlas looks at what happened and the memories it brings to mind, then adds at most brain.maxNewPerGrowth new memories (often none), links them,
+   and strengthens the ones that mattered. A memory that says almost the same as one it has strengthens that one
+   instead. Growth follows the journal: with the journal or autonomy switched off, the brain doesn't grow.
+ - Recall: when you write, your last two messages light up the memories that share their words, and the activation
+   spreads along connections (weaker each hop). Those come first in what Atlas sees, then its strongest memories, up to
+   brain.promptChars. Recalled memories, and connections between memories recalled together, get a little stronger.
+   While the Memory tab is open you see each recall as signals running through the brain.
+ - Time: each night, memories and connections Atlas hasn't used fade a little (half-life brain.halfLifeDays, never
+   below brain.floor); weak connections over two weeks old are let go; then Atlas looks for new connections among its
+   newest memories. Memories are never deleted by time.
+ - Your old memories: the first time Atlas is idle, it rewrites every fact in the "Atlas Memory" note as a memory in its
+   own words and links them. The note is kept as a backup and isn't changed. From then on the brain replaces the note
+   in what Atlas reads. "Remember that..." still writes to the note too, and the new memory appears in the brain at once
+   (in your words, until Atlas rewords it when idle); forget and update_memory change the brain as well.
+ - Never kept: anything that looks like a password, code, or card or account number, and the name Auren.
+ - Settings (atlas-settings.json, brain): on (false = no growth, and Atlas reads the note again), maxNewPerGrowth,
+   maxLinksPerNeuron, recallShown, promptChars, halfLifeDays, linkHalfLifeDays, floor, pruneBelow, maxNeurons.
+ - Saved in data/brain.json. Changes are in the activity log. /api/brain (GET; POST {action: delete|correct|upkeep}).
+Test: bash ../atlas-dev-tests/sandbox.sh brain_run.sh
+
+84. NO STAGE DIRECTIONS IN REPLIES
+Atlas no longer writes things like "(Smiling widely)", "(Eyes bright)" or "*nods*". Its core already shows how it feels,
+and the prompt now says so (the emotional display is "your glowing core", not "a face") and asks for no descriptions of
+expression or body language.
+ - If one still slips through, it is taken out before the reply is shown, spoken or replayed to Atlas as past chat
+   (asides.js). Only short asides (six words or fewer) about expression or body language go, such as smiling, beaming,
+   laughing, nodding, sighing, eyes, face or "warmly". Ordinary brackets like "(due today)" and *emphasis* stay.
+ - While a reply is still appearing, a half-written aside is hidden so it never flashes on screen.
+ - Old replies in the chat keep their text as it was; only what Atlas sees of them is cleaned.
+Test: bash ../atlas-dev-tests/sandbox.sh asides_run.sh

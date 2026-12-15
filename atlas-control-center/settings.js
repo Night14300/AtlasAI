@@ -146,6 +146,31 @@ const DEFAULTS = {
                                   // Atlas is still working, and the finished answer goes to your phone instead
     lateToPhone: true             // send an answer that missed the glasses to the phone as a notification
   },
+  // The glasses HUD (hud.js, README 82): what the Meta Ray-Ban Display app shows. It uses the glasses key above.
+  hud: {
+    on: true,                     // false: every /hud address refuses
+    design: "core",               // core, frame, arc or glance
+    allowAnswers: true,           // approvals and questions can be answered on the glasses (Approve / Decline)
+    briefingMinutes: 10,          // after the facts change, Atlas rewrites the briefing at most this often (code writes it meanwhile)
+    briefingMaxAgeMinutes: 60,    // an unchanged briefing is rewritten after this long
+    briefingChars: 150,           // longest briefing
+    maxNotes: 8,                  // notifications sent to the glasses (the rest are counted)
+    watchMinutes: 10              // the HUD counts as watched this long after the app last asked; only then are feeds refreshed
+  },
+  // Atlas's brain (brain.js, README 83): memories Atlas writes itself and the links it makes. It grows after the same
+  // experiences the journal reflects on, recalls by spreading activation, and fades what isn't used (never deletes).
+  brain: {
+    on: true,                     // false: no growth, and the prompt uses the old memory note again
+    maxNewPerGrowth: 3,           // new memories one experience can add
+    maxLinksPerNeuron: 4,         // links a new memory can make when it's added
+    recallShown: 12,              // memories the conversation can light up for the prompt
+    promptChars: 3500,            // memory text in the prompt (lit-up memories first, then the strongest)
+    halfLifeDays: 60,             // an unused memory's strength halves toward the floor this often
+    linkHalfLifeDays: 45,         // the same for links
+    floor: 0.1,                   // a memory never fades below this
+    pruneBelow: 0.06,             // links weaker than this (and over two weeks old) are dropped
+    maxNeurons: 3000
+  },
   // Mission Control's task queue (tasks.js). With autonomy on, Atlas starts the next queued task as a work session when
   // it is idle: highest group first (urgent, high, normal, later). Run now in the tab starts one whatever these say.
   queue: {

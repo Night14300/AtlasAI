@@ -17,7 +17,7 @@ const fs = require("fs");
 
 const short = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n || 160);
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
-const AUTO = { auto: true, heartbeat: true, morning: true, session: true }; // work Atlas does without someone waiting on it
+const AUTO = { auto: true, heartbeat: true, morning: true, session: true, hud: true }; // work Atlas does without someone waiting on it
 
 module.exports = function createUsage(o) {
   // o.countsFile, o.logFile, o.settings() -> limits section, o.scrub(text) -> text without secrets

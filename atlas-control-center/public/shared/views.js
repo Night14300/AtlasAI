@@ -1,7 +1,7 @@
 /* Mission Control, Memory map and Board: the tabs next to the core, shared by the control center and the phone app.
    AtlasViews.mount(o) builds the tab strip and the three panes. o: { tabs: element for the tab strip, host: element the panes go
    in, core: elements that make up the core view (hidden while another tab shows), onChange(name) }.
-   Everything shown comes from /api/mission, /api/memory and /api/board, and live events refresh it. Email and fact text is
+   Everything shown comes from /api/mission, /api/brain and /api/board, and live events refresh it. Email and memory text is
    always put on the page as text, never as HTML. */
 (function () {
   "use strict";
@@ -185,282 +185,216 @@
     };
   }
 
-  /* ---------------- Memory map ---------------- */
-  var SVGNS = "http://www.w3.org/2000/svg";
-  function sv(tag, attrs) { var e = document.createElementNS(SVGNS, tag); Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); }); return e; }
-  // One colour per group, used on the map, the chips and the list.
-  var HUES = { People: "#ff7a45", Work: "#4fb3e8", Preferences: "#b48cff", Routines: "#58d68d", Health: "#ff5d73", Places: "#ffcc4d", Interests: "#3fe0d0", Projects: "#7aa2ff", Other: "#9fb3c1", Unsorted: "#6b7f8c" };
-  function hue(c) { return HUES[c] || "#9fb3c1"; }
-  // Fact labels: up to two lines, broken at words.
-  var LINE = 24;
-  function lines(t) {
-    var words = String(t).split(/\s+/), out = [""];
-    for (var i = 0; i < words.length; i++) {
-      var w = words[i], cur = out[out.length - 1];
-      if (!cur) out[out.length - 1] = w.length > LINE ? w.slice(0, LINE - 1) + "…" : w;
-      else if ((cur + " " + w).length <= LINE) out[out.length - 1] = cur + " " + w;
-      else if (out.length < 2) out.push(w.length > LINE ? w.slice(0, LINE - 1) + "…" : w);
-      else { out[1] = (out[1].length > LINE - 2 ? out[1].slice(0, LINE - 2) : out[1]) + "…"; break; }
-    }
-    return out;
-  }
-  var CH = 10.2, LH = 24; // label character width and line height in map units (19px text)
+  /* ---------------- Memory: Atlas's brain (brain.js, README 83) ----------------
+     A 3D constellation drawn on a canvas: each dot is a memory Atlas wrote, each line a link it made. It turns slowly;
+     drag to turn it, scroll or pinch to zoom, tap a dot to read it. Live "brain" events show recalls as signals running
+     along the links. The person can delete a memory or tell Atlas what's wrong with it (Atlas rewrites it). */
+  var BR_OR = [255, 122, 40], BR_COL = { fact: [217, 230, 238], feeling: [255, 122, 40], lesson: [255, 192, 112], question: [217, 230, 238], self: [255, 255, 255] };
+  var BR_TYPE = { fact: "Fact", feeling: "Feeling", lesson: "Lesson", question: "Question", self: "About me" };
+  function rgba(c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.max(0, Math.min(1, a)).toFixed(3) + ")"; }
   function Memory(pane) {
-    var data = null, sel = null, hub = null, query = "", view = { x: 0, y: 0, k: 1 }, fresh = true;
-    var err = el("p", "av-err"), grid = el("div", "av-memgrid"), left = el("div"), right = el("div");
-    pane.appendChild(el("h3", "av-h", "What Atlas knows about you"));
-    pane.appendChild(el("p", "av-sub", "Every fact in Atlas's memory, grouped. Tap a fact to change or delete it, tap a group to focus it, or add one below. Atlas reads this in every conversation."));
-    var chips = el("div", "av-chips"); chips.setAttribute("role", "toolbar"); chips.setAttribute("aria-label", "Groups");
-    pane.appendChild(err); pane.appendChild(chips); pane.appendChild(grid); grid.appendChild(left); grid.appendChild(right);
-    var wrap = el("div", "av-mapwrap"), svg = sv("svg", { class: "av-map", viewBox: "-500 -500 1000 1000", role: "img", "aria-label": "Memory map" });
-    var defs = sv("defs");
-    defs.innerHTML = '<filter id="avGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
-      '<radialGradient id="avCore"><stop offset="0" stop-color="#ffd9b8"/><stop offset=".35" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".08"/></radialGradient>';
-    svg.appendChild(defs);
-    var gBack = sv("g", { class: "back" }), gEdges = sv("g"), gNodes = sv("g"), world = sv("g");
-    world.appendChild(gBack); world.appendChild(gEdges); world.appendChild(gNodes); svg.appendChild(world);
-    var tools = el("div", "av-maptools"), tip = el("div", "av-tip"), hud = el("div", "av-hud");
-    tools.appendChild(btn("+", "plain icon", function () { zoom(1.25); }, "Zoom in")); tools.appendChild(btn("−", "plain icon", function () { zoom(0.8); }, "Zoom out")); tools.appendChild(btn("⟲", "plain icon", function () { view = { x: 0, y: 0, k: 1 }; hub = null; apply(); draw(); paintList(); paintChips(); }, "Reset view"));
-    wrap.appendChild(svg); wrap.appendChild(hud); wrap.appendChild(tools); wrap.appendChild(tip); left.appendChild(wrap);
-    // editor
-    var ed = el("div", "av-panel av-editor"), edTitle = el("h3", "av-h", "Add a memory");
-    var edText = el("textarea"); edText.rows = 3; edText.maxLength = 300; edText.placeholder = "A fact about you, like: My sister Ana lives in Denver"; edText.setAttribute("aria-label", "Memory text");
-    var edCat = el("select"); edCat.setAttribute("aria-label", "Group");
-    var edSave = btn("Add"), edDel = btn("Delete", "danger"), edNew = btn("New", "plain"), edSort = btn("Sort unsorted", "plain");
-    var r = el("div", "av-row"); r.appendChild(edCat); r.appendChild(edSave); r.appendChild(edDel); r.appendChild(edNew);
-    ed.appendChild(edTitle); ed.appendChild(edText); ed.appendChild(r);
-    var search = el("input"); search.type = "search"; search.placeholder = "Search memories"; search.setAttribute("aria-label", "Search memories");
-    var tools2 = el("div", "av-row"); search.className = "av-grow"; tools2.appendChild(search); tools2.appendChild(edSort);
-    var list = el("div", "av-mlist");
-    right.appendChild(ed); right.appendChild(tools2); right.appendChild(list);
+    var data = null, nodes = [], byId = {}, edges = [], pulses = [], hover = null, pinned = null, raf = 0, last = 0, clock = 0, lastThink = -10;
+    var cam = { yaw: 0.6, pitch: -0.32, dist: 1, held: 0 }, W = 600, H = 480, drag = null, pts = {}, shownV = -1;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var err = el("p", "av-err");
+    pane.appendChild(el("h3", "av-h", "Atlas's brain"));
+    pane.appendChild(el("p", "av-sub", "Memories Atlas wrote itself, in its own words, and the connections it made between them. It grows after conversations and tasks, and what Atlas doesn't use slowly fades. Tap a memory to read it, delete it, or tell Atlas what's wrong."));
+    pane.appendChild(err);
+    var working = el("p", "av-sub av-brainwork"); working.hidden = true; pane.appendChild(working);
+    var stage = el("div", "av-brain"), cv = el("canvas"), ctx = cv.getContext("2d");
+    cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "Atlas's brain: memories as dots, connections as lines");
+    var hud = el("div", "av-bhud"), think = el("div", "av-bthink"), card = el("div", "av-bcard"), legend = el("div", "av-blegend"), empty = el("div", "av-bempty");
+    [["fact", "Fact"], ["feeling", "Feeling"], ["lesson", "Lesson"], ["question", "Question"], ["self", "About itself"]].forEach(function (x) { var s = el("span"), i = el("i", "t-" + x[0]); s.appendChild(i); s.appendChild(document.createTextNode(x[1])); legend.appendChild(s); });
+    stage.appendChild(cv); stage.appendChild(hud); stage.appendChild(think); stage.appendChild(empty); stage.appendChild(card); stage.appendChild(legend);
+    pane.appendChild(stage);
+    card.hidden = true; empty.hidden = true;
 
-    function showErr(e) { err.textContent = e.message; }
-    function send(body, b, doing) { err.textContent = ""; return act("/api/memory", body, b, doing).then(function (v) { render(v); return v; }).catch(function (e) { showErr(e); throw e; }); }
-    function load() { return A.api("/api/memory").then(render).catch(showErr); }
-    function paintEd() { ed.style.setProperty("--g", hue(edCat.value)); }
-    function pick(f) {
-      sel = f ? f.id : null;
-      edTitle.textContent = f ? "Edit memory" : "Add a memory";
-      edText.value = f ? f.text : ""; edSave.textContent = f ? "Save" : "Add"; edDel.hidden = !f;
-      edCat.value = f ? f.category : (hub || "Other"); paintEd();
-      draw(); paintList();
-      if (f) edText.focus();
-    }
-    function focusHub(c) { hub = hub === c ? null : c; draw(); paintList(); paintChips(); if (!sel) { edCat.value = hub || "Other"; paintEd(); } }
-    edCat.addEventListener("change", paintEd);
-    edNew.addEventListener("click", function () { pick(null); edText.focus(); });
-    edSave.addEventListener("click", function () {
-      if (edText.value.trim().length < 3) { edText.focus(); return; }
-      var body = sel ? { action: "edit", id: sel, text: edText.value, category: edCat.value } : { action: "add", text: edText.value, category: edCat.value };
-      send(body, edSave, "Saving").then(function () { if (!sel) edText.value = ""; else pick(null); }).catch(function () {});
-    });
-    edDel.addEventListener("click", function () {
-      if (!sel) return;
-      if (!edDel.dataset.sure) { edDel.dataset.sure = "1"; edDel.textContent = "Sure?"; setTimeout(function () { delete edDel.dataset.sure; edDel.textContent = "Delete"; }, 3000); return; }
-      send({ action: "delete", id: sel }, edDel).then(function () { pick(null); }).catch(function () {});
-    });
-    edSort.addEventListener("click", function () { send({ action: "sort" }, edSort, "Sorting").then(function (v) { if (v.message) tip.textContent = v.message; }).catch(function () {}); });
-    search.addEventListener("input", function () { query = search.value.trim().toLowerCase(); draw(); paintList(); });
+    function showErr(e) { err.textContent = e ? e.message : ""; }
+    function load() { return A.api("/api/brain").then(render).catch(showErr); }
+    var kind = function (n) { return n.type === "self" ? "self" : n.type; };
 
-    // layout: you in the middle, each group a hub on a ring, its facts fanned out beyond it; a short pass keeps labels apart
-    var pos = {}, R = 0, box = { x0: -300, x1: 300, y0: -300, y1: 300 };
-    function labelBox(p) { var w = 22 + p.w, h = p.lines * LH + 12; return p.right ? { x0: p.x - 12, x1: p.x + w, y0: p.y - h / 2, y1: p.y + h / 2 } : { x0: p.x - w, x1: p.x + 12, y0: p.y - h / 2, y1: p.y + h / 2 }; }
-    function layout(facts, cats) {
-      var used = cats.filter(function (c) { return facts.some(function (f) { return f.category === c; }); });
-      var nodes = [];
-      R = used.length > 1 ? 190 + used.length * 30 : 0;
-      used.forEach(function (c, i) {
-        var a = (i / used.length) * Math.PI * 2 - Math.PI / 2, hx = Math.cos(a) * R, hy = Math.sin(a) * R;
-        pos["hub:" + c] = { x: hx, y: hy, a: a };
-        var mine = facts.filter(function (f) { return f.category === c; });
-        mine.forEach(function (f, j) {
-          var spread = Math.min(Math.PI * 1.5, 0.4 + mine.length * 0.32), b = a + (mine.length > 1 ? (j / (mine.length - 1) - 0.5) * spread : 0), d = 130 + (j % 2) * 60;
-          var p = pos[f.id] && pos[f.id].c === c ? pos[f.id] : { x: hx + Math.cos(b) * d, y: hy + Math.sin(b) * d };
-          var ls = lines(f.text);
-          p.hx = hx; p.hy = hy; p.c = c; p.lines = ls.length; p.w = Math.max.apply(null, ls.map(function (s) { return s.length; })) * CH; p.right = Math.cos(b) >= -0.15;
-          pos[f.id] = p; nodes.push(p);
-        });
-      });
-      for (var it = 0; it < 140; it++) {
-        for (var i = 0; i < nodes.length; i++) {
-          var n = nodes[i], ang = Math.atan2(n.y - n.hy, n.x - n.hx);
-          var fx = (n.hx + Math.cos(ang) * 150 - n.x) * 0.06, fy = (n.hy + Math.sin(ang) * 150 - n.y) * 0.06, bi = labelBox(n);
-          for (var k = 0; k < nodes.length; k++) {
-            if (k === i) continue;
-            var bk = labelBox(nodes[k]), ox = Math.min(bi.x1, bk.x1) - Math.max(bi.x0, bk.x0), oy = Math.min(bi.y1, bk.y1) - Math.max(bi.y0, bk.y0);
-            if (ox > 0 && oy > 0) { var s = n.y >= nodes[k].y ? 1 : -1; if (oy < ox) fy += s * Math.min(oy, 12) * 0.6; else fx += (n.x >= nodes[k].x ? 1 : -1) * Math.min(ox, 12) * 0.4; }
-          }
-          used.forEach(function (c) { var h = pos["hub:" + c], dx = n.x - h.x, dy = n.y - h.y, d = Math.hypot(dx, dy) || 1; if (d < 90) { fx += dx / d * 5; fy += dy / d * 5; } });
-          var dc = Math.hypot(n.x, n.y) || 1; if (dc < 160) { fx += n.x / dc * 5; fy += n.y / dc * 5; }
-          n.x += Math.max(-9, Math.min(9, fx)); n.y += Math.max(-9, Math.min(9, fy));
-        }
+    /* ----- 3D layout: a force simulation; only Atlas's links pull memories together. Old positions are kept. ----- */
+    var seed = 11; function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+    function relax(iters, only) {
+      var n = nodes.length; if (n < 2) return;
+      for (var it = 0; it < iters; it++) {
+        var cool = 1 - it / iters, i, j, a, b;
+        for (i = 0; i < n; i++) { a = nodes[i]; a.fx = -a.x * 0.006; a.fy = -a.y * 0.006; a.fz = -a.z * 0.006; }
+        for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) { a = nodes[i]; b = nodes[j];
+          var dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, d2 = dx * dx + dy * dy + dz * dz + 60, d = Math.sqrt(d2), f = 3600 / d2;
+          a.fx += dx / d * f; a.fy += dy / d * f; a.fz += dz / d * f; b.fx -= dx / d * f; b.fy -= dy / d * f; b.fz -= dz / d * f; }
+        edges.forEach(function (e) { var dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, dz = e.b.z - e.a.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, f = (d - 70 * (1.3 - e.w * 0.5)) * 0.02 * (0.5 + e.w);
+          e.a.fx += dx / d * f; e.a.fy += dy / d * f; e.a.fz += dz / d * f; e.b.fx -= dx / d * f; e.b.fy -= dy / d * f; e.b.fz -= dz / d * f; });
+        for (i = 0; i < n; i++) { a = nodes[i]; if (only && !only[a.id]) continue; var c = function (v) { return Math.max(-8, Math.min(8, v)) * cool; }; a.x += c(a.fx); a.y += c(a.fy); a.z += c(a.fz); }
       }
-      box = { x0: -110, x1: 110, y0: -110, y1: 110 };
-      used.forEach(function (c) { var h = pos["hub:" + c]; box.x0 = Math.min(box.x0, h.x - 100); box.x1 = Math.max(box.x1, h.x + 100); box.y0 = Math.min(box.y0, h.y - 60); box.y1 = Math.max(box.y1, h.y + 90); });
-      nodes.forEach(function (p) { var b = labelBox(p); box.x0 = Math.min(box.x0, b.x0); box.x1 = Math.max(box.x1, b.x1); box.y0 = Math.min(box.y0, b.y0); box.y1 = Math.max(box.y1, b.y1); });
-      if (R) { box.x0 = Math.min(box.x0, -R - 30); box.x1 = Math.max(box.x1, R + 30); box.y0 = Math.min(box.y0, -R - 30); box.y1 = Math.max(box.y1, R + 30); }
-      fit();
-      return used;
     }
-    // the view box: everything drawn, labels included, shaped like the map on screen
-    function fit() {
-      var rc = wrap.getBoundingClientRect(), ar = rc.width > 10 && rc.height > 10 ? rc.width / rc.height : 1;
-      var w = box.x1 - box.x0 + 60, h = box.y1 - box.y0 + 200, cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2 - 30; // room for the stats at the top and the hint at the bottom
-      w = Math.max(w, 560); h = Math.max(h, 420);
-      if (w / h < ar) w = h * ar; else h = w / ar;
-      vb = { x: cx - w / 2, y: cy - h / 2, w: w, h: h };
-      svg.setAttribute("viewBox", vb.x.toFixed(0) + " " + vb.y.toFixed(0) + " " + vb.w.toFixed(0) + " " + vb.h.toFixed(0));
-      apply();
-    }
-    var vb = { x: -500, y: -500, w: 1000, h: 1000 };
-    var used = [];
-    function match(f) { return !query || f.text.toLowerCase().indexOf(query) >= 0 || f.category.toLowerCase().indexOf(query) >= 0; }
-    function curve(x1, y1, x2, y2, bend) { var mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1; return "M" + x1.toFixed(1) + " " + y1.toFixed(1) + " Q" + (mx - dy * bend).toFixed(1) + " " + (my + dx * bend).toFixed(1) + " " + x2.toFixed(1) + " " + y2.toFixed(1); }
-    function node(cls, x, y, i, attrs) { // outer g places it; the inner g carries the entry animation (CSS transforms would replace the placement)
-      var o = sv("g", Object.assign({ class: cls, transform: "translate(" + x.toFixed(1) + "," + y.toFixed(1) + ")" }, attrs || {})), inner = sv("g", { class: "in" + (fresh ? " intro" : "") });
-      if (fresh) inner.style.animationDelay = Math.min(900, i * 45) + "ms";
-      o.appendChild(inner); return { o: o, g: inner };
-    }
-    function draw() {
-      if (!data) return;
-      gBack.textContent = ""; gEdges.textContent = ""; gNodes.textContent = "";
-      var facts = data.facts;
-      // orbit rings and a faint radial grid
-      if (R) {
-        gBack.appendChild(sv("circle", { r: R, class: "orbit" }));
-        gBack.appendChild(sv("circle", { r: R * 0.5, class: "orbit faint" }));
-        gBack.appendChild(sv("circle", { r: R + 170, class: "orbit faint" }));
-        for (var s = 0; s < 12; s++) { var a = s / 12 * Math.PI * 2; gBack.appendChild(sv("line", { x1: Math.cos(a) * 70, y1: Math.sin(a) * 70, x2: Math.cos(a) * (R + 170), y2: Math.sin(a) * (R + 170), class: "spoke" })); }
-      }
-      used.forEach(function (c, i) {
-        var h = pos["hub:" + c], on = hub === c, off = hub && !on, col = hue(c);
-        var path = curve(0, 0, h.x, h.y, 0.12);
-        gEdges.appendChild(sv("path", { d: path, class: "link", stroke: col, opacity: off ? ".15" : ".55" }));
-        if (!off) { var fl = sv("path", { d: path, class: "flow", stroke: col }); fl.style.animationDelay = (-i * 0.4) + "s"; gEdges.appendChild(fl); }
-        var n = facts.filter(function (f) { return f.category === c; }).length, hr = 26 + Math.min(14, n * 2);
-        var nd = node("hub" + (on ? " on" : "") + (off ? " off" : ""), h.x, h.y, i + 1, { tabindex: "0", role: "button", "aria-label": c + " group", style: "--g:" + col });
-        var g = nd.g;
-        g.appendChild(sv("circle", { r: hr + 12, class: "halo" }));
-        g.appendChild(sv("circle", { r: hr + 7, class: "arc" }));
-        g.appendChild(sv("circle", { r: hr, class: "body", filter: "url(#avGlow)" }));
-        var cnt = sv("text", { "text-anchor": "middle", dy: "8", class: "cnt" }); cnt.textContent = n; g.appendChild(cnt);
-        // label below the hub, or above it for hubs in the top half
-        var below = h.y >= -10, ly = below ? hr + 40 : -hr - 26, lw = c.length * 17 + 26;
-        g.appendChild(sv("rect", { x: -lw / 2, y: ly - 22, width: lw, height: 32, rx: 16, class: "tag" }));
-        var t = sv("text", { "text-anchor": "middle", y: ly, class: "name" }); t.textContent = c; g.appendChild(t);
-        nd.o.addEventListener("click", function (e) { e.stopPropagation(); focusHub(c); });
-        nd.o.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focusHub(c); } });
-        nd.o.addEventListener("mouseenter", function () { tip.textContent = c + ": " + n + " memor" + (n === 1 ? "y" : "ies") + ". Tap to focus."; });
-        gNodes.appendChild(nd.o);
+    function build(v) {
+      var old = byId, regions = [], fresh = {};
+      v.neurons.forEach(function (n) { if (regions.indexOf(n.region) < 0) regions.push(n.region); });
+      byId = {}; seed = 11;
+      nodes = v.neurons.map(function (n) {
+        var o = old[n.id], x = { id: n.id, text: n.text, type: n.type, region: n.region, s: n.s, age: n.age, uses: n.uses, pending: n.pending, act: o ? o.act : 0, born: o ? 1 : (data ? 0 : 1) };
+        if (o) { x.x = o.x; x.y = o.y; x.z = o.z; }
+        else { var k = regions.indexOf(n.region), a = k / Math.max(1, regions.length) * Math.PI * 2, b = (k % 3 - 1) * 0.7; fresh[n.id] = 1;
+          x.x = Math.cos(a) * Math.cos(b) * 170 + (rnd() - 0.5) * 90; x.y = Math.sin(b) * 170 + (rnd() - 0.5) * 90; x.z = Math.sin(a) * Math.cos(b) * 170 + (rnd() - 0.5) * 90; }
+        byId[n.id] = x; return x;
       });
-      facts.forEach(function (f, i) {
-        var p = pos[f.id]; if (!p) return;
-        var dim = (hub && f.category !== hub) || !match(f), isSel = sel === f.id, col = hue(f.category);
-        gEdges.appendChild(sv("path", { d: curve(p.hx, p.hy, p.x, p.y, p.right ? 0.18 : -0.18), class: "twig" + (isSel ? " hl" : ""), stroke: col, opacity: dim ? ".1" : isSel ? "1" : ".5" }));
-        var nd = node("fact" + (isSel ? " sel" : "") + (dim ? " dim" : "") + (query && match(f) ? " hl" : ""), p.x, p.y, used.length + 1 + i, { tabindex: "0", role: "button", "aria-label": f.text, style: "--g:" + col });
-        var g = nd.g, ls = lines(f.text), w = p.w + 26, h = ls.length * LH + 12;
-        var bx = p.right ? 14 : -14 - w;
-        g.appendChild(sv("rect", { class: "pill", x: bx, y: -h / 2, width: w, height: h, rx: 10 }));
-        if (isSel) g.appendChild(sv("circle", { r: 16, class: "ping" }));
-        g.appendChild(sv("circle", { r: isSel ? 9 : 7, class: "dot", filter: "url(#avGlow)" }));
-        ls.forEach(function (s, j) { var t = sv("text", { x: p.right ? bx + 13 : bx + w - 13, y: -h / 2 + 6 + LH * (j + 1) - 6, "text-anchor": p.right ? "start" : "end" }); t.textContent = s; g.appendChild(t); });
-        var title = sv("title"); title.textContent = f.category + ": " + f.text; g.appendChild(title);
-        nd.o.addEventListener("click", function (e) { e.stopPropagation(); pick(f); });
-        nd.o.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(f); } });
-        nd.o.addEventListener("mouseenter", function () { tip.textContent = f.category + ": " + f.text; });
-        gNodes.appendChild(nd.o);
-      });
-      // you, in the middle
-      var cn = node("core", 0, 0, 0), cg = cn.g;
-      cg.appendChild(sv("circle", { r: 92, class: "ring2" }));
-      cg.appendChild(sv("circle", { r: 76, class: "ring" }));
-      cg.appendChild(sv("circle", { r: 58, class: "body" }));
-      cg.appendChild(sv("circle", { r: 58, class: "glow", fill: "url(#avCore)" }));
-      var ct = sv("text", { "text-anchor": "middle", dy: "9" }); ct.textContent = (data.owner || "You").split(" ")[0]; cg.appendChild(ct);
-      gNodes.appendChild(cn.o);
-      fresh = false;
+      var oldEdges = {}; edges.forEach(function (e) { oldEdges[e.a.id + "|" + e.b.id] = e; });
+      edges = v.links.filter(function (l) { return byId[l.a] && byId[l.b]; }).map(function (l) { var o = oldEdges[l.a + "|" + l.b]; return { a: byId[l.a], b: byId[l.b], w: l.w, why: l.why, act: o ? o.act : 0, born: o ? 1 : (data ? 0 : 1) }; });
+      // New memories settle among their neighbours; the first build lays out everything (fewer rounds for a big brain).
+      var nf = Object.keys(fresh).length;
+      if (nf === nodes.length) relax(Math.max(80, Math.min(420, Math.round(90000 / Math.max(1, nodes.length)))));
+      else if (nf) { nodes.forEach(function (n) { if (!fresh[n.id]) return; var near = edges.filter(function (e) { return e.a === n || e.b === n; }).map(function (e) { return e.a === n ? e.b : e.a; }).filter(function (m) { return !fresh[m.id]; });
+        if (near.length) { n.x = near.reduce(function (s, m) { return s + m.x; }, 0) / near.length + 25; n.y = near.reduce(function (s, m) { return s + m.y; }, 0) / near.length - 20; n.z = near.reduce(function (s, m) { return s + m.z; }, 0) / near.length + 15; } });
+        relax(60, fresh); }
     }
-    function paintChips() {
-      chips.textContent = "";
-      if (!data || !used.length) return;
-      var all = btn("All " + data.facts.length, "av-chip" + (hub ? "" : " on"), function () { if (hub) focusHub(hub); });
-      all.setAttribute("aria-pressed", String(!hub)); chips.appendChild(all);
-      used.forEach(function (c) {
-        var n = data.facts.filter(function (f) { return f.category === c; }).length;
-        var b = btn("", "av-chip" + (hub === c ? " on" : ""), function () { focusHub(c); });
-        b.style.setProperty("--g", hue(c)); b.setAttribute("aria-pressed", String(hub === c));
-        b.appendChild(el("i")); b.appendChild(document.createTextNode(c + " ")); b.appendChild(el("b", null, String(n)));
-        chips.appendChild(b);
-      });
+    function render(v) {
+      if (!v || !v.neurons) return;
+      showErr(null);
+      build(v); data = v; shownV = v.v;
+      working.hidden = !v.working; working.textContent = v.working ? v.working + "…" : "";
+      empty.hidden = !!nodes.length;
+      empty.textContent = v.on === false ? "The brain is switched off in settings." : v.migrated ? "Atlas's brain is empty. It grows as you talk and Atlas works." : "Atlas will move its saved memories into its brain, in its own words, the next time it's idle.";
+      paintHud();
+      if (pinned) { pinned = byId[pinned.id] || null; showCard(pinned); }
+      size(); start();
     }
     function paintHud() {
       hud.textContent = "";
-      if (!data) return;
-      [["Memories", data.facts.length], ["Groups", used.length], ["Unsorted", data.unsorted || 0]].forEach(function (x) { var d = el("div"); d.appendChild(el("b", null, String(x[1]))); d.appendChild(el("span", null, x[0])); hud.appendChild(d); });
+      var oldest = nodes.reduce(function (m, n) { return Math.max(m, n.age || 0); }, 0);
+      [["Memories", nodes.length], ["Connections", edges.length], ["Oldest", nodes.length ? (oldest ? oldest + (oldest === 1 ? " day" : " days") : "today") : "-"]].forEach(function (x) { var d = el("div"); d.appendChild(el("b", null, String(x[1]))); d.appendChild(el("span", null, x[0])); hud.appendChild(d); });
     }
-    function paintList() {
-      list.textContent = "";
-      if (!data) return;
-      if (!data.facts.length) { list.appendChild(el("div", "av-empty", "Atlas doesn't remember anything yet. Add a fact above, or tell Atlas \"remember that...\" in the chat.")); return; }
-      var cats = data.categories.concat(["Unsorted"]);
-      cats.forEach(function (c) {
-        if (hub && c !== hub) return;
-        var mine = data.facts.filter(function (f) { return f.category === c && match(f); });
-        if (!mine.length) return;
-        var sec = el("div", "av-mgroup"); sec.style.setProperty("--g", hue(c));
-        var h4 = el("h4"); h4.appendChild(el("i")); h4.appendChild(document.createTextNode(c)); h4.appendChild(el("span", null, String(mine.length))); sec.appendChild(h4);
-        mine.forEach(function (f) { var b = el("button", null, f.text); b.type = "button"; if (sel === f.id) b.setAttribute("aria-current", "true"); b.addEventListener("click", function () { pick(f); }); sec.appendChild(b); });
-        list.appendChild(sec);
-      });
-      if (!list.childNodes.length) list.appendChild(el("div", "av-empty", "Nothing matches."));
-    }
-    function render(v) {
-      if (!v) return;
-      if (!data || v.facts.length !== data.facts.length) fresh = true;
-      data = v;
-      if (!edCat.options.length) data.categories.concat(["Unsorted"]).forEach(function (c) { var op = el("option", null, c); op.value = c; edCat.appendChild(op); });
-      if (sel && !data.facts.some(function (f) { return f.id === sel; })) sel = null;
-      if (hub && !data.facts.some(function (f) { return f.category === hub; })) hub = null;
-      used = layout(data.facts, data.categories.concat(["Unsorted"]));
-      edSort.hidden = !data.unsorted; edSort.textContent = data.sorting ? "Sorting..." : "Sort " + data.unsorted + " unsorted"; edSort.disabled = !!data.sorting;
-      edDel.hidden = !sel; if (!sel) { edSave.textContent = "Add"; edTitle.textContent = "Add a memory"; }
-      paintEd();
-      tip.textContent = data.facts.length ? "Drag to move, scroll or pinch to zoom, tap a group to focus it." : "Nothing here yet. Add your first memory below.";
-      draw(); paintList(); paintChips(); paintHud();
-    }
-    if (window.ResizeObserver) new ResizeObserver(function () { if (data) fit(); }).observe(wrap);
-    // pan and zoom
-    function apply() { // zoom around the middle of the view box, then pan
-      var cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
-      world.setAttribute("transform", "translate(" + (view.x + cx * (1 - view.k)).toFixed(1) + "," + (view.y + cy * (1 - view.k)).toFixed(1) + ") scale(" + view.k.toFixed(3) + ")");
-    }
-    function zoom(f) { view.k = Math.max(0.5, Math.min(4, view.k * f)); apply(); }
-    function toWorld(dx) { var r2 = svg.getBoundingClientRect(); return dx * vb.w / Math.max(1, r2.width); }
-    var drag = null, pts = {};
-    svg.addEventListener("pointerdown", function (e) { pts[e.pointerId] = { x: e.clientX, y: e.clientY }; if (Object.keys(pts).length === 1) drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; });
-    svg.addEventListener("pointermove", function (e) {
-      if (!pts[e.pointerId]) return;
-      var ids = Object.keys(pts);
-      if (ids.length === 2) {
-        var a = pts[ids[0]], b = pts[ids[1]], d0 = Math.hypot(a.x - b.x, a.y - b.y);
-        pts[e.pointerId] = { x: e.clientX, y: e.clientY };
-        a = pts[ids[0]]; b = pts[ids[1]];
-        var d1 = Math.hypot(a.x - b.x, a.y - b.y); if (d0 > 0) zoom(d1 / d0); drag = null; return;
-      }
-      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
-      if (!drag) return;
-      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-      if (!drag.moved) { drag.moved = true; svg.classList.add("panning"); try { svg.setPointerCapture(e.pointerId); } catch (x) {} }
-      view.x = drag.vx + toWorld(dx); view.y = drag.vy + toWorld(dy); apply();
-    });
-    function up(e) { delete pts[e.pointerId]; if (drag && drag.moved) { var stop = function (ev) { ev.stopPropagation(); svg.removeEventListener("click", stop, true); }; svg.addEventListener("click", stop, true); setTimeout(function () { svg.removeEventListener("click", stop, true); }, 0); } drag = null; svg.classList.remove("panning"); }
-    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
-    svg.addEventListener("wheel", function (e) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
-    svg.addEventListener("click", function () { if (sel) pick(null); });
 
-    A.on("memory", function (v) { if (!pane.hidden) render(v); else data = null; });
-    return { show: load, hide: function () {} };
+    /* ----- camera ----- */
+    function project(x, y, z) {
+      var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      var x1 = x * cy - z * sy, z1 = x * sy + z * cy, y1 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+      var s = 620 / (620 + z2) * cam.dist * Math.min(W, H) / 560;
+      return { x: W / 2 + x1 * s, y: H / 2 + 20 + y1 * s, s: s, z: z2 };
+    }
+    function depthOf(z) { return Math.max(0, Math.min(1, 0.5 - z / 420)); }
+
+    /* ----- recall: a signal runs from each lit memory along its links, weaker each hop ----- */
+    function len3(e) { return Math.sqrt(Math.pow(e.b.x - e.a.x, 2) + Math.pow(e.b.y - e.a.y, 2) + Math.pow(e.b.z - e.a.z, 2)) || 1; }
+    function fire(n, energy, wave) {
+      if (n.act < energy) n.act = energy;
+      if (wave.seen[n.id]) return; wave.seen[n.id] = 1;
+      edges.forEach(function (e) { if (e.born < 1) return; var o = e.a === n ? e.b : e.b === n ? e.a : null; if (!o || wave.seen[o.id]) return;
+        var pass = energy * (0.45 + 0.5 * e.w); if (pass < 0.2) return;
+        pulses.push({ e: e, from: n, to: o, t: 0, speed: (200 + 240 * e.w) / len3(e), energy: pass, wave: wave }); });
+    }
+    function recallShow(ids) {
+      var lit = ids.map(function (id) { return byId[id]; }).filter(Boolean); if (!lit.length) return;
+      var wave = { seen: {} }; lit.forEach(function (n, i) { fire(n, 1 - i * 0.08, wave); });
+      think.textContent = ""; think.appendChild(document.createTextNode("Recalling: ")); think.appendChild(el("b", null, lit[0].text)); think.classList.add("on"); lastThink = clock;
+      start();
+    }
+
+    /* ----- drawing ----- */
+    function draw() {
+      var dpr = window.devicePixelRatio || 1; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+      nodes.forEach(function (n) { var p = project(n.x, n.y, n.z); n.px = p.x; n.py = p.y; n.ps = p.s; n.pz = p.z; n.dep = depthOf(p.z); });
+      var focus = hover || pinned, hl = null;
+      if (focus) { hl = {}; hl[focus.id] = 1; edges.forEach(function (e) { if (e.a === focus || e.b === focus) { hl[e.a.id] = 1; hl[e.b.id] = 1; } }); }
+      ctx.globalCompositeOperation = "lighter";
+      edges.forEach(function (e) {
+        var fog = 0.25 + 0.75 * (e.a.dep + e.b.dep) / 2, on = focus && (e.a === focus || e.b === focus), dim = focus && !on;
+        var base = (0.07 + 0.28 * e.w) * e.born, a = (dim ? base * 0.25 : base + e.act * 0.6 + (on ? 0.25 : 0)) * fog;
+        ctx.beginPath(); ctx.moveTo(e.a.px, e.a.py); ctx.lineTo(e.a.px + (e.b.px - e.a.px) * e.born, e.a.py + (e.b.py - e.a.py) * e.born);
+        ctx.strokeStyle = rgba(e.act > 0.05 ? [255, 160, 90] : [120, 150, 170], a); ctx.lineWidth = (0.5 + e.w * 1.3 + e.act * 1.5) * (0.6 + 0.5 * fog); ctx.stroke();
+      });
+      pulses.forEach(function (p) { var a = p.from, b = p.to, q = project(a.x + (b.x - a.x) * p.t, a.y + (b.y - a.y) * p.t, a.z + (b.z - a.z) * p.t), r = (2 + p.energy * 2.5) * q.s;
+        var g = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, r * 4); g.addColorStop(0, "rgba(255,240,220,.95)"); g.addColorStop(0.3, rgba(BR_OR, 0.7 * p.energy + 0.2)); g.addColorStop(1, rgba(BR_OR, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, r * 4, 0, Math.PI * 2); ctx.fill(); });
+      nodes.slice().sort(function (p, q) { return q.pz - p.pz; }).forEach(function (n) {
+        var k = kind(n), col = BR_COL[k] || BR_COL.fact, dim = hl && !hl[n.id], tw = reduce ? 1 : 0.85 + 0.15 * Math.sin(clock * 1.3 + n.x * 0.05), act = n.act, fog = 0.2 + 0.8 * n.dep;
+        var r = ((2.2 + n.s * 3.2) * (0.3 + 0.7 * n.born) + act * 2.5) * n.ps, glow = r * (3 + n.s * 2 + act * 4), alpha = (dim ? 0.25 : 1) * fog;
+        var g = ctx.createRadialGradient(n.px, n.py, 0, n.px, n.py, glow); g.addColorStop(0, rgba(k === "fact" || k === "question" ? [255, 190, 140] : col, (0.22 + 0.3 * n.s + 0.5 * act) * alpha * tw)); g.addColorStop(1, rgba(BR_OR, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(n.px, n.py, glow, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(n.px, n.py, r, 0, Math.PI * 2);
+        if (k === "question") { ctx.strokeStyle = rgba(col, (0.6 + 0.4 * act) * alpha); ctx.lineWidth = 1.4 * n.ps; ctx.stroke(); }
+        else { ctx.fillStyle = rgba(col, (0.55 + 0.45 * n.s + act) * alpha * tw); ctx.fill(); }
+        if (n === focus) { ctx.beginPath(); ctx.arc(n.px, n.py, r + 6, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 1.2; ctx.stroke(); }
+      });
+      ctx.globalCompositeOperation = "source-over";
+    }
+    function step(dt) {
+      clock += dt;
+      if (!reduce && !drag && !hover && !pinned && clock > cam.held) cam.yaw += 0.07 * dt;
+      pulses.forEach(function (p) { p.t += p.speed * dt; p.e.act = Math.max(p.e.act, p.energy * 0.8); });
+      pulses.filter(function (p) { return p.t >= 1; }).forEach(function (p) { fire(p.to, p.energy, p.wave); });
+      pulses = pulses.filter(function (p) { return p.t < 1; });
+      nodes.forEach(function (n) { n.act *= Math.pow(0.25, dt); if (n.born < 1) n.born = Math.min(1, n.born + dt * 1.2); });
+      edges.forEach(function (e) { e.act *= Math.pow(0.3, dt); if (e.born < 1) e.born = Math.min(1, e.born + dt * 0.9); });
+      if (clock - lastThink > 4) think.classList.remove("on");
+    }
+    // The loop runs only while the tab shows. With reduced motion it draws once per change and doesn't spin.
+    function frame(now) {
+      raf = 0; if (pane.hidden) return;
+      var dt = Math.min(0.05, (now - (last || now)) / 1000); last = now; step(dt); draw();
+      var busy = pulses.length || nodes.some(function (n) { return n.act > 0.01 || n.born < 1; });
+      if (!reduce || busy || drag) raf = requestAnimationFrame(frame); else last = 0;
+    }
+    function start() { if (!raf && !pane.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
+    function size() { var r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (r.width < 10) return; W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); draw(); }
+    if (window.ResizeObserver) new ResizeObserver(function () { size(); }).observe(stage);
+
+    /* ----- the card: read, delete, or say what's wrong ----- */
+    function showCard(n) {
+      card.textContent = ""; card.hidden = !n; stage.classList.toggle("carded", !!n); if (!n) return;
+      var links = edges.filter(function (e) { return e.a === n || e.b === n; }).sort(function (p, q) { return q.w - p.w; });
+      card.appendChild(el("div", "ty", (BR_TYPE[n.type] || "Memory") + " · " + n.region));
+      card.appendChild(el("div", "tx", n.text));
+      card.appendChild(el("div", "meta", "Strength " + Math.round(n.s * 100) + "% · " + (n.age ? n.age + (n.age === 1 ? " day old" : " days old") : "new today") + " · " + links.length + " connection" + (links.length === 1 ? "" : "s") + (n.pending ? " · Atlas will reword this soon" : "")));
+      if (links.length) { var ul = el("ul"); links.slice(0, 4).forEach(function (e) { var o = e.a === n ? e.b : e.a, li = el("li"); li.appendChild(el("b", null, o.text.length > 60 ? o.text.slice(0, 59) + "…" : o.text)); li.appendChild(document.createTextNode(" (" + e.why + ")")); ul.appendChild(li); }); card.appendChild(ul); }
+      if (!pinned) return; // hover only reads; tapping pins the card and shows what the person can do
+      var row = el("div", "av-row"), fix = btn("That's wrong", "plain"), del = btn("Delete", "danger"), close = btn("Close", "plain");
+      var box = el("div", "av-bfix"), ta = el("textarea"), sendFix = btn("Ask Atlas to fix it"); box.hidden = true;
+      ta.rows = 2; ta.maxLength = 400; ta.placeholder = "What's wrong with it? For example: she moved to Austin last year"; ta.setAttribute("aria-label", "What's wrong with this memory");
+      box.appendChild(ta); box.appendChild(sendFix);
+      fix.addEventListener("click", function () { box.hidden = !box.hidden; if (!box.hidden) ta.focus(); });
+      sendFix.addEventListener("click", function () { if (ta.value.trim().length < 2) { ta.focus(); return; }
+        act("/api/brain", { action: "correct", id: n.id, note: ta.value }, sendFix, "Atlas is rewriting…").then(function (v) { render(v); }).catch(showErr); });
+      del.addEventListener("click", function () {
+        if (!del.dataset.sure) { del.dataset.sure = "1"; del.textContent = "Sure?"; setTimeout(function () { delete del.dataset.sure; del.textContent = "Delete"; }, 3000); return; }
+        act("/api/brain", { action: "delete", id: n.id }, del).then(function (v) { pinned = null; showCard(null); render(v); }).catch(showErr); });
+      close.addEventListener("click", function () { pinned = null; showCard(null); start(); });
+      row.appendChild(fix); row.appendChild(del); row.appendChild(close); card.appendChild(row); card.appendChild(box);
+    }
+
+    /* ----- input ----- */
+    function pickAt(x, y) { var best = null, bd = 16; nodes.forEach(function (n) { var d = Math.hypot(n.px - x, n.py - y); if (d < bd && n.dep > 0.12) { bd = d; best = n; } }); return best; }
+    function local(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    cv.addEventListener("pointerdown", function (ev) { pts[ev.pointerId] = { x: ev.clientX, y: ev.clientY }; drag = { x: ev.clientX, y: ev.clientY, yaw: cam.yaw, pitch: cam.pitch, moved: false }; try { cv.setPointerCapture(ev.pointerId); } catch (x) {} start(); });
+    cv.addEventListener("pointermove", function (ev) {
+      var ids = Object.keys(pts);
+      if (ids.length === 2 && pts[ev.pointerId]) { var a = pts[ids[0]], b = pts[ids[1]], d0 = Math.hypot(a.x - b.x, a.y - b.y); pts[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+        a = pts[ids[0]]; b = pts[ids[1]]; var d1 = Math.hypot(a.x - b.x, a.y - b.y); if (d0) cam.dist = Math.max(0.6, Math.min(2.6, cam.dist * d1 / d0)); drag = null; start(); return; }
+      if (pts[ev.pointerId]) pts[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      if (drag) { var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (Math.hypot(dx, dy) > 4) drag.moved = true;
+        if (drag.moved) { cam.yaw = drag.yaw + dx * 0.008; cam.pitch = Math.max(-1.3, Math.min(1.3, drag.pitch + dy * 0.008)); hover = null; if (!pinned) showCard(null); start(); return; } }
+      if (ev.pointerType === "mouse" && !pinned) { var p = local(ev), h = pickAt(p.x, p.y); if (h !== hover) { hover = h; showCard(h); start(); } }
+    });
+    function up(ev) {
+      delete pts[ev.pointerId];
+      if (drag && !drag.moved) { var p = local(ev), n = pickAt(p.x, p.y); hover = null;
+        if (n) { pinned = n; showCard(n); recallShow([n.id]); } else if (pinned) { pinned = null; showCard(null); } }
+      if (drag && drag.moved) cam.held = clock + 2;
+      drag = null; start();
+    }
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", function (ev) { delete pts[ev.pointerId]; drag = null; });
+    cv.addEventListener("pointerleave", function () { if (!drag && hover && !pinned) { hover = null; showCard(null); start(); } });
+    cv.addEventListener("wheel", function (ev) { ev.preventDefault(); cam.dist = Math.max(0.6, Math.min(2.6, cam.dist * (ev.deltaY < 0 ? 1.1 : 0.91))); start(); }, { passive: false });
+
+    // Live: a recall in a conversation lights the memories it used; growth or a change reloads; upkeep says what it's doing.
+    A.on("brain", function (d) {
+      d = d || {};
+      if (d.note !== undefined) { working.hidden = !d.note; working.textContent = d.note ? d.note + "…" : ""; }
+      if (pane.hidden) { if (d.v) data = null; return; }
+      if (d.recall && d.recall.length) recallShow(d.recall);
+      if (d.v && d.v !== shownV) load();
+    });
+    return { show: function () { if (!data) load(); else { size(); start(); } }, hide: function () { if (raf) cancelAnimationFrame(raf); raf = 0; } };
   }
 
   /* ---------------- Board ---------------- */

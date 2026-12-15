@@ -18,6 +18,14 @@ let srv = null, mock = null, out = "";
     fs.rmSync(path.join(APP, "data"), { recursive: true, force: true }); fs.mkdirSync(path.join(APP, "data"));
     fs.rmSync(path.join(APP, "notes_ui_vault"), { recursive: true, force: true });
     fs.writeFileSync("fake_composio.log", ""); fs.writeFileSync("fake_state.json", "{}"); fs.writeFileSync("mock15.log", "");
+    // a small made-up brain (README 83), already moved over from the memory note
+    const T0 = Date.now(), mem = (id, text, type, region, s) => ({ id, text, type, region, s, born: T0 - 5 * 86400000, used: T0, uses: 2, src: "growth" });
+    fs.writeFileSync(path.join(APP, "data", "brain.json"), JSON.stringify({ v: 1, migrated: T0 - 86400000, decayedAt: T0, neurons: [
+      mem("n1", "Quinn is a freelance web designer.", "fact", "Work", 0.9), mem("n2", "Quinn's sister Ana lives in Boulder.", "fact", "People", 0.7),
+      mem("n3", "I like it when Quinn thinks out loud while designing.", "feeling", "Work", 0.6), mem("n4", "Show two layout options, never five.", "lesson", "Work", 0.8),
+      mem("n5", "Would Quinn like a weekly playlist from me?", "question", "Interests", 0.3), mem("n6", "Call the tool before saying something is done.", "self", "Me", 0.95),
+      mem("n7", "Quinn runs on Saturday mornings.", "fact", "Routines", 0.5)],
+      links: [["n1", "n3", 0.6, "design work"], ["n1", "n4", 0.7, "how Quinn chooses"], ["n3", "n4", 0.4, "working together"], ["n2", "n7", 0.3, "weekends"], ["n6", "n4", 0.4, "doing it right"]].map(([a, bb, w, why]) => ({ a, b: bb, w, why, born: T0, used: T0 })) }));
     fs.writeFileSync(cfgFile, JSON.stringify(Object.assign(JSON.parse(cfgBak), { ollamaUrl: "http://127.0.0.1:11499", port: PORT, voicePort: 5143, webSearch: false, notesDir: "notes_ui_vault", reservationName: "Quinn" })));
     mock = spawn(process.execPath, ["mock15.js"], { cwd: __dirname, stdio: "ignore" });
     srv = spawn(process.execPath, ["server.js"], { cwd: APP, stdio: ["ignore", "pipe", "pipe"], env: Object.assign({}, process.env, { ATLAS_NET: "up", ATLAS_VOICE_FAKE: "1", COMPOSIO_API_KEY: "test", ATLAS_COMPOSIO_FAKE: path.join(__dirname, "fake_composio.js"), ATLAS_FAKE_LOG: path.join(__dirname, "fake_composio.log"), ATLAS_FAKE_STATE: path.join(__dirname, "fake_state.json") }) });
@@ -26,9 +34,8 @@ let srv = null, mock = null, out = "";
     ok("server is up", up, out.slice(-300));
     for (let i = 0; i < 40; i++) { const s = await req("GET", "/api/composio/status"); if (s && s.refreshedAt) break; await sleep(400); }
 
-    // seed: autonomy stopped so the queue holds still, a few memories, tasks, and a checked board
+    // seed: autonomy stopped so the queue holds still, tasks, and a checked board (the brain is seeded before the start)
     await req("POST", "/api/heartbeat", { action: "stop" });
-    for (const [t, c] of [["Freelance web designer", "Work"], ["Sister Ana lives in Boulder", "People"], ["Prefers dark mode", "Preferences"], ["Coffee black, no sugar", "Preferences"], ["Runs on Saturday mornings", "Routines"], ["Client Dana at Client Co", "People"], ["Learning Blender", "Interests"]]) await req("POST", "/api/memory", { action: "add", text: t, category: c });
     for (const [t, g] of [["Research invoice apps", "urgent"], ["Tidy the client notes", "normal"], ["Plan next week", "normal"], ["Look into a new mic", "later"]]) await req("POST", "/api/tasks", { action: "add", title: t, group: g, detail: g === "urgent" ? "Free ones, with recurring invoices" : "" });
     await req("POST", "/api/board", { action: "check" });
     for (let i = 0; i < 40; i++) { const v = await req("GET", "/api/board"); if (v && !v.checking && v.checkedAt) break; await sleep(300); }
@@ -59,21 +66,24 @@ let srv = null, mock = null, out = "";
     ok("dragging a task to another group moves it", (await pc.textContent("#avpane-mission .av-group[data-g=urgent]")).indexOf("Plan next week") >= 0, await pc.textContent("#avpane-mission .av-group[data-g=urgent]"));
     await pc.screenshot({ path: "views_pc_mission.png", fullPage: false });
 
-    await pc.click("#avtab-memory"); await pc.waitForSelector("#avpane-memory .av-map .fact");
-    const nodes = await pc.$$eval("#avpane-memory .av-map .fact", (x) => x.length), hubs = await pc.$$eval("#avpane-memory .av-map .hub", (x) => x.length);
-    ok("the memory map draws every fact around its group", nodes === 7 && hubs === 5, nodes + " facts, " + hubs + " hubs");
-    await pc.click("#avpane-memory .av-map .fact[aria-label='Prefers dark mode']");
-    ok("clicking a fact opens it in the editor", (await pc.inputValue("#avpane-memory .av-editor textarea")) === "Prefers dark mode");
-    await pc.fill("#avpane-memory .av-editor textarea", "Prefers dark mode in every app");
-    await pc.click("#avpane-memory .av-editor .av-btn:not(.plain):not(.danger)");
-    await pc.waitForSelector("#avpane-memory .av-map .fact[aria-label='Prefers dark mode in every app']", { timeout: 5000 }).catch(() => {});
-    const note = fs.readFileSync(path.join(APP, "notes_ui_vault", "Atlas Memory.md"), "utf8");
-    ok("saving the edit changes Atlas's memory note", /^- \[Preferences\] Prefers dark mode in every app$/m.test(note), note);
-    await pc.click("#avpane-memory .av-map .hub[aria-label='People group']");
-    const dimmed = await pc.$$eval("#avpane-memory .av-map .fact.dim", (x) => x.length);
-    ok("clicking a group focuses it (the others fade)", dimmed === 5, dimmed);
+    // Memory: Atlas's brain, drawn on a canvas (README 83)
+    await pc.click("#avtab-memory"); await pc.waitForSelector("#avpane-memory .av-brain canvas");
+    await pc.waitForFunction(() => /^7Memories5Connections/.test(document.querySelector("#avpane-memory .av-bhud").textContent), null, { timeout: 5000 }).catch(() => {});
+    ok("the brain shows its memories and connections", /^7Memories5Connections/.test(await pc.textContent("#avpane-memory .av-bhud")), await pc.textContent("#avpane-memory .av-bhud"));
+    const lit = await pc.evaluate(() => { const c = document.querySelector("#avpane-memory canvas"), r = c.getBoundingClientRect(), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 120) n++; return { n, w: r.width, h: r.height }; });
+    ok("the canvas fills the panel and has something drawn on it", lit.w > 500 && lit.h > 350 && lit.n > 200, JSON.stringify(lit));
+    // tap around until a memory is under the pointer, as a person would
+    const tapped = await pc.evaluate(() => { const c = document.querySelector("#avpane-memory canvas"), r = c.getBoundingClientRect(), card = document.querySelector("#avpane-memory .av-bcard");
+      const ev = (t, x, y) => c.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 1, bubbles: true, pointerType: "touch" }));
+      for (let gx = 0.1; gx <= 0.9; gx += 0.015) for (let gy = 0.1; gy <= 0.9; gy += 0.015) { ev("pointerdown", r.left + r.width * gx, r.top + r.height * gy); ev("pointerup", r.left + r.width * gx, r.top + r.height * gy); if (!card.hidden) return card.querySelector(".tx").textContent; }
+      return ""; });
+    ok("tapping a memory opens its card in Atlas's words", tapped.length > 5, tapped);
+    ok("the card offers That's wrong, Delete and Close", (await pc.$$eval("#avpane-memory .av-bcard .av-row .av-btn", (x) => x.map((e) => e.textContent))).join() === "That's wrong,Delete,Close");
     await pc.screenshot({ path: "views_pc_memory.png" });
-    await pc.click("#avpane-memory .av-map .hub[aria-label='People group']");
+    await pc.click("#avpane-memory .av-bcard .av-row .av-btn.danger"); await pc.click("#avpane-memory .av-bcard .av-row .av-btn.danger");
+    await pc.waitForFunction(() => /^6Memories/.test(document.querySelector("#avpane-memory .av-bhud").textContent), null, { timeout: 5000 }).catch(() => {});
+    const left = JSON.parse(fs.readFileSync(path.join(APP, "data", "brain.json"), "utf8")).neurons;
+    ok("Delete (tapped twice) removes that memory from the brain", left.length === 6 && !left.some((n) => n.text === tapped) && /^6Memories/.test(await pc.textContent("#avpane-memory .av-bhud")), left.length);
 
     await pc.click("#avtab-board"); await pc.waitForSelector("#avpane-board .av-card");
     const cards = await pc.$$eval("#avpane-board .av-card .subj", (x) => x.map((e) => e.textContent));

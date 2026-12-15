@@ -1,0 +1,20 @@
+// Stage directions such as "(smiling)" are taken out of Atlas's replies (README 84). Made-up examples only.
+const path = require("path"), a = require(path.join(__dirname, "atlas-control-center", "asides.js"));
+let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : " | " + JSON.stringify(x))); };
+const same = (n, i, o) => ok(n, a.strip(i) === o, a.strip(i));
+same("an aside opening a paragraph goes", "Great news, Sam!\n\n(Smiling widely) Which school was it?", "Great news, Sam!\n\nWhich school was it?");
+same("a one-word aside goes", "(Beaming) That is wonderful.", "That is wonderful.");
+same("an aside about the expression goes", "(Neutral expression) The day is clear.", "The day is clear.");
+same("an aside at the end of a sentence goes", "I am glad for you (eyes bright).", "I am glad for you.");
+same("an asterisk action goes, keeping the words apart", "Sure *nods* I can do that.", "Sure I can do that.");
+same("ordinary brackets stay", "The grant form (due today) is the urgent one.", "The grant form (due today) is the urgent one.");
+same("a bracket naming a tool or site stays", "Log in through the portal (with Acme ID).", "Log in through the portal (with Acme ID).");
+same("emphasis stays", "That is *really* good.", "That is *really* good.");
+same("a long bracket stays even with a body word", "Bring it (the one with the blue face and the long strap on the side).", "Bring it (the one with the blue face and the long strap on the side).");
+same("text with no brackets is untouched", "Plain answer.\nSecond line.", "Plain answer.\nSecond line.");
+ok("while streaming, a half-written aside is hidden", a.stripOpen("Great news!\n\n(Smil") === "Great news!\n\n", a.stripOpen("Great news!\n\n(Smil"));
+ok("while streaming, a half-written ordinary bracket shows once it is clearly not an aside", a.stripOpen("See the form (due tomorrow at") === "See the form (due tomorrow at", a.stripOpen("See the form (due tomorrow at"));
+const src = require("fs").readFileSync(path.join(__dirname, "atlas-control-center", "server.js"), "utf8");
+ok("the prompt no longer calls the display a face and asks for no stage directions", !/emotional display: a face/.test(src) && /never describe your expression or body language/.test(src));
+ok("streamed text, speech and replayed history are all cleaned", /r\.speech = asides\.strip\(p\.text\)/.test(src) && /asides\.stripOpen\(r\.text\)/.test(src) && /asides\.strip\(stripFactLines\(m\.text\)\)/.test(src));
+console.log(bad ? "\n" + bad + " FAILED" : "\nall passed"); process.exit(bad ? 1 : 0);

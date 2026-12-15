@@ -65,6 +65,20 @@ function line(item, fields) {
   }).filter(Boolean).join("  ");
 }
 
+// The same shown values, one per field, plus a sortable start time (the HUD lays them out itself instead of parsing lines).
+function fields(item, list) {
+  const out = {};
+  (list || []).forEach((f) => { const v = show(f.split(".").reduce((x, k) => (x == null ? x : x[k]), item)); if (v) out[f] = v; });
+  const st = item.start && (item.start.dateTime || item.start.date), due = item.due && (item.due.datetime || item.due.date);
+  // A date with no time ("2026-12-14") is a local day; Date.parse would read it as UTC midnight (the day before, out west).
+  const local = (s) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(s || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : Date.parse(s || ""); };
+  const t = local(st || due) || Number(item.messageTimestamp) || 0;
+  if (t) out._at = t;
+  if (item.due && item.due.date && !item.due.datetime) out._allDay = true;
+  if (item.start && item.start.date && !item.start.dateTime) out._allDay = true;
+  return out;
+}
+
 module.exports = function createFeeds(o) {
   // o.gateway; o.connected(toolkit) -> true when the service is connected
   async function read(feed, now, source, tickId) {
@@ -75,7 +89,7 @@ module.exports = function createFeeds(o) {
     const items = itemsOf(r.data, feed.itemsAt), lim = Number(feed.limit) || 12;
     const lines = items.slice(0, lim).map((it) => line(it, feed.show)).filter(Boolean);
     if (items.length > lim) lines.push("and " + (items.length - lim) + " more");
-    return { title: feed.title, count: items.length, lines: lines.length ? lines : [feed.empty || "Nothing."] };
+    return { title: feed.title, toolkit, count: items.length, lines: lines.length ? lines : [feed.empty || "Nothing."], rows: items.slice(0, lim).map((it) => fields(it, feed.show)) };
   }
-  return { read, stamps, fill, itemsOf, line };
+  return { read, stamps, fill, itemsOf, line, fields };
 };
