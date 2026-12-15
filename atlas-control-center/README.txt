@@ -1122,3 +1122,120 @@ Scores (2026-12-13): first 33% (Atlas acted on 0 of 12 things worth telling you)
 100% (24/24) on held-out cases (atlas-dev-tests/hb_track_holdout.js) never used for tuning. Soak at 6 beats a minute for
 30 minutes: 145 ticks, none overlapping, 3 pings (none repeated), 2 journal entries, chat answered in 3 to 7 seconds.
 The weakest part is the quality of Atlas's own questions: some are still general ("What is the typical...?").
+
+75. TRAINING DATA IS KEPT FOR GOOD (data/training)
+Every exchange with Atlas is now saved the moment it happens, in data/training/exchanges-YYYY-MM.jsonl (one file per
+month), apart from the chat. Each one keeps the conversation before it, the tools Atlas called (with short results), the
+reply, and your Good/Bad rating and correction when you give one.
+ - Clearing the chat, by hand or overnight (section 76), never touches it. A reply that is no longer in the chat can still
+   be rated. The fine-tuning downloads in the Personality tab now read from here.
+ - Passwords and API keys are removed before anything is written: the keys in config.json, anything shaped like a key
+   (sk-..., AIza..., ghp_..., Bearer ...), and things like "my password is ..." or "PIN: ...".
+ - On the first start, what already existed was recovered: your ratings, clean tool traces and the chat at that moment
+   became exchanges, and copies of the old files (ratings.json, tool-traces.jsonl, honesty-pairs.jsonl, history.json,
+   positions.jsonl, scrubbed) are in data/training/recovered/. The old files stay where they were.
+ - Deleting: only the "Delete all training data..." button in the Personality tab (on the PC, not the phone), after you
+   type DELETE TRAINING DATA. It removes the exchanges, ratings, tool traces and honesty pairs. Nothing else deletes them.
+Test: bash ../atlas-dev-tests/sandbox.sh training_run.sh
+
+76. A FRESH CHAT EVERY DAY (one chat, one memory)
+There is still one chat and one memory, but each night at 03:00 Atlas compresses the day and starts a fresh chat:
+ 1. It writes any pending journal entry, reflects on its personality and condenses the journal.
+ 2. It summarizes the chat into a short day summary plus a list of what is still open (data/days.json).
+ 3. It archives the full conversation, word for word, in data/transcripts/YYYY-MM-DD.json (a day runs 03:00 to 03:00).
+ 4. Only when the summary and the archive are saved and read back correctly does it clear the chat on the PC and phone.
+ - If any step fails, nothing is cleared and it tries again 15 minutes later. If the PC was off or restarting at 03:00, it
+   runs at the next start. It never clears while you're mid-conversation (a reply running, a work session, or a message in
+   the last 30 minutes); it waits and tries again.
+ - The fresh chat starts with one message listing what is still open from the summary, approvals and questions still
+   waiting for you (with their answer buttons), and queued work. The approvals themselves are never touched by the clear.
+ - Atlas sees its last 3 day summaries in every chat, and can search the archived transcripts with transcript_search when
+   a summary lacks a detail ("what was that bakery name on Tuesday?").
+ - Past days: control center, Journal tab; phone, Settings, Past days. Each day shows its summary and the full transcript,
+   plus "Summarize and clear now". Clear conversation (phone or PC) now archives the transcript before clearing too.
+ - Training data (section 75) is never touched by any of this.
+Settings: atlas-settings.json, "nightly" (on, time, busyMinutes, retryMinutes, promptDays).
+Test: bash ../atlas-dev-tests/sandbox.sh nightly_run.sh (a failed reflection, the server killed mid-run, mid-conversation,
+catch-up after a missed night, carry-over, rated replies surviving the clear, transcript search).
+
+77. ATLAS WRITES AND RUNS CODE (in a sandbox)
+Atlas can now create, read, edit, run and delete code, only in the atlas-workspace folder (next to this folder).
+ - Ask for a script, a calculation in code or a fix, and Atlas hands it to the Builds model (code_task), which writes the
+   files, runs them, reads the errors and fixes them. It can't say "done" before a run passes, and after 5 failed runs it
+   stops and tells you what it tried, what failed and what it recommends, with one question.
+ - The Builds model is gemma4:26b unless you pick another one: Models panel, "Use for building" (like chat and calls).
+ - Code never runs on your PC. Each run copies the workspace into a Docker container that sees only that copy: no network,
+   no access to your files, accounts or API keys, a read-only system, an unprivileged user, and limits on time (60 s by
+   default), memory (512 MB), processes and output. Only real file changes come back, and links the code makes are ignored.
+ - Every file Atlas or its code overwrites or deletes is backed up first in data/workspace-backups, which no tool and no
+   container can reach. Work tab, Backups: Restore puts an old version back (the current one is backed up first).
+ - Atlas's code tools refuse any path outside the workspace (.., C:\..., links, junctions), so it can't touch the
+   control center, its settings, approval rules or your files.
+ - Needs Docker Desktop running. The first run builds the sandbox image (a few minutes, once); Work tab, Code sandbox shows
+   the status and has a Build button.
+Settings: atlas-settings.json, "code" (time, memory, CPU, process and size limits, steps, failed runs before asking).
+Tests: bash ../atlas-dev-tests/sandbox.sh ws_unit_run.sh (paths, links, backups), code_flow_run.sh (the fix loop),
+code_sandbox_run.sh (needs Docker: every escape attempt from inside the container, plus a real OpenSCAD render).
+
+78. ATLAS DRAFTS ITS OWN TOOLS (only with your approval)
+When Atlas lacks an ability a small program could give it (a file format, a calculation, a checker), it can draft a tool:
+ - The Builds model writes tools/<name>/ in the workspace: tool.json (description, inputs, permissions), the code and its
+   tests. The tests run in the sandbox. Only a tool whose tests pass is proposed.
+ - You see the code, the test results and the permissions in the chat and in the Work tab (Tools Atlas drafted), plus an
+   approval card on your phone. Nothing is added until you approve.
+ - What you approve is fingerprinted. If any file changed after you were shown it, Approve adds nothing. The approved files
+   are copied out of the workspace (data/drafted-tools), and the tool always runs from that copy, in the sandbox, so a later
+   change in the workspace does nothing until Atlas proposes it again and you approve again.
+ - Permissions are only "network" (off unless you approve it) and a time limit (capped by the code settings). Anything
+   else a tool.json asks for (tiers, auto-approval, memory, paths) is ignored and shown to you as ignored.
+ - Approved tools appear to Atlas as my_<name>. Work tab: switch a tool off or remove it.
+
+79. CAD: PARTS FOR 3D PRINTING
+Describe a part ("a desk stand for my phone, leaning back a little") and Atlas designs it:
+ 1. The Builds model first checks which measurements are critical (the size of the object it holds, hole spacing...). If any
+    are missing, Atlas asks you for them instead of guessing.
+ 2. It writes a parametric OpenSCAD file: every dimension is a named variable in mm at the top ("phone_width = 75; // mm"),
+    so you can change one number and re-render. Bare numbers for sizes are sent back to be named.
+ 3. It renders three previews (3/4 view, front, top) in the sandbox, and a model that can see images (gemma4:26b) compares
+    them with your description. Problems it sees go back to the Builds model to fix (up to 3 rounds).
+ 4. It exports the STL.
+The reply shows the previews, the dimensions and "Download .scad" / "Download .stl" buttons, on the PC and the phone. The
+files are in atlas-workspace/cad/<name>/; open the .scad in your own OpenSCAD to tweak it. OpenSCAD runs only in the
+sandbox (it can read files, so it never runs on the PC itself). Settings: atlas-settings.json, "cad".
+
+80. ATLAS'S OWN WORK: RECALL, PREDICTIONS, A PROJECT, EXPERIMENTS, A WEEKLY SELF-REVIEW
+Built on the heartbeat, journal and nightly reflection:
+ - Recall: in every chat and heartbeat beat, up to 3 journal entries that match what's happening now (including the
+   archive) are shown to Atlas as "past thoughts that seem relevant", so an earlier lesson changes what it does.
+ - Curiosity: open questions it writes itself (section 74) and looks into on quiet beats.
+ - Opinions now keep why Atlas holds them and what changed its mind (indented lines under each opinion in opinions.md).
+ - Predictions: on a beat it may record a guess it can check later ("Sam will reply by Tuesday", 70%). Each night the due
+   ones are scored right, wrong or unclear from the chat, the day summaries and the archive. Atlas sees its record
+   (right/wrong, Brier score, over- or under-confident).
+ - Its own project: on a quiet beat with nothing to research, Atlas chooses one project that's useful to you or grows its
+   abilities, and returns to it every few hours, one small step at a time (web research, a note in its own folder, or code
+   in the sandbox). Nothing that contacts people or changes your accounts.
+ - Experiments: a theory, a test (search past chats, the web, or a script in the sandbox), and the result.
+ - Weekly self-review: once a week, during the nightly reflection, Atlas proposes and applies ONE change to its editable
+   personality file (data/personality-grown.md), with the same filter as before (no rules, permissions or tool names).
+   persona.txt is never changed. Journal tab: every review, with Undo (which reverses just that line). Review now runs one.
+ - Before asking you for help, Atlas tries other ways (the ask gate, section 63); every time it does ask, what it tried is
+   logged (Journal tab, "Before asking you for help").
+ - Doing nothing is still the usual beat. Daily cap: Atlas works on its own at most 60 minutes a day in total (heartbeat
+   beats, work sessions it started, project and experiment steps). Past the cap the heartbeat waits until tomorrow. The
+   nightly fresh chat doesn't count. Every approval rule still applies.
+Journal tab, "Atlas's own work": today's minutes, the project and its log, self-reviews, predictions, experiments, help log.
+Settings: atlas-settings.json, "mind" (dailyMinutes, projectEveryHours, experimentEveryHours, reviewEveryDays).
+Test: bash ../atlas-dev-tests/sandbox.sh mind_run.sh
+
+81. ATLAS POWER SWITCH (HEALTHY / OFFLINE)
+A switch that turns Atlas itself on and off, next to Restart: phone Settings ("Atlas", just above Restart Atlas) and the
+top of the PC's Health panel (with a Restart button beside it).
+ - On: the label reads HEALTHY (green).
+ - Off: the label reads OFFLINE (red). Atlas stops answering chat, glasses and incoming calls, any reply or work session
+   in progress stops, the heartbeat, journal, nightly fresh chat, morning summary, weather pings, notification sorting
+   and task queue all wait, and the models and the voice are unloaded so the GPU is free. Reminders you set still fire.
+ - The page itself stays up, so you can switch Atlas back on from the phone or the PC. It stays off across restarts
+   until you switch it on. Switching off asks first, and asks again if a call, a reply or a work session is running.
+ - The Autonomy switch is separate: it only stops what Atlas does on its own; this one stops Atlas entirely.
+Test: bash ../atlas-dev-tests/sandbox.sh power_run.sh

@@ -39,8 +39,10 @@ const DECIDE_SCHEMA = {
   properties: {
     nothing_worth_doing: { type: "boolean" },
     actions: { type: "array", items: { type: "object", properties: {
-      kind: { type: "string", enum: ["tool", "note", "notify", "research", "work_session"] }, why: { type: "string" },
-      slug: { type: "string" }, args: { type: "object" }, text: { type: "string" }, question: { type: "string" }, goal: { type: "string" }, minutes: { type: "number" }
+      kind: { type: "string", enum: ["tool", "note", "notify", "research", "work_session", "predict", "project", "experiment"] }, why: { type: "string" },
+      slug: { type: "string" }, args: { type: "object" }, text: { type: "string" }, question: { type: "string" }, goal: { type: "string" }, minutes: { type: "number" },
+      claim: { type: "string" }, confidence: { type: "number" }, due_in_days: { type: "number" }, check: { type: "string" },
+      theory: { type: "string" }, test: { type: "string" }, method: { type: "string", enum: ["archive", "web", "code"] }
     }, required: ["kind", "why"] } }
   },
   required: ["nothing_worth_doing", "actions"]
@@ -159,7 +161,9 @@ module.exports = function createHeartbeat(o) {
       "\n\nTheir notes, newest first (names only):\n" + (c.notes || "(none)") +
       "\n\nApprovals already waiting for the person: " + (c.approvals || "none") +
       "\n\nYour open questions:\n" + (open.slice(-6).map((q) => "  - " + q.text).join("\n") || "  (none)") +
-      (web ? "\n\n" + web : "");
+      (web ? "\n\n" + web : "") +
+      // past thoughts that match what is new now (or the recent chat), so earlier lessons change this tick's choices
+      (o.journal.recallBlock ? o.journal.recallBlock(t.newItems.join(" ") + " " + (c.chat || "").slice(-600), 3) : "");
     return { text: text.slice(0, 12000), untrusted };
   }
   // The open question to look into: the oldest one not researched recently.
@@ -243,11 +247,14 @@ module.exports = function createHeartbeat(o) {
     if (why) return { ok: false, error: why };
     busy = true;
     const s = S(), t0 = Date.now();
-    const t = current = { id: crypto.randomBytes(4).toString("hex"), at: t0, reason, status: "running", step: "observe", calls: 0, searches: 0, deadline: t0 + (Number(s.maxTickMinutes) || 6) * 60000, noticed: [], actions: [], curiosity: null, summary: "", newItems: [] };
+    // The tick's deadline: maxTickMinutes, or less when today's autonomous time (the daily cap) is nearly used up.
+    const left = o.timeLeft ? o.timeLeft() : Infinity;
+    const t = current = { id: crypto.randomBytes(4).toString("hex"), at: t0, reason, status: "running", step: "observe", calls: 0, searches: 0, deadline: t0 + Math.min((Number(s.maxTickMinutes) || 6) * 60000, left), noticed: [], actions: [], curiosity: null, summary: "", newItems: [] };
     st.prevTickAt = st.lastTickAt || 0; st.running = true; st.lastTickAt = t0; save(); o.emit("heartbeat", view()); o.emit("beat", { at: t0, reason });
     const stopIf = () => { if (o.interrupted(t.at)) { t.status = "yielded"; return true; } if (Date.now() > t.deadline) { t.status = "out of time"; return true; } return false; };
     try {
       const obs = await observe(t);
+      t.obsText = obs.text; // for steps that choose things from what was seen (its own project)
       if (stopIf()) return finish(t);
       t.step = "think"; o.emit("heartbeat", view());
       const th = await form(obs.text + "\n\nTHINK. Fill in: noticed (what in the observation matters: two events at overlapping times, a bill or deadline that is overdue or due today, a real person (not a company) who needs something today, something the person asked about earlier; say which are new), hypotheses (what might be going on or coming up), candidate_actions (things you could do on your own. For each NEW item that matters and isn't already told, \"tell the person: ...\" is a candidate; also a draft, a to-do or a note when it would really help. Empty when nothing new matters).",
@@ -270,10 +277,14 @@ module.exports = function createHeartbeat(o) {
         (cap(s.maxPingsPerDay, 3) > 0 ? "- notify: a phone notification to the person (text, one sentence). One sentence that names the thing (\"Your dentist appointment and the call with Dana overlap tomorrow at 9.\")." + (cap(s.maxPingsPerDay, 3) === Infinity ? "" : "At most " + cap(s.maxPingsPerDay, 3) + " a day.") + "\n" : "") +
         "- research: look into one of your open questions (question).\n" +
         (s.allowSessions ? "- work_session: hand a bigger job that needs many steps to your work-session loop (goal, minutes up to " + (Number(s.sessionMinutes) || 15) + "). Only for real work the person would want done.\n" : "") +
+        (o.mind ? "- predict: record a guess you can check later about something you'll be able to see (claim, confidence 0.05-0.95, due_in_days, check = how you'll know), like whether someone will reply by a date or an event will move. It is scored later and teaches you how sure to be.\n" +
+          (o.mind.experimentDue() ? "- experiment: test a theory of yours (theory, test, method: archive = search past chats, web = search the web, code = a small script in your sandbox). Only when you have a real theory worth testing.\n" : "") +
+          (o.mind.project() ? "- project: work one step on your own project (\"" + one(o.mind.project().title, 80) + "\").\n" : "") : "") +
+        "Doing nothing is a fine choice: most beats should end with nothing_worth_doing true.\n" +
         (recent ? "\nYou already did these in recent ticks; don't repeat them:\n" + recent + "\n" : "") +
         "Set nothing_worth_doing true when no action is worth it. Every action needs why.", DECIDE_SCHEMA, (j) => Array.isArray(j.actions));
       if (!dc) { t.status = "failed"; t.summary = "The decide step didn't give a usable form."; return finish(t); }
-      const kinds = { tool: 1, note: 1, notify: 1, research: 1, work_session: s.allowSessions ? 1 : 0 };
+      const kinds = { tool: 1, note: 1, notify: 1, research: 1, work_session: s.allowSessions ? 1 : 0, predict: o.mind ? 1 : 0, experiment: o.mind && o.experiment && o.mind.experimentDue() ? 1 : 0, project: o.mind && o.workProject && o.mind.project() ? 1 : 0 };
       const picked = (dc.nothing_worth_doing ? [] : dc.actions).filter((a) => a && kinds[a.kind]).slice(0, K);
       // Loop protection: the same action chosen loopRepeats times within loopWindowTicks ticks stops the heartbeat, with a journal note.
       const win = num(s.loopWindowTicks, 6), reps = num(s.loopRepeats, 3), lastIds = (st.ticks || []).filter((x) => x.id !== "-").slice(0, Math.max(0, win - 1)).map((x) => x.id);
@@ -317,6 +328,15 @@ module.exports = function createHeartbeat(o) {
           } else if (a.kind === "research") {
             act.label = "research: " + one(a.question, 80); act.tier = "green";
             const r = await research(t, a.question); act.outcome = r.outcome; t.curiosity = r;
+          } else if (a.kind === "predict") {
+            act.label = "prediction: " + one(a.claim, 80); act.tier = "green";
+            const r = o.mind.predict(a, "heartbeat"); act.outcome = r.ok ? "recorded (" + Math.round(r.prediction.confidence * 100) + "%, scored after " + new Date(r.prediction.due).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + ")" : "not recorded: " + r.note;
+          } else if (a.kind === "experiment") {
+            act.label = "experiment: " + one(a.theory, 80); act.tier = "green";
+            const r = await o.experiment(t, a); act.outcome = r.outcome;
+          } else if (a.kind === "project") {
+            act.label = "project: " + one(o.mind.project() && o.mind.project().title, 80); act.tier = "green";
+            const r = await o.workProject(t); act.outcome = r.outcome;
           } else if (a.kind === "work_session") {
             const goal = one(a.goal, 600), mins = Math.max(1, Math.min(Number(s.sessionMinutes) || 15, Number(a.minutes) || 15));
             act.label = "work session: " + one(goal, 80); act.tier = "yellow";
@@ -337,6 +357,11 @@ module.exports = function createHeartbeat(o) {
         if (!pickQuestion(o.journal.questions().filter((q) => q.open)) && Date.now() - (st.wonderedAt || 0) >= num(s.wonderEveryHours, 6) * 3600e3) own = await wonder(t, obs, t.noticed);
         if (!stopIf()) { t.curiosity = await research(t, own || undefined); if (own) t.curiosity.outcome = "asked itself \"" + one(own, 100) + "\"; " + t.curiosity.outcome; }
         else if (own) t.curiosity = { outcome: "asked itself \"" + one(own, 100) + "\" (to look into later)" };
+        // Nothing to research either: return to its own project (or choose one), at most every projectEveryHours.
+        if (t.curiosity && /^no open question/.test(t.curiosity.outcome) && !stopIf() && o.workProject && o.mind && o.mind.projectDue()) {
+          t.step = "project"; o.emit("heartbeat", view());
+          const r = await o.workProject(t); t.curiosity = { outcome: "own project: " + r.outcome };
+        }
         if (t.curiosity) log("Tick " + t.id + " (curiosity): " + t.curiosity.outcome);
       }
       t.status = t.status === "running" ? "done" : t.status;
@@ -346,6 +371,7 @@ module.exports = function createHeartbeat(o) {
   async function finish(t, obs) {
     const s = S();
     t.ms = Date.now() - t.at;
+    try { o.spent && o.spent(t.ms, "heartbeat"); } catch (e) { /* ignore */ }
     if (!t.summary) t.summary = (t.actions.length ? t.actions.map((a) => a.label + " → " + a.outcome).join("; ") : "Nothing worth doing.") + (t.curiosity && !t.actions.some((a) => a.kind === "research") ? " Curiosity: " + t.curiosity.outcome : "") + (t.status === "yielded" ? " (stopped early: the person started chatting or autonomy was stopped)" : t.status === "out of time" ? " (stopped: out of time)" : "");
     // 5. reflect (not for a tick that gave way to the person or was stopped)
     // Only when something happened: an action, research, or something new in the services. A tick that saw the same things

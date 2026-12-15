@@ -40,6 +40,15 @@ body {
 .bar-r { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
 .fa { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--accent-rgb)); border: 1px solid rgb(var(--accent-rgb)); padding: 2px 8px; }
 .conn { display: flex; align-items: center; gap: 8px; }
+.pwRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pwState { padding: 2px 8px; font: 700 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ok); border: 1px solid var(--ok); }
+.pwState[data-on="0"] { color: var(--bad); border-color: var(--bad); }
+.pwSw { position: relative; flex: 0 0 auto; width: 56px; height: 30px; padding: 0; border-radius: 15px; border: 1px solid var(--line); background: rgb(0 0 0 / .35); cursor: pointer; }
+.pwSw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--dim); transition: left .15s, background .15s; }
+.pwSw[aria-checked="true"] { border-color: var(--ok); background: rgb(88 214 141 / .16); }
+.pwSw[aria-checked="true"]::after { left: 29px; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.pwSw:disabled { opacity: .5; }
+.pwSw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .conn[data-on="1"] i { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .conn[data-on="0"] i { background: var(--bad); }
@@ -125,6 +134,9 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(
 .att-img img { max-width: min(240px, 60vw); max-height: 200px; border: 1px solid var(--line); border-radius: 2px; display: block; }
 .att-file { font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 2px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 .pagecard { margin-top: 6px; border: 1px solid var(--accent); background: rgb(var(--accent-rgb) / .06); max-width: 100%; }
+.cad-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px; }
+.cad-view img { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); }
+.cad-params { display: grid; gap: 2px; padding: 4px 8px; font: 12px var(--mono); overflow-wrap: anywhere; }
 .pc-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; padding: 6px 8px; }
 .pc-title { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
 .pc-meta { font-size: 11px; color: var(--dim); }
@@ -578,11 +590,22 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
         </div>
         <div class="group stack"><h2>Progress</h2><div class="stack" id="wkNotes"><p class="note">No session running.</p></div></div>
         <div class="group stack"><h2>Past sessions</h2><div class="stack" id="wkPast"></div></div>
+        <div class="group stack">
+          <h2>Code sandbox</h2>
+          <p class="note" id="cdStatus">Loading...</p>
+          <div class="row"><button class="ghost" id="cdBuild" type="button" hidden>Build the sandbox</button><span class="note" id="cdMsg" role="status"></span></div>
+          <p class="note">Atlas writes and runs code only in the atlas-workspace folder, inside a Docker container with no network, no access to your files or keys, and time and memory limits. Before a file is overwritten or deleted, the old version is saved in data/workspace-backups, which Atlas can't reach. Settings: atlas-settings.json, "code" and "cad".</p>
+        </div>
+        <div class="group stack"><h2>Tools Atlas drafted</h2><div class="stack" id="cdTools"></div></div>
+        <div class="group stack"><h2>Workspace files</h2><div class="stack" id="cdFiles"></div></div>
+        <div class="group stack"><h2>Backups</h2><p class="note">Old versions of files Atlas or its code changed or deleted. Restore puts one back (the current file is backed up first).</p><div class="stack" id="cdBackups"></div></div>
       </div>
 
       <div class="states" id="hlPanel" hidden>
         <div class="group stack">
           <h2>Health</h2>
+          <div class="pwRow"><strong>Atlas</strong><span class="pwState" id="pwState" data-on="1">Healthy</span><button class="pwSw" id="pwSw" type="button" role="switch" aria-checked="true" aria-label="Atlas on or off"></button><button class="ghost" id="rsBtn" type="button">Restart</button></div>
+          <p class="note" id="pwNote" role="status"></p>
           <p class="note">Everything Atlas depends on, checked live. Green is working; amber needs a look.</p>
           <div class="hl-grid" id="hlGrid"></div>
           <div class="row"><button class="ghost" id="hlRefresh" type="button">Check again</button><span class="note" id="hlAt" role="status"></span></div>
@@ -630,6 +653,19 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <div class="row"><button class="btn" id="jrReflect" type="button">Reflect now</button><button class="ghost" id="jrCondense" type="button">Condense now</button><span class="note" id="jrMsg" role="status"></span></div>
           <p class="note">After every task (a reply that used tools, or a finished work session) Atlas fills in a short journal form; plain chats get an entry once they go quiet. The latest entries, every opinion and the newest open questions are shown to Atlas in every conversation. Each night older entries are condensed into opinions and moved to the archive. The files are plain Markdown in your notes folder, and you can edit them. Settings: atlas-settings.json, "journal".</p>
         </div>
+        <div class="group stack"><h2>Past days</h2><div id="daysHost"></div></div>
+        <div class="group stack">
+          <h2>Atlas's own work</h2>
+          <p class="note" id="mdTime"></p>
+          <div class="stack" id="mdProject"></div>
+          <h2>Weekly self-review</h2>
+          <p class="note">Once a week Atlas proposes and applies one change to its own personality file (never persona.txt). Undo puts it back.</p>
+          <div class="row"><button class="ghost" id="mdReview" type="button">Review now</button><span class="note" id="mdMsg" role="status"></span></div>
+          <div class="stack" id="mdReviews"></div>
+          <h2>Predictions</h2><p class="note" id="mdCal"></p><div class="stack" id="mdPred"></div>
+          <h2>Experiments</h2><div class="stack" id="mdExp"></div>
+          <h2>Before asking you for help</h2><p class="note">What Atlas had tried each time it asked you for help.</p><div class="stack" id="mdHelp"></div>
+        </div>
         <div class="group stack"><h2>Opinions</h2><pre class="persBox" id="jrOpinions"></pre></div>
         <div class="group stack"><h2>Open questions</h2><pre class="persBox" id="jrQuestions"></pre></div>
         <div class="group stack"><h2>Entries</h2><pre class="persBox" id="jrEntries" style="max-height:420px"></pre></div>
@@ -660,7 +696,8 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <div class="row"><a class="btn" id="trSft" href="/api/training-export?kind=sft" download>Download for fine-tuning</a><a class="ghost" id="trPref" href="/api/training-export?kind=preferences" download>Download good/bad pairs</a><a class="ghost" id="trHon" href="/api/training-export?kind=honesty" download>Download honesty pairs</a></div>
           <p class="note" id="trHonStat"></p>
           <p class="note">Honesty pairs are saved automatically and kept apart from your ratings: when the reviewer made Atlas revise a too-agreeable reply, when Atlas held its position under pushback, when it disagreed with what you seemed to want, and when it caved (that reply becomes the "rejected" side). A reply that caved is left out of the fine-tuning file even if you rated it Good, so thumbs-up data doesn't teach Atlas to flatter.</p>
-          <p class="note">Press Good reply or Bad reply under any Atlas message (on the PC or the phone). On a bad reply you can type what Atlas should have said. The first file holds good replies plus your corrections, ready for LoRA fine-tuning; the second keeps good and bad examples for preference training. Ratings are saved separately from the chat, so clearing the chat does not lose them.</p>
+          <p class="note">Press Good reply or Bad reply under any Atlas message (on the PC or the phone). On a bad reply you can type what Atlas should have said. The first file holds good replies plus your corrections, ready for LoRA fine-tuning; the second keeps good and bad examples for preference training. Every exchange (with the conversation before it, the tools Atlas used and your rating) is saved the moment it happens in data/training, apart from the chat, so clearing the chat by hand or overnight never touches it. Passwords and API keys are removed before anything is saved.</p>
+          <div class="row"><button class="ghost danger" id="trDelete">Delete all training data...</button></div>
         </div>
         <div class="group stack">
           <h2>History</h2>
@@ -729,6 +766,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
 <script src="shared/reservations-ui.js"></script>
 <script src="shared/attach.js"></script>
 <script src="shared/pages.js"></script>
+<script src="shared/days-ui.js"></script>
 <script src="cc.js"></script>
 </body>
 </html>

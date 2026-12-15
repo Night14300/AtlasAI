@@ -31,6 +31,7 @@
     if (m.ask) A.askButtons(wrap, m);
     if (m.files && m.files.length) { window.AtlasAttach.render(m.files, wrap); if (!m.text) t.hidden = true; }
     if (m.pages && m.pages.length) window.AtlasPages.render(m.pages, wrap);
+    if (m.cad && m.cad.length) window.AtlasCad.render(m.cad, wrap);
     if (m.role === "assistant" && m.id && m.text) A.rateBar(wrap, m);
     logEl.appendChild(wrap); scrollDown();
     return t;
@@ -42,7 +43,7 @@
   A.on("delta", function (d) { var n = streams[d.id] || (streams[d.id] = addMsg({ role: "assistant", text: "" })); setText(n, d.text); });
   A.on("done", function (d) {
     var n = streams[d.id];
-    if (n) { setText(n, A.shownText(d.message)); A.receipts(n.parentNode, d.message); A.askButtons(n.parentNode, d.message); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message);
+    if (n) { setText(n, A.shownText(d.message)); A.receipts(n.parentNode, d.message); A.askButtons(n.parentNode, d.message); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } if (d.message.cad && d.message.cad.length) { window.AtlasCad.render(d.message.cad, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message);
   });
   A.on("failed", function (d) {
     var n = streams[d.id];
@@ -253,6 +254,51 @@
     });
     clearInterval(wkTimer); if (cur) wkTimer = setInterval(function () { if (!workPanel.hidden) $("wkStatus").textContent = A.sessionStatusText(cur) + (cur.untrusted ? " · read-only now (it read untrusted content)" : ""); }, 20000);
   }
+  /* ---------- code sandbox, drafted tools, workspace files, backups (Work tab) ---------- */
+  function cel(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function cbtn(label, fn, primary) { var b = cel("button", primary ? "btn" : "ghost", label); b.type = "button"; b.addEventListener("click", fn); return b; }
+  function fileHref(p, dl) { return "/api/code/file?path=" + encodeURIComponent(p) + (dl ? "&download=1" : ""); }
+  function loadCode() {
+    A.api("/api/code").then(function (v) {
+      var s = v.sandbox || {};
+      $("cdStatus").textContent = !v.on ? "Code is switched off (atlas-settings.json, code.on)." : !s.engine ? (s.error || "Docker isn't running.") : s.building ? "Building the sandbox image (a few minutes, once)..." : !s.image ? "Docker " + s.version + " is running; the sandbox image isn't built yet." : "Ready: Docker " + s.version + ", sandbox image built. Coding uses " + (v.buildModel || "-") + "; CAD previews are checked by " + (v.visionModel || "no model that can see images") + ". Workspace: " + (v.dir || "");
+      $("cdBuild").hidden = !(s.engine && !s.image && !s.building);
+      var fl = $("cdFiles"); fl.textContent = "";
+      (v.files || []).filter(function (f) { return !f.dir; }).slice(0, 200).forEach(function (f) { var row = cel("div", "row"); var a = cel("a", "", f.path + (f.link ? " (link, ignored)" : "")); if (!f.link) { a.href = fileHref(f.path, true); a.setAttribute("download", ""); } row.appendChild(a); row.appendChild(cel("span", "note", f.size != null ? " " + (f.size < 1024 ? f.size + " B" : Math.round(f.size / 1024) + " KB") : "")); fl.appendChild(row); });
+      if (!fl.firstChild) fl.appendChild(cel("p", "note", "Empty."));
+      var bk = $("cdBackups"); bk.textContent = "";
+      (v.backups || []).slice(0, 60).forEach(function (b) { var row = cel("div", "row"); row.appendChild(cel("span", "note", persWhen(b.ts) + " · " + b.path + " · " + b.reason + " (" + b.by + ")")); row.appendChild(cbtn("Restore", function () { if (!window.confirm("Put back this version of " + b.path + "? The current file is backed up first.")) return; A.api("/api/code", { body: { action: "restore", id: b.id } }).then(function () { $("cdMsg").textContent = "Restored " + b.path + "."; loadCode(); }).catch(function (e) { $("cdMsg").textContent = e.message; }); })); bk.appendChild(row); });
+      if (!bk.firstChild) bk.appendChild(cel("p", "note", "No backups yet."));
+    }).catch(function () { $("cdStatus").textContent = "Couldn't load the code sandbox status."; });
+    A.api("/api/drafts").then(renderDrafts).catch(function () {});
+  }
+  function draftPost(body) { return A.api("/api/drafts", { body: body }).then(function (r) { renderDrafts(r.drafts || r); }).catch(function (e) { $("cdMsg").textContent = e.message; loadCode(); }); }
+  function renderDrafts(d) {
+    var host = $("cdTools"); host.textContent = "";
+    (d.proposals || []).forEach(function (p) {
+      var box = cel("div", "group stack");
+      box.appendChild(cel("strong", "", "Waiting for your approval: " + p.name + " v" + p.version + (p.replaces ? " (a change to the approved version)" : "")));
+      box.appendChild(cel("p", "note", p.manifest.description));
+      box.appendChild(cel("p", "note", "Permissions: network " + (p.manifest.permissions.network ? "ON" : "off") + ", " + p.manifest.permissions.timeoutSeconds + " s per run, sandbox only." + (p.manifest.ignored.length ? " Ignored (tools can't set these): " + p.manifest.ignored.join(", ") + "." : "")));
+      box.appendChild(cel("p", "note", "Tests " + (p.tests.ok ? "passed" : "FAILED") + ":"));
+      box.appendChild(cel("pre", "persBox", p.tests.output || "(no output)"));
+      p.files.forEach(function (f) { box.appendChild(cel("p", "note", f.path)); box.appendChild(cel("pre", "persBox", f.text)); });
+      var row = cel("div", "row");
+      row.appendChild(cbtn("Approve", function () { draftPost({ action: "approve", id: p.id }); }, true));
+      row.appendChild(cbtn("Decline", function () { draftPost({ action: "decline", id: p.id }); }));
+      box.appendChild(row); host.appendChild(box);
+    });
+    (d.tools || []).forEach(function (t) {
+      var row = cel("div", "row");
+      row.appendChild(cel("span", "", "my_" + t.name + " v" + t.version + (t.on ? "" : " (off)") + " · used " + t.uses + "x · network " + (t.manifest.permissions.network ? "on" : "off")));
+      row.appendChild(cbtn(t.on ? "Switch off" : "Switch on", function () { draftPost({ action: t.on ? "off" : "on", name: t.name }); }));
+      row.appendChild(cbtn("Remove", function () { if (window.confirm("Remove the tool " + t.name + "? Atlas would have to draft it again and ask you.")) draftPost({ action: "remove", name: t.name }); }));
+      host.appendChild(row);
+    });
+    if (!host.firstChild) host.appendChild(cel("p", "note", "None yet. When Atlas lacks an ability it can draft a tool; you'll see the code, tests and permissions here and on your phone before it's added."));
+  }
+  $("cdBuild").addEventListener("click", function () { $("cdMsg").textContent = "Building..."; A.api("/api/code", { body: { action: "build" } }).then(loadCode).catch(function (e) { $("cdMsg").textContent = e.message; }); });
+  A.on("code", function () { if (!workPanel.hidden) loadCode(); }); A.on("drafts", function (d) { if (!workPanel.hidden) renderDrafts(d); }); A.on("cad", function () { if (!workPanel.hidden) loadCode(); });
   function loadWork() { return A.api("/api/session").then(function (o) { if (!$("wkGoal").value && !o.current) $("wkMin").value = o.defaultMinutes; renderWork(o); }).catch(function () { $("wkStatus").textContent = "Couldn't load sessions."; }); }
   function wkPost(body) { return A.api("/api/session", { body: body }).then(renderWork).catch(function (e) { $("wkStatus").textContent = e.message; }); }
   $("wkStart").addEventListener("click", function () { var g = $("wkGoal").value.trim(); if (g.length < 5) { $("wkStatus").textContent = "Describe the goal first."; return; } wkPost({ action: "start", goal: g, minutes: Number($("wkMin").value) || 30 }).then(function () { $("wkGoal").value = ""; }); });
@@ -284,7 +330,14 @@
       r.appendChild(u); r.appendChild(b); d.appendChild(w); d.appendChild(t); d.appendChild(r); h.appendChild(d);
     });
   }
-  function loadTraining() { A.api("/api/training").then(function (c) { $("trStat").textContent = c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning.";
+  var trConfirm = "DELETE TRAINING DATA";
+  $("trDelete").addEventListener("click", function () {
+    var typed = window.prompt("This permanently deletes every saved exchange, rating, correction, tool trace and honesty pair. The chat is not affected, and this cannot be undone.\n\nType " + trConfirm + " to confirm.");
+    if (typed === null) return;
+    if (typed.trim() !== trConfirm) { window.alert("Nothing was deleted (the confirmation didn't match)."); return; }
+    A.api("/api/training/delete", { body: { confirm: typed.trim() } }).then(function (r) { window.alert("Deleted " + r.deleted + " saved exchange(s)."); loadTraining(); }).catch(function (e) { window.alert("Not deleted: " + (e && e.message || e)); });
+  });
+  function loadTraining() { A.api("/api/training").then(function (c) { if (c.confirm) trConfirm = c.confirm; var s = c.store || {}; $("trStat").textContent = (s.exchanges || 0) + " exchanges saved" + (s.withTools ? " (" + s.withTools + " with tool use)" : "") + ". Rated: " + c.good + " good, " + c.bad + " bad (" + c.corrected + " with a correction). Around 500 or more rated replies is a good point to start fine-tuning.";
     var h = c.honesty || { total: 0 }; $("trHonStat").textContent = "Honesty pairs: " + h.total + (h.total ? " (" + ["critic_revision", "held_position", "disagreed", "caved"].filter(function (k) { return h[k]; }).map(function (k) { return h[k] + " " + k.replace("_", " "); }).join(", ") + ")" : "") + "."; }).catch(function () {}); }
   A.on("rated", loadTraining);
   function loadPers() { loadTraining(); return A.api("/api/personality").then(function (v) { persDirty = false; renderPers(v); }).catch(function () { $("persStatus").textContent = "Couldn't load the personality."; }); }
@@ -358,6 +411,20 @@
   }
   $("hlBtn").addEventListener("click", function () { if (toggle(panels[panels.length - 1])) loadHealth(); });
   $("hlRefresh").addEventListener("click", loadHealth);
+  // Power switch (Healthy / Offline) and Restart, at the top of the Health panel. The page stays reachable while Atlas is off.
+  A.powerSwitch({ sw: $("pwSw"), state: $("pwState"), note: $("pwNote") });
+  A.on("power", function () { if (!$("hlPanel").hidden) loadHealth(); });
+  var restarting = false;
+  function restartAtlas(force) {
+    $("pwNote").textContent = "Asking Atlas to restart.";
+    A.api("/api/restart", { body: { force: !!force } }).then(function () { restarting = true; $("pwNote").textContent = "Restarting. This page reloads when Atlas is back."; }).catch(function (e) {
+      if (e.data && e.data.needsForce) { if (window.confirm(e.message)) restartAtlas(true); else $("pwNote").textContent = "Not restarted."; }
+      else $("pwNote").textContent = e.message;
+    });
+  }
+  $("rsBtn").addEventListener("click", function () { if (window.confirm("Restart Atlas now?")) restartAtlas(false); });
+  A.on("restarting", function () { restarting = true; });
+  A.on("link", function (up) { if (up && restarting) location.reload(); });
   phoneBtn.addEventListener("click", function () { if (toggle(panels[1])) { loadDevices(); loadUrl(); loadCall(); } });
   voiceBtn.addEventListener("click", function () { if (toggle(panels[2])) V.refresh(); });
   modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
@@ -367,7 +434,7 @@
   connBtn.addEventListener("click", function () { if (toggle(panels[10])) conn.open(); else conn.close(); });
   $("connRefresh").addEventListener("click", function () { conn.refresh(); });
   morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
-  workBtn.addEventListener("click", function () { if (toggle(panels[6])) loadWork(); });
+  workBtn.addEventListener("click", function () { if (toggle(panels[6])) { loadWork(); loadCode(); } }); // the code panel loads when the tab opens, not on every session turn
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
   notesBtn.addEventListener("click", function () { if (toggle(panels[4])) loadNotes(); });
   $("jrBtn").addEventListener("click", function () { if (toggle(panels[11])) loadJournal(); });
@@ -480,7 +547,31 @@
     (v.activity || []).forEach(function (e) { var p = document.createElement("p"); p.className = "note"; p.textContent = persWhen(e.ts) + " · " + e.text; a.appendChild(p); });
     if (!a.firstChild) { var n = document.createElement("p"); n.className = "note"; n.textContent = "Nothing yet."; a.appendChild(n); }
   }
-  function loadJournal() { return A.api("/api/journal").then(renderJournal).catch(function () { $("jrStatus").textContent = "Couldn't load the journal."; }); }
+  var daysView = window.AtlasDays.mount({ host: $("daysHost"), btnClass: "ghost" });
+  function mline(host, text, btn) { var row = document.createElement("div"); row.className = "row"; var s = document.createElement("span"); s.className = "note"; s.textContent = text; row.appendChild(s); if (btn) row.appendChild(btn); host.appendChild(row); }
+  function renderMind(v) {
+    var t = v.time || {}; $("mdTime").textContent = "Worked on its own today: " + t.usedMinutes + " of " + t.capMinutes + " minutes (heartbeat, its own work sessions, project and experiment steps). The cap is mind.dailyMinutes in atlas-settings.json.";
+    var pj = $("mdProject"); pj.textContent = "";
+    if (v.project) { mline(pj, "Project: " + v.project.title + " (" + v.project.why + ")"); (v.project.log || []).slice(-5).reverse().forEach(function (x) { mline(pj, persWhen(x.at) + " · " + x.step + " → " + x.result); }); if (v.project.steps && v.project.steps[0]) mline(pj, "Next: " + v.project.steps[0]); }
+    else mline(pj, "No project of its own yet. It chooses one on a quiet beat.");
+    (v.pastProjects || []).forEach(function (x) { mline(pj, "Earlier: " + x.title + " (" + x.status + ")"); });
+    var rv = $("mdReviews"); rv.textContent = "";
+    (v.reviews || []).forEach(function (r) {
+      var p = r.proposal || {}, txt = persWhen(r.at) + " · " + (p.section ? p.section + ", " + p.kind + ": " + (p.kind === "remove" ? p.old_line : p.new_line) + " (why: " + p.why + ")" : "no proposal") + (r.applied ? (r.undone ? " · undone" : " · applied") : " · not applied: " + (r.note || ""));
+      var b = null;
+      if (r.applied && !r.undone) { b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = "Undo"; b.addEventListener("click", function () { A.api("/api/mind", { body: { action: "undo_review", id: r.id } }).then(function (x) { $("mdMsg").textContent = "Undone."; renderMind(x.mind); }).catch(function (e) { $("mdMsg").textContent = e.message; }); }); }
+      mline(rv, txt, b);
+    });
+    if (!rv.firstChild) mline(rv, "No self-review yet.");
+    var c = v.calibration || {}; $("mdCal").textContent = c.n ? c.right + " right, " + c.wrong + " wrong" + (c.unclear ? ", " + c.unclear + " unclear" : "") + " · Brier " + c.brier + " (0 is perfect) · " + c.lean : "Nothing scored yet. Predictions are scored each night when they're due.";
+    var pr = $("mdPred"); pr.textContent = ""; (v.predictions || []).slice(0, 12).forEach(function (x) { mline(pr, (x.outcome ? x.outcome.toUpperCase() : "open, due " + persWhen(x.due)) + " · " + Math.round(x.confidence * 100) + "% · " + x.claim + (x.note ? " (" + x.note + ")" : "")); });
+    var ex = $("mdExp"); ex.textContent = ""; (v.experiments || []).slice(0, 10).forEach(function (x) { mline(ex, persWhen(x.at) + " · " + x.theory + " · " + (x.status === "done" ? (x.supported === "yes" ? "supported" : x.supported === "no" ? "not supported" : "unclear") + (x.result ? ": " + x.result : "") : "running")); });
+    if (!ex.firstChild) mline(ex, "None yet.");
+    var hp = $("mdHelp"); hp.textContent = ""; (v.help || []).forEach(function (h) { mline(hp, persWhen(h.ts) + " · asked: " + h.question + (h.tried && h.tried.length ? " · tried first: " + h.tried.join("; ") : " · (nothing logged as tried)")); });
+    if (!hp.firstChild) mline(hp, "It hasn't asked for help yet.");
+  }
+  $("mdReview").addEventListener("click", function () { $("mdMsg").textContent = "Reviewing..."; A.api("/api/mind", { body: { action: "review_now" } }).then(function (x) { $("mdMsg").textContent = x.ok ? "Applied one change." : "No change applied (see below)."; renderMind(x.mind); }).catch(function (e) { $("mdMsg").textContent = e.message; }); });
+  function loadJournal() { daysView.load(); A.api("/api/mind").then(renderMind).catch(function () {}); return A.api("/api/journal").then(renderJournal).catch(function () { $("jrStatus").textContent = "Couldn't load the journal."; }); }
   function jrPost(action) {
     $("jrMsg").textContent = action === "reflect" ? "Reflecting..." : "Condensing...";
     $("jrReflect").disabled = $("jrCondense").disabled = true;

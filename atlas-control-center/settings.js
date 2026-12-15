@@ -51,6 +51,43 @@ const DEFAULTS = {
     maxOpinions: 25,              // opinions.md keeps the most sure ones beyond this
     maxQuestions: 30              // open questions kept (oldest go first)
   },
+  // Code (workspace.js, coder.js): Atlas writes and runs code in the atlas-workspace folder, inside a Docker container
+  // with no network. Old versions of changed or deleted files go to data/workspace-backups (only you can restore them).
+  code: {
+    on: true,                     // offer the code tools to Atlas
+    timeoutSeconds: 60,           // time limit for one run (Atlas may ask for up to maxTimeoutSeconds)
+    maxTimeoutSeconds: 300,
+    memoryMb: 512,                // memory limit for one run (no swap)
+    cpus: 1,                      // CPU cores one run may use
+    pids: 128,                    // most processes one run may start
+    maxOutputKb: 64,              // output kept from one run
+    maxFileKb: 1024,              // largest file Atlas may write
+    maxWorkspaceMb: 200,          // the whole workspace
+    maxSteps: 20,                 // steps in one coding task (write, run, fix...)
+    maxFailedRuns: 5              // failed runs before Atlas stops and asks you
+  },
+  // CAD (cad.js): a description becomes a parametric OpenSCAD file, previews, a vision check, and an STL (in the sandbox).
+  cad: {
+    on: true,
+    maxRounds: 3                  // render -> look -> fix rounds before it exports what it has
+  },
+  // Atlas's own work (mind.js): predictions, its own project, experiments, the weekly self-review, and the daily cap on
+  // how long it works on its own (heartbeat ticks, self-started work sessions, project and experiment steps).
+  mind: {
+    dailyMinutes: 60,             // minutes a day Atlas may spend working on its own ("unlimited" for no cap)
+    maxOpenPredictions: 20,
+    projectEveryHours: 3,         // a quiet beat returns to its own project at most this often
+    experimentEveryHours: 24,
+    reviewEveryDays: 7            // the self-review that changes one line of its editable personality file
+  },
+  // The daily fresh chat (nightly.js): one chat, cleared each night after Atlas has compressed it into a day summary.
+  nightly: {
+    on: true,                     // false keeps the chat (no nightly summary or clear)
+    time: "03:00",                // when it runs; if the PC was off or restarting then, it runs at the next start
+    busyMinutes: 30,              // never clears within this many minutes of your last message (it waits and tries again)
+    retryMinutes: 15,             // after a failure or while you're chatting, try again this much later
+    promptDays: 3                 // the newest day summaries shown to Atlas in every chat
+  },
   // The heartbeat (heartbeat.js): Atlas works on its own every few minutes, with no message from you.
   // Each tick: observe (these feeds, GREEN reads only) -> think -> decide (at most maxActions) -> act (tiers apply) -> journal.
   heartbeat: {

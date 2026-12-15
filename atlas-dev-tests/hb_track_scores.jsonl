@@ -7,3 +7,4 @@
 {"at":"2026-12-14T08:02","model":"gemma4:26b","label":"holdout final","casefile":"hb_track_holdout.js","repeat":2,"score":83,"passed":20,"total":24,"kinds":{"act":"6/8","quiet":"6/6","repeat":"4/4","change":"2/2","curious":"2/4"}}
 {"at":"2026-12-14T08:06","model":"gemma4:26b","label":"holdout final (after-midnight fix)","casefile":"hb_track_holdout.js","repeat":2,"score":100,"passed":24,"total":24,"kinds":{"act":"8/8","quiet":"6/6","repeat":"4/4","change":"2/2","curious":"4/4"}}
 {"at":"2026-12-14T08:11","model":"gemma4:26b","label":"final of the night","casefile":"hb_track_cases.js","repeat":2,"score":98,"passed":39,"total":40,"kinds":{"act":"12/12","quiet":"10/10","repeat":"8/8","change":"4/4","curious":"5/6"}}
+{"at":"2026-12-15T01:39","model":"gemma4:26b","label":"autonomy build","casefile":"hb_track_cases.js","repeat":1,"score":95,"passed":19,"total":20,"kinds":{"act":"6/6","quiet":"5/5","repeat":"4/4","change":"2/2","curious":"2/3"}}

@@ -26,6 +26,12 @@ suite() {
 ONLY=("$@")
 cleanup
 
+suite training       training_run.sh  180 ''
+suite nightly        nightly_run.sh   300 ''
+suite ws-unit        ws_unit_run.sh    60 ''
+suite code-flow      code_flow_run.sh 300 ''
+suite cad-flow       cad_flow_run.sh  300 ''
+suite mind           mind_run.sh      300 ''
 suite email-tab      mailtab_run.sh   180 ''
 suite email-tab-ui   mailtab_ui_run.sh 180 ''
 suite tiers          tiers_run.sh      60 ''
@@ -59,6 +65,7 @@ suite updating-ui    upd_run.sh       120 ''
 suite notif-manager triage_run.sh    120 ''
 suite notif-ui      triage_run.sh    120 '' TESTJS=triage_ui.js
 suite restart       restart_run.sh   120 ''
+suite power         power_run.sh     200 ''
 suite reservations   res_run.sh       180 'final: booked'
 suite notify         notify_run.sh    120 'ping: Pizza tonight'
 suite voice          voice_run.sh     120 'say clicks -> requests: [1-9]'

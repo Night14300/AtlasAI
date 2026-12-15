@@ -325,7 +325,7 @@ module.exports = function createPhone(o) {
       const from = params.From || "";
       const today = new Date().toDateString();
       if (day.date !== today) { day.date = today; day.n = 0; day.r = 0; day.i = 0; for (const k in perNumber) delete perNumber[k]; }
-      const why = missing().length ? "not set up" : cfg.answerCalls === false ? "answering is switched off" : !sameNumber(from, cfg.myPhone) ? "not Quinn's number" : call ? "already on a call" : (day.i || 0) >= (Number(cfg.incomingPerDay) || 20) ? "daily limit" : "";
+      const why = missing().length ? "not set up" : o.isOff && o.isOff() ? "Atlas is switched off" : cfg.answerCalls === false ? "answering is switched off" : !sameNumber(from, cfg.myPhone) ? "not Quinn's number" : call ? "already on a call" : (day.i || 0) >= (Number(cfg.incomingPerDay) || 20) ? "daily limit" : "";
       if (why) {
         console.log("Phone: turned away an incoming call (" + why + ")");
         return plain(res, 200, xml('<Reject reason="' + (why === "already on a call" ? "busy" : "rejected") + '"/>'), "text/xml");

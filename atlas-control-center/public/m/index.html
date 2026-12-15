@@ -38,6 +38,14 @@ body {
 .mark::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
 .name { font: 700 18px var(--display); letter-spacing: .34em; }
 .bar-r { display: flex; align-items: center; gap: 10px; }
+.pwState { display: inline-block; margin-left: 6px; padding: 2px 6px; font: 700 10px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ok); border: 1px solid var(--ok); vertical-align: middle; }
+.pwState[data-on="0"] { color: var(--bad); border-color: var(--bad); }
+.pwSw { position: relative; flex: 0 0 auto; width: 60px; height: 34px; margin: 5px 0; padding: 0; border-radius: 17px; border: 1px solid var(--line); background: rgb(0 0 0 / .35); cursor: pointer; }
+.pwSw::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--dim); transition: left .15s, background .15s; }
+.pwSw[aria-checked="true"] { border-color: var(--ok); background: rgb(88 214 141 / .16); }
+.pwSw[aria-checked="true"]::after { left: 30px; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.pwSw:disabled { opacity: .5; }
+.pwSw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fa { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--bad); border:1px solid var(--bad); padding:2px 6px }
 .conn { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
@@ -152,6 +160,9 @@ h1 { margin: 0; font: 700 clamp(24px, 7vw, 32px)/1 var(--display); letter-spacin
 .att-img img { max-width: min(240px, 60vw); max-height: 200px; border: 1px solid var(--line); border-radius: 2px; display: block; }
 .att-file { font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 2px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 .pagecard { margin-top: 6px; border: 1px solid var(--accent); background: rgb(var(--accent-rgb) / .06); max-width: 100%; }
+.cad-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px; }
+.cad-view img { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); }
+.cad-params { display: grid; gap: 2px; padding: 4px 8px; font: 12px var(--mono); overflow-wrap: anywhere; }
 .pc-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; padding: 6px 8px; }
 .pc-title { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
 .pc-meta { font-size: 11px; color: var(--dim); }
@@ -307,7 +318,9 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
     <div class="row"><div><strong>Connections</strong><small id="connNote">Gmail, Calendar, Todoist and any other service Atlas can reach. Reconnect or add services here.</small></div><button class="btn plain" id="connOpen" type="button">Open</button></div>
     <div class="row"><div><strong>Email clean-up</strong><small>Find marketing and spam senders, tick the ones you want gone, and archive all their email.</small></div><button class="btn plain" id="mtOpen" type="button">Open</button></div>
     <div class="row"><div><strong>Notification manager</strong><small>Suggestions from forwarded notifications, and setup.</small></div><button class="btn plain" id="nmOpen" type="button">Open</button></div>
-    <div class="row"><div><strong>Clear conversation</strong><small>Removes the chat history on the PC.</small></div><button class="btn plain" id="clearBtn" type="button">Clear</button></div>
+    <div class="row"><div><strong>Past days</strong><small>Each night Atlas summarizes the chat, keeps the full conversation and starts fresh. Read earlier days here.</small></div><button class="btn plain" id="daysOpen" type="button">Open</button></div>
+    <div class="row"><div><strong>Clear conversation</strong><small>Clears the chat now. The conversation is still kept in Past days.</small></div><button class="btn plain" id="clearBtn" type="button">Clear</button></div>
+    <div class="row"><div><strong>Atlas</strong> <span class="pwState" id="pwState" data-on="1">Healthy</span><small id="pwNote"></small></div><button class="pwSw" id="pwSw" type="button" role="switch" aria-checked="true" aria-label="Atlas on or off"></button></div>
     <div class="row"><div><strong>Restart Atlas</strong><small id="rsNote">Restarts Atlas and its voice on the PC. Needs the PC on and reachable.</small></div><button class="btn plain" id="rsBtn" type="button">Restart</button></div>
     <div class="row"><div><strong>Unpair this phone</strong><small id="deviceNote">Use this if the app says it is paired but won't connect. It forgets the pairing and cached files, then asks for a new code.</small></div><button class="btn plain" id="signOut" type="button">Reset</button></div>
     <button class="btn" id="closeSettings" type="button">Done</button>
@@ -326,6 +339,14 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
     <p>Send to: <span id="nmUrl" style="word-break:break-all;user-select:all;color:var(--text)">address not found yet</span></p>
     <p>Atlas reads every app you forward. Choose the apps in MacroDroid. Banking, password and login-code notifications are always dropped. Ignored, cleared and attention-only notifications stay on your phone and are not listed here.</p>
     <button class="btn" id="closeNotifs" type="button">Done</button>
+  </div>
+</div>
+
+<div class="sheet" id="days" hidden>
+  <div class="inner">
+    <h2>Past days</h2>
+    <div id="daysHost"></div>
+    <button class="btn plain" id="closeDays" type="button">Done</button>
   </div>
 </div>
 
@@ -371,6 +392,7 @@ h1 { text-shadow: 0 0 22px rgb(var(--accent-rgb) / .5); }
 <script src="../shared/reservations-ui.js"></script>
 <script src="../shared/attach.js"></script>
 <script src="../shared/pages.js"></script>
+<script src="../shared/days-ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

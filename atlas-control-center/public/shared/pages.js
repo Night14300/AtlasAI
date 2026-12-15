@@ -38,6 +38,35 @@
     box.appendChild(bar); box.appendChild(src);
     return box;
   }
+  // CAD parts (msg.cad): preview images, the named dimensions, and downloads of the .scad and .stl from the workspace.
+  function fileUrl(p, dl) { return "/api/code/file?path=" + encodeURIComponent(p) + (dl ? "&download=1" : ""); }
+  function cadCard(c) {
+    var box = el("div", "pagecard cadcard");
+    var head = el("div", "pc-head");
+    head.appendChild(el("span", "pc-title", c.name || "Part"));
+    head.appendChild(el("span", "pc-meta", (c.matches ? "checked" : "check found issues") + (c.rounds ? " · " + c.rounds + " round(s)" : "")));
+    box.appendChild(head);
+    var row = el("div", "cad-views");
+    (c.previews || []).forEach(function (p) {
+      var a = el("a", "cad-view"); a.href = fileUrl(p); a.target = "_blank"; a.rel = "noopener";
+      var img = el("img"); img.loading = "lazy"; img.alt = "Preview of " + (c.name || "the part"); img.src = fileUrl(p); a.appendChild(img); row.appendChild(a);
+    });
+    if (row.firstChild) box.appendChild(row);
+    if (c.parameters && c.parameters.length) {
+      var t = el("div", "cad-params");
+      c.parameters.slice(0, 24).forEach(function (p) { t.appendChild(el("div", "cad-param", p.name + " = " + p.value + " mm" + (p.meaning ? " (" + p.meaning + ")" : ""))); });
+      box.appendChild(t);
+    }
+    if (c.problems && c.problems.length) box.appendChild(el("div", "pc-meta", "Still visible: " + c.problems.join("; ")));
+    var bar = el("div", "pc-bar");
+    if (c.scad) { var s = el("a", "pc-btn", "Download .scad"); s.href = fileUrl(c.scad, true); s.setAttribute("download", ""); bar.appendChild(s); }
+    if (c.stl) { var st = el("a", "pc-btn", "Download .stl"); st.href = fileUrl(c.stl, true); st.setAttribute("download", ""); bar.appendChild(st); }
+    box.appendChild(bar);
+    return box;
+  }
+  window.AtlasCad = {
+    render: function (list, wrap) { (list || []).forEach(function (c) { if (c && c.scad && /^cad\//.test(c.scad)) wrap.appendChild(cadCard(c)); }); }
+  };
   window.AtlasPages = {
     render: function (pages, wrap) {
       (pages || []).forEach(function (p) { if (p && /^[0-9a-f]{16}$/.test(p.id)) wrap.appendChild(card(p)); });

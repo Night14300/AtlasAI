@@ -24,6 +24,7 @@
     if (m.ask) A.askButtons(wrap, m);
     if (m.files && m.files.length) { window.AtlasAttach.render(m.files, wrap); if (!m.text) t.hidden = true; }
     if (m.pages && m.pages.length) window.AtlasPages.render(m.pages, wrap);
+    if (m.cad && m.cad.length) window.AtlasCad.render(m.cad, wrap);
     if (m.role === "assistant" && m.id && m.text) A.rateBar(wrap, m);
     logEl.appendChild(wrap); scrollDown();
     return t;
@@ -33,7 +34,7 @@
   A.on("history", function (list) { logEl.innerHTML = ""; streams = {}; list.forEach(addMsg); scrollDown(); });
   A.on("message", addMsg);
   A.on("delta", function (d) { var n = streams[d.id] || (streams[d.id] = addMsg({ role: "assistant", text: "" })); setText(n, d.text); });
-  A.on("done", function (d) { var n = streams[d.id]; if (n) { setText(n, A.shownText(d.message)); A.receipts(n.parentNode, d.message); A.askButtons(n.parentNode, d.message); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message); });
+  A.on("done", function (d) { var n = streams[d.id]; if (n) { setText(n, A.shownText(d.message)); A.receipts(n.parentNode, d.message); A.askButtons(n.parentNode, d.message); if (d.message.text) A.rateBar(n.parentNode, d.message); if (d.message.pages && d.message.pages.length) { window.AtlasPages.render(d.message.pages, n.parentNode); scrollDown(); } if (d.message.cad && d.message.cad.length) { window.AtlasCad.render(d.message.cad, n.parentNode); scrollDown(); } delete streams[d.id]; } else addMsg(d.message); });
   A.on("failed", function (d) { var n = streams[d.id]; if (n) { n.parentNode.remove(); delete streams[d.id]; } addSys(d.message); });
   A.on("cleared", function () { logEl.innerHTML = ""; streams = {}; });
   A.liveStatus(logEl, scrollDown);
@@ -154,7 +155,10 @@
   A.on("link", function () { loadWs(); });
   $("faBtn").addEventListener("click", function () { A.setFullAccess(!A.fullAccess).catch(function (e) { addSys(e.message); }); });
 
-  /* ---------- restart ---------- */
+  /* ---------- power switch and restart ---------- */
+  A.powerSwitch({ sw: $("pwSw"), state: $("pwState"), note: $("pwNote") });
+  var lastPower = null;
+  A.on("power", function (v) { if (!v) return; if (lastPower === null) { lastPower = v.on; return; } if (v.on !== lastPower) { lastPower = v.on; addSys(v.on ? "Atlas is switched on." : "Atlas is switched off."); } });
   var restarting = false;
   function restartAtlas(force) {
     $("rsNote").textContent = "Asking Atlas to restart.";
@@ -280,6 +284,9 @@
   $("mtOpen").addEventListener("click", function () { mt.el.hidden = false; mt.el.scrollTop = 0; loadMt(); });
   var connPanel = $("connections"), conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "btn plain", isOpen: function () { return !connPanel.hidden; } });
   $("connOpen").addEventListener("click", function () { connPanel.hidden = false; connPanel.scrollTop = 0; conn.open(); });
+  var daysPanel = $("days"), daysView = window.AtlasDays.mount({ host: $("daysHost"), btnClass: "btn plain" });
+  $("daysOpen").addEventListener("click", function () { daysPanel.hidden = false; daysPanel.scrollTop = 0; daysView.load(); });
+  $("closeDays").addEventListener("click", function () { daysPanel.hidden = true; });
   $("closeConn").addEventListener("click", function () { connPanel.hidden = true; conn.close(); });
   $("closeMt").addEventListener("click", function () { mt.el.hidden = true; clearTimeout(mt.timer); });
   $("mtScan").addEventListener("click", function () { mt.picked = {}; mtCmd({ action: "scan" }).catch(mtErr); });

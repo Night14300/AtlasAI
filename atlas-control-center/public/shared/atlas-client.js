@@ -121,6 +121,31 @@
     return lab + (s.status === "running" ? " · " + C.sessionLeft(s) + " left · " + s.turns + " turn" + (s.turns === 1 ? "" : "s") + " · " + s.noteCount + " notes" : "");
   };
   C.api = api;
+  // The power switch next to Restart (PC Health panel and phone Settings). el = { sw, state, note }: a role="switch" button,
+  // a status label (Healthy / Offline) and an optional note. Switching off asks first; mid-call or mid-reply asks again.
+  C.power = { on: true, status: "Healthy" };
+  C.powerSwitch = function (el) {
+    function render() {
+      var on = C.power.on !== false;
+      el.sw.setAttribute("aria-checked", on ? "true" : "false");
+      el.state.textContent = on ? "Healthy" : "Offline"; el.state.setAttribute("data-on", on ? "1" : "0");
+      if (el.note) el.note.textContent = on ? "Atlas is on. Switch it off to stop chat, calls, glasses and everything it does on its own, and free the GPU." : "Atlas is off: it won't answer or do anything on its own, and its models are unloaded. Switch it on to bring it back.";
+    }
+    function send(want, force) {
+      el.sw.disabled = true;
+      return api("/api/power", { body: { on: want, force: !!force } }).then(function (v) { C.power = v; render(); fire("power", v); }).catch(function (e) {
+        if (e.data && e.data.needsForce && window.confirm(e.message)) return send(want, true);
+        if (el.note) el.note.textContent = e.message;
+      }).then(function () { el.sw.disabled = false; });
+    }
+    el.sw.addEventListener("click", function () {
+      var isOn = C.power.on !== false;
+      if (isOn && !window.confirm("Switch Atlas off? It stops answering and doing anything on its own until you switch it back on.")) return;
+      send(!isOn, false);
+    });
+    on("power", render); render();
+    api("/api/power").then(function (v) { C.power = v; render(); }).catch(function () {});
+  };
 
   /* ---------- live event stream ---------- */
   var ctrl = null, retry = 1000, watchdog = 0, stopped = false, needSync = true, retryTimer = 0, lastRx = 0;
@@ -131,6 +156,7 @@
     C.online = !!d.online; C.busy = !!d.busy; C.model = d.model || ""; C.models = d.models || [];
     C.idle = d.idleState || "neutral"; C.defaultModel = d.defaultModel || "";
     C.loaded = d.loaded || []; C.modelInfo = d.modelInfo || {}; C.callModel = d.callModel || ""; C.buildModel = d.buildModel || ""; if (d.pull !== undefined) C.pull = d.pull; C.loading = d.loading || []; C.internet = d.internet !== false; C.restMinutes = d.restMinutes === undefined ? 20 : d.restMinutes; C.resting = !!d.resting; C.fullAccess = !!d.fullAccess; C.autonomyOn = d.autonomyOn !== false;
+    if (d.power) { var was = C.powerKnown ? C.power.on : null; C.power = d.power; C.powerKnown = true; if (was !== d.power.on) fire("power", d.power); }
     fire("state", C);
   }
   function sync() {
@@ -158,9 +184,10 @@
     else if (ev === "session") { fire("session", d); }
     else if (ev === "morning") { fire("morning", d); }
     else if (ev === "connections") { fire("connections", d); }
-    else if (ev === "journal" || ev === "activity" || ev === "heartbeat" || ev === "tasks" || ev === "memory" || ev === "board" || ev === "beat") { fire(ev, d); }
+    else if (ev === "journal" || ev === "activity" || ev === "heartbeat" || ev === "tasks" || ev === "memory" || ev === "board" || ev === "beat" || ev === "nightly" || ev === "code" || ev === "cad" || ev === "drafts") { fire(ev, d); }
     else if (ev === "notify") { fire("notify", d); }
     else if (ev === "restarting") { fire("restarting", d); }
+    else if (ev === "power") { C.power = d; fire("power", d); }
     else if (ev === "pull") { C.pull = d; fire("pull", d); }
     else if (ev === "cleared") { C.history = []; fire("cleared"); }
     else if (ev === "ping") { if (!C.pings.some(function (p) { return p.id === d.id; })) C.pings.push(d); fire("ping", d); }

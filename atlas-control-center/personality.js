@@ -182,10 +182,35 @@ function create({ dataDir }) {
     return true;
   }
   function reset() { commit(emptyFile(), "reset", "Reset to blank"); setMeta({ lastReflectTs: Date.now() }); return true; }
+  // One change to one line (the weekly self-review): add a line, replace one, or remove one. Same filter as everything else
+  // written here (no rules, permissions or tool names). Returns { ok, note, op } where op is what was done, so it can be undone
+  // exactly (undoChange applies the inverse to the current file, keeping anything that changed since).
+  function change(c, source, reason) {
+    const sec = SECTIONS.find((s) => s.toLowerCase() === String(c && c.section || "").toLowerCase().replace(/[’]/g, "'"));
+    if (!sec) return { ok: false, note: "Section must be one of: " + SECTIONS.join(", ") + "." };
+    const kind = ["add", "replace", "remove"].indexOf(c.kind) >= 0 ? c.kind : "add";
+    const clean = (s) => { let l = String(s || "").replace(/\s+/g, " ").replace(/^\s*[-*•]\s*/, "").trim(); if (l.length > MAX_LINE) l = l.slice(0, MAX_LINE - 1).replace(/\s+\S*$/, "") + "…"; return l; };
+    const nl = clean(c.new_line), ol = clean(c.old_line);
+    if (kind !== "remove" && (nl.length < 6 || BAD_LINE.test(nl))) return { ok: false, note: nl.length < 6 ? "The new line is empty." : "That isn't a taste, habit or way of talking, so it can't go in the personality file (rules and permissions never can)." };
+    const cur = text() ? parse(text()) : parse(emptyFile()), list = cur[sec];
+    const find = (l) => list.findIndex((x) => x.toLowerCase() === l.toLowerCase());
+    if (kind !== "add" && find(ol) < 0) return { ok: false, note: "The line to " + kind + " isn't in " + sec + ": \"" + ol + "\"." };
+    if (kind === "add") { if (find(nl) >= 0) return { ok: false, note: "That line is already there." }; list.push(nl); }
+    else if (kind === "replace") list[find(ol)] = nl;
+    else list.splice(find(ol), 1);
+    const nt = render(cur);
+    if (nt.length > MAX_CHARS) return { ok: false, note: "The personality file would be too long." };
+    commit(nt, source || "self-review", reason || (kind + " in " + sec));
+    return { ok: true, note: "Changed " + sec + ".", op: { section: sec, kind, old_line: ol, new_line: nl } };
+  }
+  function undoChange(op, reason) {
+    const inv = op.kind === "add" ? { section: op.section, kind: "remove", old_line: op.new_line } : op.kind === "remove" ? { section: op.section, kind: "add", new_line: op.old_line } : { section: op.section, kind: "replace", old_line: op.new_line, new_line: op.old_line };
+    return change(inv, "undo", reason || "Undid a self-review change");
+  }
 
   return {
     SECTIONS, text, history, meta, setMeta, note, promptBlock, reflectMessages, excerptsFrom, applyReflection,
-    setByPerson, revert, revertBefore, reset, isEmpty, sanitize, MAX_CHARS
+    setByPerson, revert, revertBefore, reset, isEmpty, sanitize, change, undoChange, MAX_CHARS
   };
 }
 module.exports = create;

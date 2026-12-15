@@ -28,3 +28,6 @@ __pycache__/
 # Atlas tunables (personal; written on first start)
 /atlas-control-center/atlas-settings.json
 /atlas-control-center/tier-overrides.json
+
+# Atlas's code workspace (its own files, personal)
+/atlas-workspace/
