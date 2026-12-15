@@ -70,6 +70,7 @@ const DEFAULTS = {
     curiositySearches: 3,         // searches for one curiosity question
     curiosityReads: 1,            // web pages read for one curiosity question
     researchCooldownHours: 24,    // the same question isn't researched again sooner than this
+    wonderEveryHours: 6,          // with no open question left, Atlas thinks of one of its own at most this often
     maxPingsPerDay: 3,            // heartbeat phone pings per day (approval requests are separate); 0 = none, "unlimited" = no cap
     allowSessions: true,          // a tick may hand a bigger job to the work-session loop
     sessionMinutes: 15,           // longest self-started work session

@@ -38,11 +38,13 @@ function itemsOf(data, itemsAt) {
   return (best || []).filter((x) => x && typeof x === "object" && x.status !== "cancelled");
 }
 const t12 = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+// A start time, with the weekday when it isn't today (a "next 24 hours" list crosses midnight).
+const when = (d) => (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString("en-US", { weekday: "short" }) + " ") + t12(d);
 // One value for display: calendar-style {dateTime|date}, task-style due {string|date}, "Name <addr>" senders, plain text.
 function show(v) {
   if (v == null || v === "") return "";
   if (typeof v === "object" && !Array.isArray(v)) {
-    if (v.dateTime) { const d = new Date(v.dateTime); return isNaN(d) ? short(v.dateTime, 30) : t12(d); }
+    if (v.dateTime) { const d = new Date(v.dateTime); return isNaN(d) ? short(v.dateTime, 30) : when(d); }
     if (v.date && !v.string) return "All day";
     if (v.string) return short(v.string, 40);
     if (v.date) return short(v.date, 20);
@@ -50,11 +52,17 @@ function show(v) {
   }
   if (Array.isArray(v)) return v.map(show).filter(Boolean).join(", ");
   const s = String(v);
-  if (/^.{1,80}<[^>@\s]+@[^>\s]+>$/.test(s.trim())) return short(s.replace(/<[^>]*>/g, "").replace(/["']/g, ""), 60) || s;
+  // A sender shows as "Name (domain)": the domain helps tell a real person or company from a lookalike or a scam.
+  if (/^.{1,80}<[^>@\s]+@[^>\s]+>$/.test(s.trim())) { const dom = (/@([^>\s]+)>/.exec(s) || ["", ""])[1]; const name = short(s.replace(/<[^>]*>/g, "").replace(/["']/g, ""), 60); return name ? name + (dom ? " (" + short(dom, 40) + ")" : "") : s; }
   return short(s, 120);
 }
 function line(item, fields) {
-  return (fields || []).map((f) => show(f.split(".").reduce((x, k) => (x == null ? x : x[k]), item))).filter(Boolean).join("  ");
+  return (fields || []).map((f) => {
+    const v = show(f.split(".").reduce((x, k) => (x == null ? x : x[k]), item));
+    // An event's start also shows when it ends ("10:00 AM to 11:00 AM"), so two events that overlap can be seen to.
+    if (f === "start" && v && item.end && item.end.dateTime && item.start && item.start.dateTime) { const e = new Date(item.end.dateTime); if (!isNaN(e)) return v + " to " + t12(e); }
+    return v;
+  }).filter(Boolean).join("  ");
 }
 
 module.exports = function createFeeds(o) {

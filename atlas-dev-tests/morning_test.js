@@ -26,8 +26,8 @@ const hist=async()=>(await req("GET","/api/history")).json.messages;
  // manual
  m=await req("POST","/api/morning",{action:"generate"});
  const t=m.json.latest&&m.json.latest.text||"";
- ok("manual summary has today's events with times and place",/Today's calendar\n- 9:00 AM {2}Morning standup\n- 12:00 PM {2}Lunch with Sam {2}Cafe Nero/.test(t),t);
- ok("tomorrow preview",/Tomorrow\n- 10:00 AM {2}Planning review/.test(t),t);
+ ok("manual summary has today's events with times and place",/Today's calendar\n- 9:00 AM to 9:30 AM {2}Morning standup\n- 12:00 PM to 1:00 PM {2}Lunch with Sam {2}Cafe Nero/.test(t),t);
+ ok("tomorrow preview",/Tomorrow\n- [A-Z][a-z]{2} 10:00 AM to 11:00 AM {2}Planning review/.test(t),t);
  ok("to-dos due today or overdue come from Todoist",/To-dos due today or overdue\n- Pay rent {2}today\n- Call mom {2}yesterday/.test(t),t);
  ok("the summary only reads (every tool it ran is read-only)",fs.readFileSync("fake_composio.log","utf8").trim().split("\n").map(l=>JSON.parse(l)).filter(x=>x.exec).every(x=>/_(FILTER_TASKS|EVENTS_LIST|FETCH_EMAILS)$/.test(x.exec)),"");
  ok("unread email section",/Unread email from the last day\n- /.test(t),t);

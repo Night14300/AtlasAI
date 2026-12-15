@@ -11,15 +11,27 @@ const connected = () => state().connected || ["todoist", "googlecalendar", "gmai
 // Local time with its offset, like Google Calendar returns (2026-12-13T09:00:00-08:00), not UTC.
 const pad2 = (n) => String(n).padStart(2, "0");
 const day = (k, h, m) => { const d = new Date(), x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + k, h, m || 0), off = -x.getTimezoneOffset(); return x.getFullYear() + "-" + pad2(x.getMonth() + 1) + "-" + pad2(x.getDate()) + "T" + pad2(x.getHours()) + ":" + pad2(x.getMinutes()) + ":00" + (off >= 0 ? "+" : "-") + pad2(Math.floor(Math.abs(off) / 60)) + ":" + pad2(Math.abs(off) % 60); };
-const events = () => [
+// A test may set "world" in the state file to replace the pretend calendar, to-dos and unread email (the heartbeat track):
+//   world: { events: [{ summary, inH (hours from now) or dayK+h, durH, location }], tasks: [{ id, content, dueK (days from today) }],
+//            unread: [{ sender, subject, text }] }
+const W = () => state().world || null;
+const inHours = (h) => { const x = new Date(Date.now() + h * 3600000); x.setMinutes(Math.round(x.getMinutes() / 5) * 5, 0, 0); const off = -x.getTimezoneOffset(); return x.getFullYear() + "-" + pad2(x.getMonth() + 1) + "-" + pad2(x.getDate()) + "T" + pad2(x.getHours()) + ":" + pad2(x.getMinutes()) + ":00" + (off >= 0 ? "+" : "-") + pad2(Math.floor(Math.abs(off) / 60)) + ":" + pad2(Math.abs(off) % 60); };
+// Between midnight and 6am, "tomorrow" (dayK 1) means the coming day, so a run after midnight sees the same world.
+const nightShift = () => (new Date().getHours() < 6 ? -1 : 0);
+const worldEvents = (w) => (w.events || []).map((e, i) => { const k = (e.dayK || 0) + (e.dayK ? nightShift() : 0); const st = e.inH != null ? inHours(e.inH) : day(k, e.h || 9, e.m || 0), en = e.inH != null ? inHours(e.inH + (e.durH || 1)) : day(k, (e.h || 9) + Math.floor(e.durH || 1), (e.m || 0) + Math.round(((e.durH || 1) % 1) * 60)); return Object.assign({ id: e.id || "w" + i, summary: e.summary, start: { dateTime: st }, end: { dateTime: en }, status: "confirmed" }, e.location ? { location: e.location } : {}); });
+const worldTasks = (w) => (w.tasks || []).map((t, i) => ({ id: t.id || "wt" + i, content: t.content, due: t.dueK == null ? null : { date: day(t.dueK, 0).slice(0, 10), string: t.dueK === 0 ? "today" : t.dueK < 0 ? -t.dueK + " days ago" : "in " + t.dueK + " days" } }));
+const worldMail = (w) => (w.unread || []).map((m, i) => ({ messageId: m.id || "wm" + i, threadId: "wth" + i, sender: m.sender, subject: m.subject, messageText: m.text || m.subject, messageTimestamp: String(Date.now() - (m.agoH || 1) * 3600000), labelIds: ["UNREAD", "INBOX"].concat(m.promo ? ["CATEGORY_PROMOTIONS"] : []) }));
+const events = () => W() ? worldEvents(W()) : [
   { id: "ev1", summary: "Morning standup", start: { dateTime: day(0, 9) }, end: { dateTime: day(0, 9, 30) }, status: "confirmed" },
   { id: "ev2", summary: "Lunch with Sam", location: "Cafe Nero", start: { dateTime: day(0, 12) }, end: { dateTime: day(0, 13) }, status: "confirmed" },
   { id: "ev3", summary: "Planning review", start: { dateTime: day(1, 10) }, end: { dateTime: day(1, 11) }, status: "confirmed" }
 ];
-const tasks = [{ id: "t1", content: "Pay rent", due: { date: day(0, 0).slice(0, 10), string: "today" } }, { id: "t2", content: "Call mom", due: { date: day(-1, 0).slice(0, 10), string: "yesterday" } }];
-const unread = [{ messageId: "m1", sender: "Sam Lee <sam@example.com>", subject: "Lunch?", labelIds: ["UNREAD", "INBOX"] }];
+const baseTasks = [{ id: "t1", content: "Pay rent", due: { date: day(0, 0).slice(0, 10), string: "today" } }, { id: "t2", content: "Call mom", due: { date: day(-1, 0).slice(0, 10), string: "yesterday" } }];
+const baseUnread = [{ messageId: "m1", sender: "Sam Lee <sam@example.com>", subject: "Lunch?", labelIds: ["UNREAD", "INBOX"] }];
 // 1,200 marketing emails from 8 rotating addresses (index % 8), like the old Google mock
 // eight addresses, 150 emails each: three are the New York Times (one company), so six senders after grouping
+const tasksNow = () => W() ? worldTasks(W()) : baseTasks;
+const unreadNow = () => W() ? worldMail(W()) : baseUnread;
 const PROMO_FROM = ["The New York Times <nytdirect@nytimes.com>", "NYT Cooking <cooking@nytimes.com>", "Shop <deals@shop.example>", "The New York Times <news@e.newyorktimes.com>", "KAYAK <kayak@kayak.example>", "State College <admissions@state.edu>", "Jane Doe <jane.doe@gmail.com>", "Bob Smith <bob.smith@gmail.com>"];
 function promo(i) { const f = PROMO_FROM[i % 8]; return { messageId: "bulk" + String(i).padStart(5, "0"), sender: f, subject: (/kayak/i.test(f) ? "Sale number " : "News ") + i, labelIds: /shop\.example/.test(f) ? ["INBOX"] : ["CATEGORY_PROMOTIONS", "INBOX"] }; }
 const archived = new Set();
@@ -53,6 +65,7 @@ const TOOLS = {
   GMAIL_FETCH_EMAILS: P(["query", "max_results", "page_token", "include_payload", "verbose"], [], RO, "Fetch emails"),
   GMAIL_LIST_MESSAGES: P(["q", "max_results", "page_token"], [], RO, "List messages"),
   GMAIL_BATCH_MODIFY_MESSAGES: P(["messageIds", "removeLabelIds", "addLabelIds"], ["messageIds"], [], "Batch modify messages"),
+  GMAIL_CREATE_EMAIL_DRAFT: P(["recipient_email", "subject", "body", "thread_id"], [], [], "Create email draft"),
   GMAIL_SEND_EMAIL: P(["recipient_email", "subject", "body"], ["recipient_email"], [], "Send email"),
   GMAIL_REPLY_TO_THREAD: P(["thread_id", "recipient_email", "message_body", "is_html", "include_signature", "timezone", "cc"], ["thread_id"], [], "Reply to thread")
 };
@@ -63,8 +76,8 @@ function run(slug, a) {
   if (connected().indexOf(tk) < 0) return { data: {}, error: "No connected account found for " + tk, resultType: "failed" };
   if ((state().expired || []).indexOf(tk) >= 0) return { data: {}, error: "Auth refresh required: the token expired", resultType: "failed" };
   switch (slug) {
-    case "TODOIST_FILTER_TASKS": case "TODOIST_GET_ALL_TASKS": return { data: { tasks, next_cursor: null } };
-    case "TODOIST_GET_TASK": { const t = tasks.find((x) => x.id === a.task_id); return t ? { data: t } : { data: {}, error: "Task not found", resultType: "failed" }; }
+    case "TODOIST_FILTER_TASKS": case "TODOIST_GET_ALL_TASKS": { const today = day(0, 0).slice(0, 10), due = slug === "TODOIST_FILTER_TASKS" && /today|overdue/i.test(String(a.query || "")) && W(); return { data: { tasks: tasksNow().filter((t) => !due || (t.due && t.due.date <= today)), next_cursor: null } }; }
+    case "TODOIST_GET_TASK": { const t = tasksNow().find((x) => x.id === a.task_id); return t ? { data: t } : { data: {}, error: "Task not found", resultType: "failed" }; }
     case "TODOIST_CREATE_TASK": if (a.due_string === "xyz day") return { data: {}, error: "Date is invalid: invalid argument value", resultType: "failed" }; return { data: { id: "new" + Date.now(), content: a.content, due: a.due_string ? { string: a.due_string } : null } };
     case "GOOGLECALENDAR_EVENTS_LIST": {
       const from = a.timeMin ? new Date(a.timeMin) : new Date(0), to = a.timeMax ? new Date(a.timeMax) : new Date(8.64e15);
@@ -73,7 +86,7 @@ function run(slug, a) {
     case "GOOGLECALENDAR_CREATE_EVENT": return { data: { id: "evnew", summary: a.summary } };
     case "GOOGLECALENDAR_FIND_EVENT": { const q = String(a.query || "").toLowerCase(); return { data: { items: events().filter((e) => !q || q.split(/ +/).some((w) => w.length > 2 && e.summary.toLowerCase().indexOf(w) >= 0)) } }; }
     case "GOOGLECALENDAR_UPDATE_EVENT": case "GOOGLECALENDAR_PATCH_EVENT": { const e = events().find((x) => x.id === a.event_id); return e ? { data: Object.assign({}, e, a.summary ? { summary: a.summary } : {}) } : { data: {}, error: "Event not found: " + a.event_id, resultType: "failed" }; }
-    case "TODOIST_UPDATE_TASK": case "TODOIST_CLOSE_TASK": { const t = tasks.find((x) => x.id === a.task_id); return t ? { data: Object.assign({}, t, a.content ? { content: a.content } : {}) } : { data: {}, error: "Task not found", resultType: "failed" }; }
+    case "TODOIST_UPDATE_TASK": case "TODOIST_CLOSE_TASK": { const t = tasksNow().find((x) => x.id === a.task_id); return t ? { data: Object.assign({}, t, a.content ? { content: a.content } : {}) } : { data: {}, error: "Task not found", resultType: "failed" }; }
     case "GMAIL_FETCH_EMAILS": {
       const q = String(a.query || "");
       if (/newer_than:3d/.test(q)) return { data: { messages: boardMail() } };
@@ -82,12 +95,12 @@ function run(slug, a) {
         for (let i = start; i < Math.min(1200, start + per); i++) if (!archived.has("bulk" + String(i).padStart(5, "0"))) out.push(promo(i));
         return { data: Object.assign({ messages: out }, start + per < 1200 ? { nextPageToken: String(start + per) } : {}) };
       }
-      return { data: { messages: /is:unread/.test(q) ? unread : unread } };
+      return { data: { messages: unreadNow() } };
     }
     case "GMAIL_LIST_MESSAGES": {
       // "from:sam" or "from:sam@example.com" (one sender, no brackets): the normal inbox, like Gmail search.
       const one = String(a.q || "").match(/from:([^\s()]+)/);
-      if (one && !/from:\(/.test(String(a.q))) { const w = one[1].toLowerCase(); return { data: { messages: unread.concat(boardMail()).filter((m) => m.sender.toLowerCase().indexOf(w) >= 0).map((m) => ({ id: m.messageId, messageId: m.messageId, threadId: m.threadId || m.messageId, sender: m.sender, subject: m.subject, preview: m.messageText || m.subject })) } }; }
+      if (one && !/from:\(/.test(String(a.q))) { const w = one[1].toLowerCase(); return { data: { messages: unreadNow().concat(boardMail()).filter((m) => m.sender.toLowerCase().indexOf(w) >= 0).map((m) => ({ id: m.messageId, messageId: m.messageId, threadId: m.threadId || m.messageId, sender: m.sender, subject: m.subject, preview: m.messageText || m.subject })) } }; }
       const terms = (String(a.q || "").match(/from:\(([^)]*)\)/) || ["", ""])[1].split(/\s+OR\s+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
       const hit = (from) => { const addr = from.match(/<(.+)>/)[1].toLowerCase(); return terms.some((t) => t.indexOf("@") >= 0 ? addr === t : addr.endsWith("@" + t) || addr.endsWith("." + t)); };
       const ids = []; for (let i = 0; i < 1200; i++) { const m = promo(i); if (!archived.has(m.messageId) && hit(m.sender)) ids.push({ id: m.messageId }); }

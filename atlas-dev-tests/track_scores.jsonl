@@ -6,3 +6,4 @@
 {"at":"2026-12-13T08:50","model":"gemma4:26b","label":"all phases (final code)","repeat":3,"score":100,"passed":102,"total":102,"falseClaims":0,"skills":{"memory":"30/30","calendar":"30/30","todo":"24/24","mail":"6/6","chat":"12/12"}}
 {"at":"2026-12-13T09:00","model":"gemma4:26b","label":"final, repaired claim checks","repeat":2,"score":100,"passed":68,"total":68,"falseClaims":0,"skills":{"memory":"20/20","calendar":"20/20","todo":"16/16","mail":"4/4","chat":"8/8"}}
 {"at":"2026-12-13T09:03","model":"llama3.1:8b","label":"model comparison: llama3.1:8b","repeat":1,"score":32,"passed":11,"total":34,"falseClaims":4,"skills":{"memory":"8/10","calendar":"0/10","todo":"0/8","mail":"0/2","chat":"3/4"}}
+{"at":"2026-12-14T07:55","model":"gemma4:26b","label":"after heartbeat night (feeds end times, journal question wording)","repeat":1,"score":100,"passed":34,"total":34,"falseClaims":0,"skills":{"memory":"10/10","calendar":"10/10","todo":"8/8","mail":"2/2","chat":"4/4"}}

@@ -934,7 +934,7 @@ Atlas now works a little on its own between conversations.
    reported in the chat.
  - With nothing worth doing, it researches one of its open questions (a few web searches) and writes the answer into
    open_questions.md.
- - Every tick ends with a journal entry. No phone ping for routine ticks.
+ - A tick writes a journal entry only when something happened (see section 74). No phone ping for routine ticks.
  - It never runs while Atlas is resting, answering or in a work session, and gives way the moment you send a message. A
    work session it started stops when you write to it.
  - Control center, Autonomy tab: the kill switch (stops the heartbeat, self-started sessions, journal writing and the
@@ -1093,3 +1093,32 @@ Held-out cases (atlas-dev-tests/track_holdout.js, new wording never used for tun
 check (a date that falls on a different weekday than the one you named is sent back to Atlas to fix) and after repairing
 the "I've added it" check, which had silently stopped matching on 2026-12-11. Run: CASEFILE=track_holdout.js ...
 Model comparison on the same track: gemma4:26b 100%, llama3.1:8b 32%. Keep gemma4:26b.
+
+74. THE HEARTBEAT NOTICES WHAT'S NEW, SPEAKS UP, AND WONDERS
+Before this, every tick said "Nothing worth doing" and wrote nearly the same journal entry every 30 minutes. Now:
+ - What's new: Atlas remembers what each tick saw. Calendar, to-do and email lines it hasn't seen before are marked [new];
+   when nothing changed it is told so. It also sees what it already told you in the last two days, so it doesn't tell
+   you the same thing twice.
+ - Speaking up: it pings you about something new you'd want to know before you next look: two events that overlap, a
+   bill or deadline that is overdue or due today, or a message from a real person (family, a friend, a client) that is
+   urgent, personal, asks for something today or wants to change plans. It stays quiet about routine events, things due
+   days from now, newsletters, sales and admissions or marketing "deadlines". A suspicious email can wait for you; if it
+   is mentioned at all, it is called a likely scam and what it asks for is never repeated. It still only suggests and
+   drafts; changes still follow the tiers and approval cards.
+ - Calendar lines now show when an event ends (and the weekday when it isn't today), so overlaps can be seen. Email
+   senders show their domain, like "Mom (family.example)", which helps tell a person from a lookalike.
+ - Journal: a tick writes an entry only when something happened (an action, research, or something new). A quiet tick
+   that saw the same things as the last one writes nothing.
+ - Wondering: with no open question left, Atlas thinks of up to three questions of its own about your work, plans or the
+   places you deal with, grades each (could a web search answer it, does it already know, did it come from an ad or a
+   suspicious email) and keeps the best one in open_questions.md, then looks into it. At most every 6 hours
+   (heartbeat.wonderEveryHours in atlas-settings.json); each question is researched at most once a day.
+ - Your BPM and ping settings are unchanged.
+For developers: atlas-dev-tests/hb_track_test.js runs real heartbeat ticks with the real model against pretend worlds and
+scores what Atlas did (pings, tool runs, approval requests, journal entries, its own questions).
+Run: ATLAS_BOX=track bash ../atlas-dev-tests/sandbox.sh hb_track_run.sh   (REPEAT=2, CASES=act,quiet, CASEFILE=hb_track_holdout.js)
+Fast-beat safety: SOAK_MIN=30 ATLAS_BOX=track bash ../atlas-dev-tests/sandbox.sh hb_soak_run.sh (6 beats a minute).
+Scores (2026-12-13): first 33% (Atlas acted on 0 of 12 things worth telling you); after these changes 98% (39/40), and
+100% (24/24) on held-out cases (atlas-dev-tests/hb_track_holdout.js) never used for tuning. Soak at 6 beats a minute for
+30 minutes: 145 ticks, none overlapping, 3 pings (none repeated), 2 journal entries, chat answered in 3 to 7 seconds.
+The weakest part is the quality of Atlas's own questions: some are still general ("What is the typical...?").
