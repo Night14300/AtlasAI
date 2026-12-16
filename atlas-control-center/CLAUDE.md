@@ -7,7 +7,7 @@ Atlas is Quinn's personal assistant running on local Ollama (default model gemma
 - Emotions: normal and limp "angry" keep the original look. Only full-access angry is the aggressive red. No "Limp happy"-style labels.
 - Never touch or overwrite Quinn's `config.json` (holds API keys and settings). Never commit it. Never print secrets.
 - API keys live only in config.json, except Atlas Hub sign-ins (DPAPI store in %LOCALAPPDATA%\AtlasHub\secrets via hub/secrets.js; never in the repo, config.json, logs or API answers). Emails are only proposals needing approval. Atlas-written personality text is sanitized (BAD_LINE).
-- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-75").
+- Every UI change to the phone app (public/m) must bump `CACHE` in public/m/sw.js (currently "atlas-m-76").
 - Add a numbered section to README.txt for every user-visible feature (last is 90).
 - Code only ever runs in the Docker sandbox (workspace.js); nothing Atlas writes runs on the PC. Workspace file tools must go through workspace.js path checks. Backups (data/workspace-backups) and approved tools (data/drafted-tools) must stay unreachable from tools and containers. Drafted tools are added only by the person's approval, tied to the file hash.
 - Training data (data/training) is deleted only by /api/training/delete with the typed confirmation; nothing else may remove it. The nightly clear must never clear before the summary and archive are saved and read back.

@@ -419,3 +419,8 @@ All of it is off until Quinn switches a service in Connections. Every service st
   - api.github.com: X25519 (expected).
 - Todoist and GitHub switched to the Hub (mode hub) by Claude after Quinn said "Todoist and GitHub connected" (the "Use Atlas Hub" tap had been missed). Gmail, Calendar and Maps are still on Composio, waiting on the Google Cloud project.
 - **Still to do:** a write through Atlas itself (a task added from chat). Atlas reading Todoist in a real chat is also not yet confirmed.
+- **Google from the phone, live (2026-12-16):**
+  - Fix: "Finish sign-in" looked like it did nothing, because errors showed in the note at the top of the section, off screen. Now the result shows under the button. The server also accepts the address without "http://". Cache atlas-m-76. hub_srv_run passed.
+  - Quinn then signed in Gmail and Calendar, saved the Maps key and switched all three to the Hub from the phone. All five services: hub/active.
+  - Maps route check: OK, routes.googleapis.com X25519MLKEM768.
+  - Gmail and Calendar checks: **refused (forbidden)**. The Gmail API and the Google Calendar API are not enabled in the Cloud project yet. Quinn must enable both in Google Cloud > APIs & Services > Library. Sign-in itself worked: oauth2, gmail and www.googleapis.com all used X25519MLKEM768.

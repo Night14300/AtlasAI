@@ -357,10 +357,12 @@
   }
   function hubBtn(text, plain, fn) { var b = document.createElement("button"); b.className = plain ? "btn plain" : "btn"; b.type = "button"; b.textContent = text; b.addEventListener("click", function () { fn(b); }); return b; }
   function hubNote(t) { $("hubNote").textContent = t; }
-  function hubCall(path, body, done, btn) {
+  // Errors also show next to the button (local), since the note at the top of the section is often off screen.
+  function hubCall(path, body, done, btn, local) {
     if (btn) btn.disabled = true;
-    return A.api(path, { body: body }).then(function (r) { if (done) done(r); if (r && r.services) renderHubPhone(r); return r; })
-      .catch(function (e) { hubNote(e.message); if (btn) btn.disabled = false; });
+    if (local) { local.textContent = "Working..."; local.style.color = "var(--dim)"; }
+    return A.api(path, { body: body }).then(function (r) { if (done) done(r); if (r && r.services) renderHubPhone(r); if (done) $("hubNote").scrollIntoView({ block: "center" }); return r; })
+      .catch(function (e) { hubNote(e.message); if (local) { local.textContent = e.message; local.style.color = "var(--danger, #ff6b6b)"; } if (btn) btn.disabled = false; });
   }
   function hubCard(title, status) {
     var row = document.createElement("div"); row.className = "connRow hubPhoneRow";
@@ -394,10 +396,12 @@
             step.appendChild(link);
             step.appendChild(hubEl("small", "2. Pick your account, tap Continue on \"Google hasn't verified this app\", and tick every box. The last page won't load: that's expected. Copy that page's whole address (starts with http://127.0.0.1) and paste it below within 10 minutes.", "font-size:12px;color:var(--dim)"));
             var back = hubInput("Paste the address of the page that didn't load", false); step.appendChild(back);
+            var said = hubEl("small", "", "font-size:13px;overflow-wrap:anywhere");
             step.appendChild(hubBtn("3. Finish sign-in", false, function (b2) {
-              if (!back.value.trim()) { hubNote("Paste the address first."); return; }
-              hubCall("/api/hub/phone/finish", { url: back.value }, function () { hubNote(s.name + " is signed in. Press \"Use Atlas Hub\" to switch it over."); }, b2);
+              if (!back.value.trim()) { said.textContent = "Paste the address first."; said.style.color = "var(--danger, #ff6b6b)"; return; }
+              hubCall("/api/hub/phone/finish", { url: back.value }, function () { hubNote(s.name + " is signed in. Press \"Use Atlas Hub\" to switch it over."); }, b2, said);
             }));
+            step.appendChild(said);
             var old = row.querySelector(".hubStep"); if (old) old.remove();
             step.className = "hubStep"; row.insertBefore(step, btns);
           }, b);

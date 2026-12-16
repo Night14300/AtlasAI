@@ -3800,7 +3800,8 @@ const server = http.createServer((req, res) => {
           if (!hub.info(tk) || hub.view().services.find((s) => s.toolkit === tk).auth !== "google") throw new Error("Only Gmail and Calendar sign in with Google.");
           return json(res, 200, Object.assign({ ok: true }, await hub.connect(tk)));
         } else {
-          let u; try { u = new URL(String(b.url || "").trim()); } catch (e) { throw new Error("That isn't the page address. Copy the whole address of the page that didn't load."); }
+          let raw = String(b.url || "").trim(); if (/^(?:127\.0\.0\.1|localhost)[:/]/i.test(raw)) raw = "http://" + raw; // some browsers copy it without http://
+          let u; try { u = new URL(raw); } catch (e) { throw new Error("That isn't the page address. Copy the whole address of the page that didn't load."); }
           if (u.pathname !== "/api/hub/oauth/google" || !u.searchParams.get("state")) throw new Error("That isn't the address Google sent you to. It starts with http://127.0.0.1 and has /api/hub/oauth/google in it.");
           const done = await hub.finishGoogle(Object.fromEntries(u.searchParams));
           activity.log("hub", (hub.info(done) || {}).name + " was signed in to Google from " + who + ".");
