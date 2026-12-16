@@ -1398,3 +1398,13 @@ leaves the PC. Atlas only accepts an address for a sign-in it started itself.
 If the app is in Google's "Testing" mode, Google signs Atlas out every 7 days: Connections and the phone show
 "Signed out; sign in again", and you repeat step 3 (and 4).
 Signing a service out stays on the PC (Connections > Atlas Hub > Sign out).
+
+90. TOLD WHEN A SERVICE SIGNS ATLAS OUT
+----------------------------------------
+When a service connected through Atlas Hub stops accepting Atlas's sign-in, Atlas tells you once: a phone notification
+and a line in the chat, saying what to do. For example:
+ - Google signs Atlas out of Gmail or Calendar every 7 days while your Google project is in "Testing". Sign in again:
+   phone Settings > Atlas Hub > Gmail (or Calendar) > Sign in with Google.
+ - A Todoist or GitHub token expired or was reset: paste a new one in Settings > Atlas Hub.
+You're told once per sign-out, also across restarts. It's reset when the service works again or a new key is pasted.
+The Autonomy tab's activity list keeps a copy.

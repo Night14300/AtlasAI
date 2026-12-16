@@ -16,7 +16,8 @@ const ovFile = path.join(dir, "ov.json");
 const tiers = require(APP + "/composio/tiers.js")({ settings: () => S.tiers, overridesFile: ovFile });
 let gw = null, changes = 0;
 const usage = require(APP + "/composio/usage.js")({ countsFile: path.join(dir, "counts.json"), logFile: path.join(dir, "calls.jsonl"), settings: () => S.limits, scrub: (t) => gw.scrub(t) });
-const hub = require(APP + "/hub")({ dataDir: dir, settings: () => S.hub, port: () => 3199, onChange: () => { changes++; if (gw) gw.clearCache(); } });
+const told = []; // sign-out notices (README 90)
+const hub = require(APP + "/hub")({ dataDir: dir, settings: () => S.hub, port: () => 3199, onChange: () => { changes++; if (gw) gw.clearCache(); }, onSignedOut: (tk, name, auth) => told.push(tk + ":" + auth) });
 gw = require(APP + "/composio/gateway.js")({ apiKey: () => "ak_test_key_123456", settings: () => S.composio, tiers, tierSettings: () => S.tiers, usage, dataDir: dir, hub });
 const feeds = require(APP + "/composio/feeds.js")({ gateway: gw, connected: () => true });
 
@@ -191,8 +192,15 @@ async function signIn(tk, code) {
   delete FAKE.state().refreshGood["rt-gmail"]; FAKE.state().accessGood = {};
   r = await gw.execute("GMAIL_LIST_MESSAGES", { q: "in:inbox" });
   ok("a revoked Google sign-in is reported as expired and Connections shows Reconnect", !r.ok && r.code === "auth_expired" && hub.view().services.find((s) => s.toolkit === "gmail").state === "expired", r);
+  const gTold = () => told.filter((x) => /gmail/.test(x));
+  ok("you're told once that Google signed Atlas out of Gmail", gTold().join() === "gmail:google", told);
+  await gw.execute("GMAIL_LIST_MESSAGES", { q: "in:inbox" }); await gw.execute("GMAIL_FETCH_EMAILS", {});
+  ok("...and not again on every later try", gTold().length === 1, told);
+  const hub2 = require(APP + "/hub")({ dataDir: dir, settings: () => S.hub, port: () => 3199, onSignedOut: (tk) => told.push("again:" + tk) });
+  ok("...and not again after Atlas restarts", (await hub2.run("GMAIL_LIST_MESSAGES", { q: "in:inbox" })).code === "auth_expired" && gTold().length === 1, told);
   si = await signIn("gmail", "code-gmail"); FAKE.state().refreshGood["rt-gmail"] = true;
   ok("signing in again fixes it", si.done === "gmail" && (await gw.execute("GMAIL_LIST_MESSAGES", { q: "in:inbox" })).ok);
+  ok("once it works again, the notice is reset for next time", !(JSON.parse(fs.readFileSync(path.join(dir, "hub.json"), "utf8")).told || {}).gmail);
 
   /* ================= Phase D: Calendar and Maps ================= */
   phase = "D";
@@ -267,7 +275,9 @@ async function signIn(tk, code) {
   await hub.secrets.set("github_token", "github_pat_11WRONGWRONGWRONG_0000000000000000000000000000000000000000000000000000000000");
   r = await gw.execute("GITHUB_GET_THE_AUTHENTICATED_USER", {});
   ok("a refused token shows as expired", !r.ok && r.code === "auth_expired" && hub.view().services.find((s) => s.toolkit === "github").state === "expired");
+  ok("...and you're told once that GitHub refused the token", told.filter((x) => x === "github:token").length === 1, told);
   await hub.setSecret("github_token", GH);
+  ok("pasting a new token resets the notice", !(JSON.parse(fs.readFileSync(path.join(dir, "hub.json"), "utf8")).told || {}).github);
 
   /* ================= Phase E: attacks on our own code ================= */
   phase = "E";

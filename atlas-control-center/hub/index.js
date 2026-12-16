@@ -87,6 +87,15 @@ module.exports = function createHub(o) {
     try { a.validate(args || {}); return null; } catch (e) { return e instanceof HubError ? e.message : "Those inputs aren't valid."; }
   }
 
+  // Tell the person once when a service's sign-in stops working (Google "Testing" apps every 7 days, an expired or
+  // revoked token). st.told survives restarts, so it isn't repeated; it clears after the service works again or a new
+  // key is pasted.
+  function signedOut(c) {
+    st.told = st.told || {};
+    if (st.told[c.toolkit]) return;
+    st.told[c.toolkit] = Date.now(); save();
+    if (o.onSignedOut) { try { o.onSignedOut(c.toolkit, c.name, c.auth); } catch (e) { /* never let a notice break a tool call */ } }
+  }
   async function run(slug, args) {
     slug = String(slug || "").toUpperCase();
     const c = connectorOf(slug);
@@ -96,12 +105,13 @@ module.exports = function createHub(o) {
     try {
       const data = await c.actions[slug].run(args || {}, ctxFor(c));
       if (c.auth !== "google" && expired.delete(c.toolkit)) changed();
+      if (st.told && st.told[c.toolkit]) { delete st.told[c.toolkit]; save(); } // signed in again and working
       return ok(data == null ? {} : data);
     } catch (e) {
       // Sign-in problems come from the Google helper as plain errors with a code; they mean the same as a HubError's.
       if (!(e instanceof HubError) && e && e.code === "network") return fail("Couldn't reach Google's sign-in service. Try again in a minute.", true, "network");
       if (e instanceof HubError || (e && (e.code === "auth_expired" || e.code === "no_connection"))) {
-        if (e.code === "auth_expired") return fail("The sign-in for " + c.name + " has expired or was refused. Reconnect it in the Connections panel.", false, "auth_expired");
+        if (e.code === "auth_expired") { signedOut(c); return fail("The sign-in for " + c.name + " has expired or was refused. Reconnect it in the Connections panel.", false, "auth_expired"); }
         if (e.code === "no_connection") return fail(c.name + " isn't connected for Atlas yet. Connect it in the Connections panel.", false, "no_connection");
         return fail(net.scrub(e.message), e.retryable, e.code);
       }
@@ -148,7 +158,7 @@ module.exports = function createHub(o) {
     const v = String(value || "").trim();
     if (v && !re.test(v)) throw new Error("That doesn't look like a " + name.replace(/_/g, " ") + ". Copy it again, without spaces.");
     if (v) await secrets.set(name, v); else secrets.remove(name);
-    const c = CONNECTORS.find((x) => x.secret === name); if (c) expired.delete(c.toolkit);
+    const c = CONNECTORS.find((x) => x.secret === name); if (c) { expired.delete(c.toolkit); if (st.told && st.told[c.toolkit]) { delete st.told[c.toolkit]; save(); } }
     changed();
   }
   async function disconnect(tk) {

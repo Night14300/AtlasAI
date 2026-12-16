@@ -407,7 +407,7 @@ All of it is off until Quinn switches a service in Connections. Every service st
   - activity is logged without secrets, and there are no secrets in data or output.
   - [phone ui] checks the six cards and the sign-in steps.
 - **Not tested:** the real Google flow on Quinn's phone.
-- **Open:** a phone notification when Google signs Atlas out after 7 days. It was offered; Quinn hasn't answered.
+- **Sign-out notice** (Quinn: "Yes"), README 90: when hub.run hits auth_expired, Atlas tells you once (push, chat event, activity). Tracked in st.told, which survives restarts and clears when the service works again or a new key is pasted. Tested in hub_test (Gmail revoke, GitHub refused token, no repeat, no repeat after restart, reset). **Not tested:** the server's hubSignedOut (chat line and push) end to end.
 
 ## 14. Live (2026-12-16)
 - Quinn pasted the Todoist and GitHub tokens from the phone. They are saved in DPAPI, and the activity log names the phone.

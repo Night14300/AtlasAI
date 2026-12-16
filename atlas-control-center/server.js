@@ -123,7 +123,16 @@ const tiers = require("./composio/tiers")({ settings: () => settings.get().tiers
 const usage = require("./composio/usage")({ countsFile: path.join(dataDir, "composio-usage.json"), logFile: path.join(dataDir, "composio-calls.jsonl"), settings: () => settings.get().limits, scrub: (t) => gateway.scrub(t) });
 // Atlas Hub (hub/index.js, README 87): Atlas's own connectors. A service switched to the Hub in Connections runs there instead of
 // Composio, through the same gateway (same tiers, approvals and log). Sign-ins are DPAPI-encrypted outside the repo.
-const hub = require("./hub")({ dataDir, settings: () => settings.get().hub, port: () => cfg.port, onChange: () => hubChanged() });
+const hub = require("./hub")({ dataDir, settings: () => settings.get().hub, port: () => cfg.port, onChange: () => hubChanged(), onSignedOut: hubSignedOut });
+// A Hub service's sign-in stopped working (README 90): say so once, in the chat and as a phone notification.
+function hubSignedOut(tk, name, auth) {
+  const text = auth === "google"
+    ? "Google signed Atlas out of " + name + " (it does this every 7 days while the Google project is in Testing). Sign in again: phone Settings > Atlas Hub > " + name + " > Sign in with Google."
+    : name + " refused Atlas's " + (auth === "key" ? "key" : "token") + " (it may have expired or been reset). Paste a new one: phone Settings > Atlas Hub > " + name + ".";
+  activity.log("hub", text);
+  addMessage("event", text);
+  sendPush({ title: name + ": sign in again", body: text.slice(0, 160), url: "/m/" }).catch(() => {});
+}
 const gateway = createGateway({ apiKey: composioKey, settings: () => settings.get().composio, tiers, tierSettings: () => settings.get().tiers, usage, dataDir, hub });
 function hubChanged() { gateway.clearCache(); const go = () => refreshCapabilities(); (refreshing || Promise.resolve()).then(go, go); }
 const caps = createCapabilities({ gateway, settings: () => settings.get().composio, mode: () => "composio" });
