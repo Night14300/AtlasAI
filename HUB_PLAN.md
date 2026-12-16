@@ -13,13 +13,15 @@ This file is how a new session picks up the work. Update it at the end of every 
 | Phase | State | Date |
 |---|---|---|
 | 0 Inventory | Done; four answers still open (section 8, open questions) | 2026-12-16 |
-| A Connector framework | Not started | |
-| B Todoist | Not started | |
-| C Gmail | Not started | |
-| D Calendar and Maps | Not started | |
-| E Attack testing | Not started | |
-| F Cutover (Composio off) | Not started | |
-| (optional) PQ phone ↔ PC layer | Not started | |
+| A Connector framework | Built and tested offline (section 9) | 2026-12-16 |
+| B Todoist | Built and tested against a fake Todoist; **not yet run against the real account** (needs Quinn's token) | 2026-12-16 |
+| C Gmail | Built and tested against a fake Gmail; **real sign-in and real approved test email not done** (needs the Google Cloud project) | 2026-12-16 |
+| D Calendar and Maps | Built and tested against fakes; **real accounts not done** (same project) | 2026-12-16 |
+| E Attack testing | Done on our own code, offline (section 9); real-account parts listed as not tested | 2026-12-16 |
+| F Cutover (Composio off) | **Waiting**: needs Quinn's sign-ins, a week on the Hub, then Quinn's approval | |
+| (optional) PQ phone ↔ PC layer | Not started (only if Quinn wants it) | |
+
+**Resume here:** the next step is Quinn's: section 10, steps 1–3.
 
 ### Rules for every phase (from Quinn)
 - Use established, maintained cryptography libraries. Never write our own algorithms.
@@ -228,3 +230,132 @@ The real cost is time:
 - New: Todoist via a **personal API token** (Todoist Settings → Integrations → Developer, no OAuth app needed)? It is the simplest.
 - New: when Composio is gone, should Atlas's own daily limits go up, and to what?
 
+## 9. What was built and tested (2026-12-16, while Quinn was out)
+
+### Built
+All of it is off until Quinn switches a service in Connections. Every service starts on Composio.
+- **hub/index.js:** the connector framework. It holds the registry (every file in hub/connectors), a switch per service (data/hub.json), the Connections view, paste-in secrets, Google sign-in, sign-out, and pre-approval checks.
+- **hub/secrets.js:** sign-ins encrypted with Windows DPAPI (CurrentUser, app entropy) in %LOCALAPPDATA%\AtlasHub\secrets, outside the repo.
+- **hub/net.js:** HTTPS through Node's TLS. It records each connection's key exchange. hub.requirePQ offers only X25519MLKEM768.
+- **hub/google.js:** Google OAuth for installed apps.
+  - It uses PKCE S256, a one-time state, and a loopback redirect to 127.0.0.1.
+  - Each service signs in separately and gets only its own scopes.
+  - Access tokens live in memory only.
+- **hub/kit.js:**
+  - error codes;
+  - safe email headers (no CR/LF, checked addresses), plain-text MIME;
+  - HTML to text with hidden parts removed.
+- **Connectors.** They keep Composio's tool names, input names and result shapes, so the board, feeds, Email clean-up, leave-by and the HUD needed no change.
+  - todoist.js (API v1, personal token): filter, all, get, projects, create, update, close, reopen, delete (red).
+  - gmail.js (scope gmail.modify):
+    - Green: fetch, list, fetch by id.
+    - Yellow: batch modify (archive), draft.
+    - Red: send and reply. Both are checked before the approval and limited to 4000 characters, so the whole body fits on the approval card.
+  - googlecalendar.js (scopes calendar.events and calendar.calendarlist.readonly):
+    - Green: list, list all calendars, find, get.
+    - Create is yellow, and red with guests.
+    - Patch, update and delete are red, per Quinn's rule. Guests are told only when there are guests.
+  - google_maps.js: Routes API computeRoutes, with the key in a header.
+- **The gateway** (composio/gateway.js) routes Hub services to the Hub.
+  - Searches for them are local.
+  - The declared tier is a floor, even over tier-overrides.json.
+  - Approvals store a copy of the arguments.
+  - Hub actions are validated before an approval is made.
+- **usage.js:** Hub calls skip Composio's dailyCalls and dailyAutoCalls, so **the call limit is gone for switched services**. limits.hubDailyCalls (5000 a day) is a runaway guard, and the per-tick and per-session guards stay.
+- **server.js:** the /api/hub routes, PC only.
+- **public/hub-ui.js:** the Atlas Hub section in Connections.
+- **Documentation:** README section 87 and hub/CONNECTORS.md (how to add a connector).
+
+### Tested
+- **hub_test.js:** 85 checks, all passing, against fake_hub.js (made-up data) and fake_composio.js, with the real gateway, tiers, approvals, limits and DPAPI.
+  - **[A]** Switching services; the DPAPI round trip and tamper failure; local search; RED becomes an approval that runs once with the stored arguments; overrides can't lower RED; Composio's limits are skipped for the Hub while the runaway guard still works; the log uses argument names only.
+  - **[B]** Todoist read, add, update, complete, missing ids, the morning feed, and an expired then re-pasted token.
+  - **[C]** Gmail:
+    - Sign-in: PKCE, state, scope; a one-time state; refusal of a partial grant.
+    - Reading: hidden HTML and invisible characters are removed; the fast scan; the morning feed.
+    - **An email turned into a task, with approval.**
+    - **A sent email that waited for approval, then went out exactly as shown.**
+    - Header injection and over-long bodies are refused before any approval.
+    - A reply in the thread with the right headers; drafts; archiving; trash is RED.
+    - A cancelled access token is refreshed silently; a revoked sign-in shows Expired, then signing in again fixes it.
+  - **[D]** Calendar sign-in; the morning feed; all calendars; your own event is yellow with no emails; all-day events; guests make it RED; changing an event is RED, with the event shown on the card and guests told; delete is RED; bad times are refused before approval; Maps not connected, working, key only in a header, and a wrong key.
+  - **[E]** See below.
+- **hub_test.js with LIVE_PQ=1:** **the real** www.googleapis.com, gmail.googleapis.com, api.todoist.com, routes.googleapis.com and oauth2.googleapis.com each completed a TLS handshake with **only** X25519MLKEM768 offered. No credentials were sent.
+- **hub_srv_test.js:** the real server, 20 checks, all passing.
+  - The routes are PC-only. A cross-site POST is refused. Only the Hub's own secret names can be set, and no secret comes back.
+  - Atlas's connection list merges the Hub and Composio.
+  - A Google redirect Atlas didn't start is refused. The full redirect sign-in works. Sign-out works.
+  - No secret appears in data/ or in the server output.
+  - **Browser:** the Connections section renders, the switch works, nothing secret is shown, and there are no page errors.
+- **The full suite** (run_all.sh in the sandbox, 2026-12-16), with the Hub suites added: 69 suites passed and 2 failed (rest-mode-ui: "stray text removed from the reply"; ui-holo_test: "offline ends at 2-3"). Both passed when re-run alone right after, and neither touches connections, so they look timing-sensitive under the full run's load. 5 UI suites ran with no checks, as before.
+
+### Phase E: attack tests (our own systems only, offline)
+| Attack | Result |
+|---|---|
+| Run a RED action without approval (direct execute, maxTier, every limit open, heartbeat source) | Blocked: it always becomes an approval |
+| Change what runs after approval (mutate the returned approval object) | Blocked: the stored copy is used. **This was a real weakness, fixed** (the gateway used to keep the same object) |
+| Reuse a used or declined approval, or guess an id | Blocked |
+| Lower a RED tier with tier-overrides.json | Blocked for Hub actions. **New protection** (Composio tools can still be overridden, as before) |
+| Header injection in subject or recipient (hidden Bcc) | Refused before an approval is made |
+| Path tricks in ids (task, calendar, message ids like ../settings) | Refused |
+| Hidden instructions in an email (display:none, font-size:0, hidden, zero-width characters) | Removed before Atlas reads it. **Limit:** text that is visible but persuasive still reaches the model. That is handled by the untrusted rule (changes need approval after reading mail), not by filtering |
+| Stolen secrets from Atlas's files | No token, key, client secret or refresh token in data/, logs or server output. The DPAPI files don't contain them |
+| Another web page in the PC's browser posting to /api/hub | 403 (origin check) |
+| The phone or another tailnet device opening /api/hub | Refused (PC only) |
+| A forged Google redirect | Refused (one-time state, 10 minutes) |
+| A partial Google grant (missing scope) | Refused with what is missing |
+| A service that won't do post-quantum, with requirePQ on | The handshake fails before anything is sent (by construction: only the PQ group is offered). Not tested against a real non-PQ server |
+
+**Not tested (say so plainly):**
+- Real accounts: Todoist, Gmail, Calendar and Maps were never called with real credentials. Real Google sign-in pages, consent and the "unverified app" screen were not seen. Real API quirks (Todoist API v1 field names, Gmail edge cases) are from the docs and fakes only.
+- A malicious *model* trying approval bypasses in a real chat: the gateway rules are tested directly, not through the real-model track.
+- DPAPI against another Windows user or PC (designed to fail; not tried).
+- The phone's Connections list with Hub services (the same API as before; not opened on the phone).
+- Revoking one Google service may sign the other out (same client). Expected and documented, not tested against real Google.
+- Chat wording: the model is still told results come "through Composio" (prompt text left as is on purpose; changing it needs a track run).
+
+## 10. Cutover (Phase F): what Quinn does, then the checklist
+
+### Steps that need Quinn (and whoever owns the Google Cloud project)
+1. Todoist: paste the API token in Connections (Atlas Hub section), then press "Use Atlas Hub". Ask Atlas "what's due today?" and "add a to-do: Hub test".
+2. Google Cloud project (README section 87, step 2): APIs, consent screen published as Production, Desktop client, Maps key. Then paste the client ID and secret, sign in Gmail and Calendar, paste the Maps key, and switch all three.
+3. The live checks (they finish Phases B, C and D for real):
+   - Todoist: read today's tasks; add a task and complete it.
+   - Gmail: read the inbox; make a task from one email (approve it); ask Atlas to email *you* a test (approve it, then check it arrives exactly as shown).
+   - Calendar: read today; add your own event; ask it to move that event (approve it); delete it (approve it).
+   - Leave-by: an event with a place shows a drive time.
+
+### End-to-end checklist (before Composio is turned off)
+- [ ] All four services show "Signed in" and "Runs through Atlas Hub".
+- [ ] The Autonomy tab's call log shows via "hub" for every call for 7 days, with no "limit" refusals.
+- [ ] Morning summary, board, Email clean-up, leave-by and the HUD notes all show real data.
+- [ ] Every RED action asked for approval (send, reply, change or delete event, invite, delete task).
+- [ ] Connections shows post-quantum (X25519MLKEM768) for every host.
+- [ ] No "needs reconnecting" pings during the week.
+- [ ] Then, **with Quinn's approval only:** remove composioApiKey from config.json (Quinn does this), disconnect the services in Composio's dashboard (revokes Composio's Google and Todoist access), and remove the @composio/core package in a later commit.
+
+### Backup
+- The secrets in %LOCALAPPDATA%\AtlasHub\secrets **can't be restored on another PC or Windows user** (DPAPI). After moving PCs, simply sign in again. Don't back them up.
+- data/hub.json (the switches) is in data/, which is backed up with Atlas's data.
+
+### Updates
+- A connector is one file (hub/CONNECTORS.md).
+- When a service changes its API, the Hub test with the fake shows what broke. Fix the connector, then run hub_run.sh.
+
+### Key rotation
+- **Todoist:** make a new token in Todoist (the old one stops), then paste it.
+- **Google:** in Google Cloud, add a new client secret, paste it, then delete the old one. Sign in again only if asked. To cut Atlas off completely: myaccount.google.com/permissions → Atlas → Remove access.
+- **Maps:** make a new key, paste it, then delete the old key.
+
+### Rollback
+- "Use Composio" on any service switches it back at once, as long as Composio is still set up. That's why Composio stays until the end of the week.
+- After Composio is removed, rollback means putting the key back and reconnecting in Composio's dashboard.
+
+### Decisions made without Quinn (2026-12-16); change any of them
+- Todoist uses a personal API token (simplest; no OAuth app).
+- Google is a Desktop OAuth client, with Gmail and Calendar signed in separately, each with minimal scopes.
+- Gmail uses gmail.modify. Gmail has no smaller scope that covers reading AND archiving, and it can't delete mail forever.
+- Changing existing calendar events is RED (Quinn's rule). Through Composio, PATCH was yellow.
+- Hub calls have no Composio daily caps, but a 5000-a-day runaway guard (limits.hubDailyCalls).
+- hub.requirePQ is off by default. All five hosts do PQ anyway. Turn it on for "PQ or nothing".
+- The "complete zip" for each update is the whole atlas-control-center folder minus everything .gitignore excludes (config.json, data/, notes/, node_modules/, voice/venv/, atlas-settings.json, tier-overrides.json). Zips go in C:\Atlas Control Center\releases\ (*.zip is ignored by git).

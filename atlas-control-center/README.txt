@@ -1306,3 +1306,51 @@ expression or body language.
  - While a reply is still appearing, a half-written aside is hidden so it never flashes on screen.
  - Old replies in the chat keep their text as it was; only what Atlas sees of them is cleaned.
 Test: bash ../atlas-dev-tests/sandbox.sh asides_run.sh
+
+87. ATLAS HUB: ATLAS'S OWN CONNECTIONS (TODOIST, GMAIL, CALENDAR, MAPS)
+Atlas's own connectors, replacing Composio one service at a time (plan and decisions: HUB_PLAN.md in the repo root).
+Tailscale stays for the phone. What changes for each service you switch:
+ - No Composio call limit. Composio's daily caps (limits.dailyCalls, dailyAutoCalls) no longer apply to it. There is one
+   big runaway guard instead (limits.hubDailyCalls, default 5000 a day), and the per-tick and per-session limits still
+   stop a stuck loop.
+ - It goes straight from this PC to the service, with no company in the middle. Node's TLS uses the post-quantum hybrid
+   key exchange X25519MLKEM768 with Google and Todoist (checked 2026-12-16). Connections shows what each connection
+   used. hub.requirePQ: true in atlas-settings.json offers ONLY that, so a server that can't do it fails before
+   anything is sent.
+ - Approvals are unchanged and enforced in code. Every call still goes through the gateway's tiers. A Hub connector
+   also declares each action's tier, and that can only make it stricter (not even tier-overrides.json lowers a
+   connector's RED).
+   On the Hub: sending or replying to email, changing, moving or deleting calendar events, inviting people, deleting
+   tasks and trashing mail all need your approval. The approval shows exactly what will be sent: for email the
+   recipients, the subject and the whole body (at most 4000 characters, so it always fits). A call that couldn't run as
+   shown (a bad address, a line break hidden in a subject, a bad date) is refused BEFORE you are asked.
+ - Email text is other people's content. Hidden parts of HTML mail (display:none, zero-size or hidden text) and invisible
+   characters are removed before Atlas reads it, and the usual rule still applies: after reading mail, changes need
+   approval.
+ - Sign-ins are encrypted with Windows DPAPI for your Windows user, in %LOCALAPPDATA%\AtlasHub\secrets (not in the Atlas
+   folder, not in config.json). They are never shown again, logged or sent anywhere but the service itself.
+Setup (Connections tab on the PC, Atlas Hub section; it isn't shown on the phone):
+ 1. Todoist: paste your API token (Todoist: Settings > Integrations > Developer), then press "Use Atlas Hub".
+ 2. Google (Gmail, Calendar, Maps) needs a Google Cloud project first (made by whoever owns the Google Cloud account;
+    Google's terms decide who may):
+    a. console.cloud.google.com: make a project. Under "APIs & Services > Library" enable the Gmail API, the Google
+       Calendar API and the Routes API.
+    b. "Google Auth Platform" (OAuth consent screen): User type External, app name "Atlas", your email as the
+       support/developer email. Data access (scopes): gmail.modify, calendar.events and calendar.calendarlist.readonly.
+       Audience: add your Gmail address as a test user, then "Publish app" (In production).
+       In "Testing" Google makes you sign in again every 7 days; in production (unverified) it doesn't. Google shows
+       an "unverified app" warning the first time: Advanced > Go to Atlas. That's expected for a personal app; Google's
+       own review is only needed for apps other people use.
+    c. Clients > Create client > "Desktop app". Copy the client ID and secret into Connections and Save.
+    d. In Connections press "Sign in with Google" for Gmail, then for Calendar. Each asks only for its own access. Then
+       press "Use Atlas Hub" on each.
+    e. Maps: Credentials > Create credentials > API key. Restrict it to the Routes API, paste it into Connections, then
+       "Use Atlas Hub". Routes needs billing turned on in the project; its free monthly allowance covers leave-by
+       alerts (at most 40 routes a day).
+ 3. Check: ask Atlas "what's due today" and "any new email?". The call log (Autonomy tab) shows via "hub".
+ - Switching back: "Use Composio" puts a service back on Composio at once. Nothing is deleted.
+ - Sign out: forgets the sign-in here. For Google it also asks Google to cancel it, which may sign the other Google
+   service out too (same client). Just sign that one in again.
+ - Sign-ins that stop working (a changed password, a revoked token) show as Expired in Connections, with Reconnect.
+ - How to add a connector: hub/CONNECTORS.md.
+Tests: bash ../atlas-dev-tests/sandbox.sh hub_run.sh (LIVE_PQ=1 also checks the real handshake), hub_srv_run.sh.
