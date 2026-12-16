@@ -305,7 +305,7 @@
 
   /* ---------- settings ---------- */
   var settingsEl = $("settings");
-  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); loadGl(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
+  $("gear").addEventListener("click", function () { settingsEl.hidden = false; loadWs(); loadMn(); loadWxM(); loadGl(); loadHubPhone(); $("deviceNote").textContent = A.device || ""; refresh(); updateNotif(); loadCall(); });
 
   // Glasses (Visor): the address, key and model to paste into Visor. The key is shown once, right after it is made.
   function glLine(label, value, secret) {
@@ -341,6 +341,41 @@
     if (!confirm("Remove the key? Visor can't reach Atlas until you make a new one.")) return;
     A.api("/api/glasses", { body: { action: "remove" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
   });
+  // Atlas Hub tokens (README 88): paste a Todoist or GitHub token and switch the service over. Tokens are never shown back.
+  var HUB_HELP = { todoist: "Todoist website (app.todoist.com, Desktop site on): Settings > Integrations > Developer > Copy API token", github: "GitHub: Settings > Developer settings > Personal access tokens > Fine-grained (see README 87 for permissions)" };
+  var HUB_STATE = { active: "Connected", expired: "Token refused; paste a new one", "not connected": "No token yet" };
+  function renderHubPhone(v) {
+    var box = $("hubPhone"); box.textContent = "";
+    ((v && v.services) || []).forEach(function (s) {
+      var row = document.createElement("div"); row.className = "connRow hubPhoneRow";
+      var info = document.createElement("div"); info.className = "connInfo";
+      var t = document.createElement("strong"); t.textContent = s.name; info.appendChild(t);
+      var st = document.createElement("small"); st.textContent = (HUB_STATE[s.state] || "No token yet") + " · runs through " + (s.mode === "hub" ? "Atlas Hub" : "Composio"); st.style.color = "var(--text)"; info.appendChild(st);
+      row.appendChild(info);
+      var inp = document.createElement("input"); inp.type = "password"; inp.autocomplete = "off"; inp.spellcheck = false; inp.placeholder = s.state === "active" ? "Paste a new token to replace it" : "Paste the token";
+      inp.setAttribute("aria-label", s.name + " token"); inp.style.cssText = "width:100%;box-sizing:border-box;font-size:16px;min-width:0";
+      row.appendChild(inp);
+      var help = document.createElement("small"); help.textContent = HUB_HELP[s.toolkit] || ""; help.style.cssText = "font-size:12px;color:var(--dim);overflow-wrap:anywhere"; row.appendChild(help);
+      var btns = document.createElement("div"); btns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+      var save = document.createElement("button"); save.className = "btn"; save.type = "button"; save.textContent = "Save token";
+      save.addEventListener("click", function () {
+        if (!inp.value.trim()) { $("hubNote").textContent = "Paste the " + s.name + " token first."; return; }
+        save.disabled = true;
+        A.api("/api/hub/phone/secret", { body: { toolkit: s.toolkit, value: inp.value } }).then(function (r) { inp.value = ""; $("hubNote").textContent = s.name + " token saved on the PC (encrypted)."; renderHubPhone(r); })
+          .catch(function (e) { $("hubNote").textContent = e.message; save.disabled = false; });
+      });
+      btns.appendChild(save);
+      var sw = document.createElement("button"); sw.className = "btn plain"; sw.type = "button"; sw.textContent = s.mode === "hub" ? "Use Composio" : "Use Atlas Hub";
+      sw.disabled = s.mode !== "hub" && s.state !== "active";
+      sw.addEventListener("click", function () {
+        A.api("/api/hub/phone/mode", { body: { toolkit: s.toolkit, mode: s.mode === "hub" ? "composio" : "hub" } }).then(function (r) { $("hubNote").textContent = s.name + " now runs through " + (s.mode === "hub" ? "Composio." : "Atlas Hub."); renderHubPhone(r); })
+          .catch(function (e) { $("hubNote").textContent = e.message; });
+      });
+      btns.appendChild(sw); row.appendChild(btns);
+      box.appendChild(row);
+    });
+  }
+  function loadHubPhone() { return A.api("/api/hub/phone").then(renderHubPhone).catch(function () {}); }
   $("closeSettings").addEventListener("click", function () { settingsEl.hidden = true; });
   $("clearBtn").addEventListener("click", function () { A.clear().then(function () { settingsEl.hidden = true; }); });
   // Forget this phone's pairing and every saved file, then reload so the pairing screen comes up fresh.

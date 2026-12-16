@@ -1362,3 +1362,20 @@ Setup (Connections tab on the PC, Atlas Hub section; it isn't shown on the phone
  - Sign-ins that stop working (a changed password, a revoked token) show as Expired in Connections, with Reconnect.
  - How to add a connector: hub/CONNECTORS.md.
 Tests: bash ../atlas-dev-tests/sandbox.sh hub_run.sh (LIVE_PQ=1 also checks the real handshake), hub_srv_run.sh.
+
+88. ATLAS HUB TOKENS FROM THE PHONE
+------------------------------------
+You can connect Todoist and GitHub to Atlas Hub from the phone app, without the PC.
+ 1. Copy the token on your phone:
+    - Todoist: open app.todoist.com in Chrome, turn on Desktop site (the ⋮ menu), log in, then Settings > Integrations >
+      Developer > Copy API token. (The Todoist app itself doesn't show the token.)
+    - GitHub: Settings > Developer settings > Personal access tokens > Fine-grained (permissions: see section 87).
+ 2. In the Atlas phone app: Settings (the gear) > Atlas Hub tokens. Paste it into the box and press Save token.
+ 3. Press "Use Atlas Hub". "Use Composio" switches it back.
+What it can't do, on purpose:
+ - Only Todoist and GitHub. Google (Gmail, Calendar, Maps) is still set up on the PC: Google sends you back to the PC's
+   own address after sign-in, and the Google client settings stay PC-only.
+ - A saved token is never shown again, not on the phone and not on the PC. To change it, paste a new one.
+ - Only your paired phone can use it. Other web pages can't use your phone's session to paste a token.
+The token goes over Tailscale to the PC and is stored there encrypted, like a token pasted on the PC. The Autonomy
+tab's activity list notes which phone saved it, without the token.

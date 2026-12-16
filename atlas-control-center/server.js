@@ -3765,6 +3765,31 @@ const server = http.createServer((req, res) => {
       }).catch((e) => json(res, e.code === 429 ? 429 : 503, { error: e.code === 429 ? e.message : "Atlas's voice isn't available. " + e.message }));
     });
   }
+  // Atlas Hub from the paired phone (README 88): only the pasted-token services (Todoist, GitHub). It can paste a new
+  // token and switch those services between Composio and the Hub, nothing else; tokens are never sent back out.
+  if (p === "/api/hub/phone" || p.startsWith("/api/hub/phone/")) {
+    if (!authed) return json(res, 401, { error: "Not paired" });
+    const PHONE = { todoist: "todoist_token", github: "github_token" };
+    const phoneView = () => ({ services: hub.view().services.filter((s) => PHONE[s.toolkit]).map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, mode: s.mode, state: s.state })) });
+    if (req.method === "GET" && p === "/api/hub/phone") return json(res, 200, phoneView());
+    if (req.method === "POST" && (p === "/api/hub/phone/secret" || p === "/api/hub/phone/mode")) return readBody(req, res, async (b) => {
+      try {
+        const tk = String(b.toolkit || "").trim().toLowerCase(), who = dev ? dev.name : "this PC";
+        if (!PHONE[tk]) throw new Error("From the phone you can only set up Todoist and GitHub. Google needs the PC.");
+        const name = (hub.info(tk) || {}).name;
+        if (p === "/api/hub/phone/secret") {
+          if (!String(b.value || "").trim()) throw new Error("Paste the token first.");
+          await hub.setSecret(PHONE[tk], b.value);
+          activity.log("hub", "A new " + name + " token was saved from " + who + ".");
+        } else {
+          hub.setMode(tk, String(b.mode || ""));
+          activity.log("hub", name + " now runs through " + (b.mode === "hub" ? "Atlas Hub" : "Composio") + " (switched from " + who + ").");
+        }
+        json(res, 200, Object.assign({ ok: true }, phoneView()));
+      } catch (e) { json(res, 400, { error: hub.scrub(e.message) }); }
+    });
+    return json(res, 404, { error: "Not found" });
+  }
   // Atlas Hub (README 87). Only the control center on this PC may see or change it: tokens are pasted here, and Google
   // sends the browser back to 127.0.0.1 after sign-in.
   if (p === "/api/hub" || p.startsWith("/api/hub/")) {

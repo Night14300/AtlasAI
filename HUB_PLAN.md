@@ -22,7 +22,7 @@ This file is how a new session picks up the work. Update it at the end of every 
 | G GitHub (added 2026-12-16, Quinn: "Build it") | Built and tested against a fake GitHub; **real token not used yet** | 2026-12-16 |
 | (optional) PQ phone ↔ PC layer | Not started (only if Quinn wants it) | |
 
-**Resume here:** the next step is Quinn's: section 10, steps 1–3 (plus pasting a GitHub token). Atlas was restarted 2026-12-16 with the Hub loaded; every service is still on Composio.
+**Resume here:** the next step is Quinn's: section 10, steps 1–3 (Todoist and GitHub tokens can now be pasted from the phone, section 12). Atlas was restarted 2026-12-16 with the Hub loaded; every service is still on Composio.
 
 ### Rules for every phase (from Quinn)
 - Use established, maintained cryptography libraries. Never write our own algorithms.
@@ -371,3 +371,14 @@ All of it is off until Quinn switches a service in Connections. Every service st
 - **The gateway's approval preview** now also recognizes ids named *_number (like issue_number), so the card shows which issue. This also helps Composio tools.
 - **Tested:** the GitHub block in hub_test.js covers reads, path tricks refused, issue creation waiting for approval and then going out exactly as shown, comments and closing being RED, the preview showing the issue, a declined approval changing nothing, an over-long text refused before asking, no code-changing tools, a missing repository, a refused token, and no token leaks. hub_srv_test.js covers the token box in Connections.
 - **Not tested:** a real GitHub token or account.
+
+## 12. Tokens from the phone (2026-12-16, Quinn: "Yes")
+- Quinn had no PC access and asked to set up Todoist from the phone. Pasting a token in chat was ruled out (secrets never go in chat).
+- **Routes:** /api/hub/phone (GET), /api/hub/phone/secret and /api/hub/phone/mode (POST) for paired devices.
+  - Only Todoist and GitHub. Google stays PC-only, because of the 127.0.0.1 redirect and the client secret.
+  - Tokens are write-only. The cross-site origin check applies.
+  - The activity log records which device saved a token.
+  - The full /api/hub is still PC-only.
+- **Phone UI:** Settings > Atlas Hub tokens (m/app.js renderHubPhone). Cache atlas-m-74.
+- **Tested:** hub_srv_test.js [phone] covers: unpaired 401; pairing; only two services and no Google or secret fields; /api/hub 403 even when paired; another origin 403; Gmail refused; a non-token refused; token saved and not echoed; switch to the Hub; the PC page shows the change; the activity line without the token; no token in data or output. [phone ui] checks the Settings rows at 390 px, nothing wider than the screen, and no page errors.
+- **Not tested:** a real phone over real Tailscale.

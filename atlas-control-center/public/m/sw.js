@@ -1,5 +1,5 @@
 /* Atlas phone app service worker: keeps the app shell available, and shows notifications from the PC. */
-var CACHE = "atlas-m-72";
+var CACHE = "atlas-m-74";
 var SHELL = ["/m/", "/m/app.js", "/m/manifest.webmanifest", "/m/icon-192.png", "/shared/holo.js", "/shared/atlas-client.js", "/shared/connections-ui.js", "/shared/voice.js", "/shared/listen.js", "/shared/reservations-ui.js", "/shared/attach.js", "/shared/pages.js", "/shared/days-ui.js", "/shared/views.js", "/shared/views.css"];
 
 self.addEventListener("install", function (e) {
