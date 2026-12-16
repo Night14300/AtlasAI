@@ -121,7 +121,11 @@ const composioKey = () => String(cfg.composioApiKey || process.env.COMPOSIO_API_
 const tiers = require("./composio/tiers")({ settings: () => settings.get().tiers, overridesFile: path.join(root, "tier-overrides.json") });
 // Call limits and the call log (composio/usage.js); the log keeps argument names only, never values.
 const usage = require("./composio/usage")({ countsFile: path.join(dataDir, "composio-usage.json"), logFile: path.join(dataDir, "composio-calls.jsonl"), settings: () => settings.get().limits, scrub: (t) => gateway.scrub(t) });
-const gateway = createGateway({ apiKey: composioKey, settings: () => settings.get().composio, tiers, tierSettings: () => settings.get().tiers, usage, dataDir });
+// Atlas Hub (hub/index.js, README 87): Atlas's own connectors. A service switched to the Hub in Connections runs there instead of
+// Composio, through the same gateway (same tiers, approvals and log). Sign-ins are DPAPI-encrypted outside the repo.
+const hub = require("./hub")({ dataDir, settings: () => settings.get().hub, port: () => cfg.port, onChange: () => hubChanged() });
+const gateway = createGateway({ apiKey: composioKey, settings: () => settings.get().composio, tiers, tierSettings: () => settings.get().tiers, usage, dataDir, hub });
+function hubChanged() { gateway.clearCache(); const go = () => refreshCapabilities(); (refreshing || Promise.resolve()).then(go, go); }
 const caps = createCapabilities({ gateway, settings: () => settings.get().composio, mode: () => "composio" });
 // A service counts as reachable when it is connected through Composio (and the internet is up).
 const connectedTo = (tk) => netState.up && caps.state().connected.some((c) => c.slug === tk);
@@ -3760,6 +3764,28 @@ const server = http.createServer((req, res) => {
         send(res, 200, r.wav, "audio/wav", { "X-Gen-Ms": String(r.ms) });
       }).catch((e) => json(res, e.code === 429 ? 429 : 503, { error: e.code === 429 ? e.message : "Atlas's voice isn't available. " + e.message }));
     });
+  }
+  // Atlas Hub (README 87). Only the control center on this PC may see or change it: tokens are pasted here, and Google
+  // sends the browser back to 127.0.0.1 after sign-in.
+  if (p === "/api/hub" || p.startsWith("/api/hub/")) {
+    if (!local) return json(res, 403, { error: "Atlas Hub can only be set up from the control center on the PC." });
+    if (req.method === "GET" && p === "/api/hub/oauth/google") {
+      const q = Object.fromEntries(new URL(req.url, "http://x").searchParams);
+      const page = (title, text) => send(res, 200, "<!doctype html><meta charset=utf-8><title>Atlas Hub</title><body style=\"font:16px system-ui;background:#0b0b0d;color:#eee;padding:40px\"><h2>" + title + "</h2><p>" + String(text).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;" }[c])) + "</p><p>You can close this tab and go back to Connections.</p>", "text/html; charset=utf-8");
+      return hub.finishGoogle(q).then((tk) => page("Signed in", (hub.info(tk) || {}).name + " is connected to Atlas Hub."), (e) => page("Not signed in", e.message));
+    }
+    if (req.method === "GET" && p === "/api/hub") return json(res, 200, hub.view());
+    if (req.method === "POST" && ["/api/hub/mode", "/api/hub/secret", "/api/hub/connect", "/api/hub/disconnect"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
+      try {
+        const tk = String(b.toolkit || "").trim().toLowerCase();
+        if (p === "/api/hub/mode") { hub.setMode(tk, String(b.mode || "")); activity.log("hub", (hub.info(tk) || {}).name + " now runs through " + (b.mode === "hub" ? "Atlas Hub" : "Composio") + "."); }
+        else if (p === "/api/hub/secret") await hub.setSecret(String(b.name || ""), b.value);
+        else if (p === "/api/hub/disconnect") await hub.disconnect(tk);
+        else return json(res, 200, Object.assign({ ok: true }, await hub.connect(tk)));
+        json(res, 200, Object.assign({ ok: true }, hub.view()));
+      } catch (e) { json(res, 400, { error: hub.scrub(e.message) }); }
+    });
+    return json(res, 404, { error: "Not found" });
   }
   if (req.method === "GET" && p === "/api/composio/status") { // what is connected through Composio (never the key)
     const send = () => {

@@ -21,11 +21,21 @@ const DEFAULTS = {
     maxResultChars: 6000,         // longest tool result handed to the model (bigger ones are shortened)
     pinnedTools: []               // tool slugs offered directly every turn, max 8 (empty = off)
   },
+  // Atlas Hub (hub/index.js): Atlas's own connectors for Todoist, Gmail, Google Calendar and Google Maps. Each service is
+  // switched between Composio and the Hub in Connections (data/hub.json). Sign-ins are kept encrypted with Windows DPAPI
+  // in %LOCALAPPDATA%\AtlasHub\secrets, never in this file or config.json.
+  hub: {
+    requirePQ: false              // true: Hub connections offer ONLY post-quantum key exchange (X25519MLKEM768); a service
+                                  // that can't do it fails instead of falling back. Off by default: Google and Todoist do it
+                                  // anyway (checked 2026-12-16), and Connections shows what each connection used.
+  },
   // Composio calls (tool runs and searches; Composio's free plan allows 10,000 a month). Over a limit a call is refused
   // before anything is sent. Approved actions are counted but never stopped. The call log keeps argument NAMES only.
   limits: {
-    dailyCalls: 400,              // all calls in a day (about 12,000 a month at most)
+    dailyCalls: 400,              // all Composio calls in a day (about 12,000 a month at most)
     dailyAutoCalls: 150,          // calls Atlas makes on its own in a day (heartbeat, morning summary, work sessions)
+    hubDailyCalls: 5000,          // Atlas Hub calls in a day: not billed, so this is only a runaway guard (dailyCalls and
+                                  // dailyAutoCalls don't apply to services switched to the Hub)
     perTickCalls: 25,             // calls in one heartbeat tick
     perSessionCalls: 150,         // calls in one work session
     sessionSearches: 40,          // web searches in one work session

@@ -16,6 +16,11 @@
     listConnections()         every connected account and its status (active, expired, ...)
     connect(toolkit)          a sign-in link that connects a new service
 
+  Atlas Hub (hub/index.js, o.hub): a service switched to "hub" in Connections is run by Atlas's own connector instead of
+  Composio, with the same tool names. Only describing and running a tool changes; tiers, approvals, limits and the log
+  below are the same code for both. A Hub tool's declared tier can only raise the rules' tier, never lower it (not even
+  through tier-overrides.json).
+
   Errors are turned into plain words (see explain()). The API key is never logged, returned or put in an error.
   Retries: the SDK already retries its own reads and never retries a tool run (a retry after the service has acted
   could send the same email twice). On top of that, the gateway retries a tool run only when the caller marks it
@@ -31,7 +36,13 @@ function result(ok, data, error, retryable, code) { return { ok: !!ok, data: ok 
 function fail(error, retryable, code) { return result(false, null, error, retryable, code); }
 
 module.exports = function createGateway(o) {
-  // o.apiKey(): the key or ""; o.settings(): the composio settings section; o.dataDir: where the session id is kept.
+  // o.apiKey(): the key or ""; o.settings(): the composio settings section; o.dataDir: where the session id is kept;
+  // o.hub: Atlas Hub (optional).
+  const hub = o.hub || null;
+  const hubSlug = (slug) => !!(hub && hub.handles(slug));
+  const hubTk = (tk) => !!(hub && hub.owns(String(tk || "").toLowerCase()));
+  // A Hub call with the same time limit as a Composio call.
+  async function hubTimed(fn) { try { return await timed(fn); } catch (e) { return e && e.timedOut ? fail("The service didn't answer within " + Math.round(S().timeoutMs / 1000) + " seconds.", true, "timeout") : fail(short(hub.scrub(e && e.message), 200), false, "unknown"); } }
   const stateFile = path.join(o.dataDir, "composio.json");
   let sdk = null, client = null, session = null, starting = null, lastError = null;
   const searchCache = new Map();
@@ -156,6 +167,13 @@ module.exports = function createGateway(o) {
 
   async function listToolkits(opts) {
     opts = opts || {};
+    const hubItems = hub ? hub.toolkits().filter(hubTk).map((tk) => { const i = hub.info(tk), c = hub.connections().find((x) => x.toolkit === tk); return { slug: tk, name: i.name, noAuth: false, connected: !!(c && c.state === "active"), status: c ? c.state : "not connected", managedAuth: false, hub: true }; })
+      .filter((t) => (opts.connected == null || t.connected === !!opts.connected) && (!opts.search || (t.slug + " " + t.name).toLowerCase().indexOf(String(opts.search).toLowerCase()) >= 0)) : [];
+    if (!o.apiKey()) return result(true, hubItems);
+    const r = await listToolkitsComposio(opts);
+    return r.ok ? result(true, r.data.filter((t) => !hubTk(t.slug)).concat(hubItems)) : r;
+  }
+  async function listToolkitsComposio(opts) {
     return guarded(async (s, signal) => {
       const items = [];
       let cursor;
@@ -177,7 +195,22 @@ module.exports = function createGateway(o) {
   async function searchTools(query, opts) {
     query = short(query, 300); opts = opts || {};
     if (query.length < 3) return fail("Describe the task in a few words, like \"list today's to-dos\".", false, "bad_args");
-    const toolkits = Array.isArray(opts.toolkits) && opts.toolkits.length ? opts.toolkits.map((t) => String(t).toLowerCase()) : null;
+    let toolkits = Array.isArray(opts.toolkits) && opts.toolkits.length ? opts.toolkits.map((t) => String(t).toLowerCase()) : null;
+    // Hub services are searched here, with no outside call; Composio is asked only about the services still on it.
+    let hubTools = [];
+    if (hub) {
+      const mine = toolkits ? toolkits.filter(hubTk) : hub.toolkits().filter(hubTk);
+      if (mine.length) {
+        hubTools = hub.search(query, mine, S().searchLimit).map((slug) => { const t = hub.rawTool(slug); return Object.assign({ slug, toolkit: t.toolkit, primary: true, description: short(t.description, 200) }, trimSchema(t.inputParameters, 5)); });
+        if (toolkits) toolkits = toolkits.filter((t) => !hubTk(t));
+        if ((toolkits && !toolkits.length) || !o.apiKey()) return result(true, { tools: hubTools, guidance: "", plan: [], pitfalls: [], connections: mine.map((tk) => ({ toolkit: tk, connected: hub.connections().some((c) => c.toolkit === tk && c.state === "active"), paid: false })) });
+      }
+    }
+    const res0 = await searchComposio(query, toolkits, opts);
+    if (!hubTools.length || !res0.ok) return res0;
+    return result(true, Object.assign({}, res0.data, { tools: hubTools.concat(res0.data.tools.filter((t) => !hubTk(t.toolkit))).slice(0, Math.max(S().searchLimit, hubTools.length)) }));
+  }
+  async function searchComposio(query, toolkits, opts) {
     const key = JSON.stringify([query.toLowerCase(), toolkits]), hit = searchCache.get(key);
     if (hit && Date.now() - hit.at < S().searchCacheSeconds * 1000) return hit.res;
     const why = blocked(opts);
@@ -213,6 +246,11 @@ module.exports = function createGateway(o) {
   async function getToolSchema(slug) {
     slug = String(slug || "").trim().toUpperCase();
     if (!/^[A-Z0-9_]{3,120}$/.test(slug)) return fail("That isn't a tool slug. Slugs look like TODOIST_GET_ALL_TASKS; use find_tools to get one.", false, "bad_args");
+    if (hubSlug(slug)) {
+      const t = hub.rawTool(slug);
+      return result(true, Object.assign({ slug: t.slug, name: t.name, description: short(t.description, 400), toolkit: t.toolkit, tags: t.tags, deprecated: false, declaredTier: t.tier, hub: true }, trimSchema(t.inputParameters, 12)));
+    }
+    if (hub && hub.connectorOf(slug) && hub.owns(hub.connectorOf(slug).toolkit) === false && !o.apiKey()) return fail(hub.connectorOf(slug).name + " is switched to Composio, but Composio isn't set up. Switch it to Atlas Hub in Connections.", false, "no_connection");
     return guarded(async (s, signal) => {
       const t = await client.tools.getRawComposioToolBySlug(slug, undefined, { signal });
       return result(true, Object.assign({
@@ -265,7 +303,10 @@ module.exports = function createGateway(o) {
     const known = sc.data.allInputs || [];
     const unknown = known.length ? Object.keys(a).filter((k) => known.indexOf(k) < 0) : [];
     if (unknown.length) return fail(slug + " has no input called " + unknown.join(", ") + ". Its inputs are: " + known.slice(0, 40).join(", ") + ". Use exactly these names.", false, "bad_args");
-    const t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
+    if (hubSlug(slug)) { const bad = hub.validate(slug, a); if (bad) return fail(bad, false, "bad_args"); }
+    let t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
+    // A Hub connector's own tier is a floor: rules and overrides can raise it, never lower it.
+    if (sc.data.declaredTier && o.tiers.rank(sc.data.declaredTier) > o.tiers.rank(t.tier)) t = { tier: sc.data.declaredTier, reason: sc.data.declaredTier === "red" ? "Atlas Hub marks it as needing approval" : "Atlas Hub marks it as a change", slug };
     const meta = { tier: t.tier, tierReason: t.reason, toolkit: sc.data.toolkit, toolName: sc.data.name };
     if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) { note({ kind: "refused", slug, tier: t.tier, ok: false, code: "tier_blocked", source: opts.source, tickId: opts.tickId, args: a, error: "above " + opts.maxTier }); return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta); }
     // opts.forceApproval: never run now, whatever the tier; make an approval the person confirms (used where a screen of
@@ -273,17 +314,19 @@ module.exports = function createGateway(o) {
     if (t.tier === "red" || opts.forceApproval) {
       const id = require("crypto").randomBytes(8).toString("hex");
       const target = await previewTarget(slug, sc.data, a).catch(() => null);
-      approvals[id] = { slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target, created: Date.now(), used: false };
+      // A copy: nothing that holds the returned object can change what runs after the person approves.
+      approvals[id] = { slug, args: JSON.parse(JSON.stringify(a)), toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target, created: Date.now(), used: false };
       saveApprovals();
       note({ kind: "approval", slug, tier: t.tier, ok: true, code: "needs_approval", source: opts.source, tickId: opts.tickId, args: a });
       return Object.assign(fail("This is a RED action (" + t.reason + "), so it needs the person's approval before it can run. Nothing has happened yet.", false, "needs_approval"), meta, { approval: { id, slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target } });
     }
-    const why = blocked(opts);
+    const viaHub = hubSlug(slug), lim = viaHub ? Object.assign({}, opts, { hub: true }) : opts;
+    const why = blocked(lim);
     if (why) { U.refused(); note({ kind: "refused", slug, tier: t.tier, ok: false, code: "limit", source: opts.source, tickId: opts.tickId, args: a, error: why }); return Object.assign(fail(why, false, "limit"), meta); }
     const t0 = Date.now();
-    if (U) U.count(opts);
+    if (U) U.count(lim);
     const out = await run(slug, a, t.tier === "green");
-    note({ kind: "run", slug, tier: t.tier, ok: out.ok, code: out.code, ms: Date.now() - t0, source: opts.source, tickId: opts.tickId, args: a, error: out.error });
+    note({ kind: "run", slug, tier: t.tier, ok: out.ok, code: out.code, ms: Date.now() - t0, source: opts.source, tickId: opts.tickId, args: a, error: out.error, via: viaHub ? "hub" : "composio" });
     return Object.assign(out, meta);
   }
   // What a RED action would affect, so the approval can show a real title instead of an opaque id. Generic: for
@@ -314,7 +357,14 @@ module.exports = function createGateway(o) {
     }
     return null;
   }
-  function run(slug, a, readOnly) {
+  async function run(slug, a, readOnly) {
+    if (hubSlug(slug)) {
+      let out = await hubTimed(() => hub.run(slug, a));
+      // Reads only, and only network trouble, are tried again (never a change: it might already have happened).
+      for (let i = 0; readOnly && !out.ok && out.retryable && out.code !== "rate_limited" && i < S().readRetries; i++) { await sleep(600 * (i + 1) * (i + 1) + 400); out = await hubTimed(() => hub.run(slug, a)); }
+      if (out.ok) lastError = null; else lastError = out.error;
+      return out;
+    }
     return guarded(async (s, signal) => {
       const r = await s.execute(slug, a, {}, { signal });
       if (r.resultType === "completed") return result(true, r.data == null ? {} : r.data);
@@ -331,22 +381,27 @@ module.exports = function createGateway(o) {
     ap.used = true; ap.outcome = "approved"; ap.answered = Date.now(); saveApprovals();
     // The person approved this exact action, so the daily limits count it but never stop it.
     const t0 = Date.now();
-    if (U) U.count({ source: "approved" });
+    if (U) U.count({ source: "approved", hub: hubSlug(ap.slug) });
     const out = await run(ap.slug, ap.args, false);
-    note({ kind: "run", slug: ap.slug, tier: "red", ok: out.ok, code: out.code, ms: Date.now() - t0, source: "approved", args: ap.args, error: out.error });
+    note({ kind: "run", slug: ap.slug, tier: "red", ok: out.ok, code: out.code, ms: Date.now() - t0, source: "approved", args: ap.args, error: out.error, via: hubSlug(ap.slug) ? "hub" : "composio" });
     ap.result = out.ok ? "done" : out.error; saveApprovals();
     return Object.assign(out, { tier: "red", toolkit: ap.toolkit, toolName: ap.name, slug: ap.slug });
   }
   function cancelApproval(id) { const ap = approvals[String(id || "")]; if (ap && !ap.used) { ap.used = true; ap.outcome = "declined"; ap.answered = Date.now(); saveApprovals(); } }
   function approvalInfo(id) { const ap = approvals[String(id || "")]; return ap ? { slug: ap.slug, args: ap.args, toolkit: ap.toolkit, name: ap.name, reason: ap.reason, created: ap.created, used: ap.used, outcome: ap.outcome || null } : null; }
   // The tier a tool would get, for showing in find_tools (tags are used when the schema is already cached).
-  function tierOf(slug, toolkit, args, ctx) { const hit = schemaCache.get(String(slug).toUpperCase()); return o.tiers.classify({ slug, toolkit, tags: hit ? hit.res.data.tags : null }, args, ctx); }
+  function tierOf(slug, toolkit, args, ctx) {
+    const hit = schemaCache.get(String(slug).toUpperCase()), raw = hubSlug(slug) ? hub.rawTool(slug) : null;
+    const t = o.tiers.classify({ slug, toolkit, tags: raw ? raw.tags : hit ? hit.res.data.tags : null }, args, ctx);
+    return raw && o.tiers.rank(raw.tier) > o.tiers.rank(t.tier) ? { tier: raw.tier, reason: raw.tier === "red" ? "Atlas Hub marks it as needing approval" : "Atlas Hub marks it as a change", slug: t.slug } : t;
+  }
   // The same, after fetching the tool's tags if they aren't cached yet (so a read-only tool is never shown as red).
   async function tierOfFresh(slug, toolkit) { await schemaCached(String(slug).toUpperCase()).catch(() => null); return tierOf(slug, toolkit); }
 
   // Every tool of one service, with its tier (for checking the rules and for browsing).
   async function listTools(toolkit, limit) {
     toolkit = String(toolkit || "").trim().toLowerCase();
+    if (hubTk(toolkit)) return result(true, hub.listTools(toolkit).map((t) => ({ slug: t.slug, name: t.name, tags: t.tags, description: short(t.description, 160), tier: tierOf(t.slug, toolkit) })));
     return guarded(async (s, signal) => {
       const list = await client.tools.getRawComposioTools({ toolkits: [toolkit], limit: Math.min(500, limit || 300) }, undefined, { signal });
       const items = Array.isArray(list) ? list : (list && list.items) || [];
@@ -355,6 +410,13 @@ module.exports = function createGateway(o) {
   }
 
   async function listConnections() {
+    if (!hub) return listConnectionsComposio();
+    const mine = hub.connections();
+    if (!o.apiKey()) return result(true, mine);
+    const r = await listConnectionsComposio();
+    return r.ok ? result(true, r.data.filter((c) => !hubTk(c.toolkit)).concat(mine)) : r;
+  }
+  async function listConnectionsComposio() {
     return guarded(async (s, signal) => {
       const r = await client.connectedAccounts.list({ userIds: [S().userId], limit: 100 }, { signal });
       const items = (r && (r.items || r.data)) || [];
@@ -370,6 +432,10 @@ module.exports = function createGateway(o) {
   async function connect(toolkit) {
     toolkit = String(toolkit || "").trim().toLowerCase();
     if (!/^[a-z0-9_-]{2,60}$/.test(toolkit)) return fail("That isn't a service name Composio knows. Use names like gmail, todoist or googlecalendar.", false, "bad_args");
+    if (hubTk(toolkit)) {
+      try { const c = await hub.connect(toolkit); return c.url ? result(true, { toolkit, url: c.url, requestId: null, hub: true }) : fail("Paste the " + c.paste.replace(/_/g, " ") + " in the Atlas Hub part of Connections on the PC.", false, "needs_secret"); }
+      catch (e) { return fail(e.message, false, "no_link"); }
+    }
     return guarded(async (s, signal) => {
       const cr = await s.authorize(toolkit, {}, { signal });
       if (!cr || !cr.redirectUrl) return fail("Composio didn't give a sign-in link for " + toolkit + ".", false, "no_link");
@@ -381,6 +447,7 @@ module.exports = function createGateway(o) {
   async function toolkitInfo(slug) {
     slug = String(slug || "").trim().toLowerCase();
     if (!/^[a-z0-9_-]{2,60}$/.test(slug)) return fail("That isn't a service name.", false, "bad_args");
+    if (hub && hub.info(slug) && (hubTk(slug) || !o.apiKey())) return result(true, hub.info(slug));
     return guarded(async (s, signal) => {
       const t = await client.toolkits.get(slug, { signal });
       const m = (t && t.meta) || {};
@@ -388,8 +455,10 @@ module.exports = function createGateway(o) {
     });
   }
 
-  function status() { return { configured: !!o.apiKey(), started: !!session, lastError, userId: S().userId, usage: U ? U.stats() : null }; }
-  function clearCache() { searchCache.clear(); }
+  // configured: Composio has a key, or at least one service is signed in on Atlas Hub.
+  function status() { return { configured: !!o.apiKey() || !!(hub && hub.anyActive()), composio: !!o.apiKey(), hub: !!hub, started: !!session, lastError, userId: S().userId, usage: U ? U.stats() : null }; }
+  // Called when a service switches between Composio and the Hub, so no stale schema or search answer is used.
+  function clearCache() { searchCache.clear(); schemaCache.clear(); }
 
   return { scrub, listToolkits, searchTools, getToolSchema, execute, runApproved, cancelApproval, approvalInfo, tierOf, tierOfFresh, listTools, listConnections, connect, toolkitInfo, status, clearCache, _explain: explain, _trimSchema: trimSchema };
 };

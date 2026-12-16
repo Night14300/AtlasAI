@@ -202,6 +202,11 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(
 .connPill.bad { border-color: #e2554f; color: #ff8a84; }
 .connNote { margin: 0; font-size: 12px; color: var(--dim); }
 .connInfo small.connLegacy { color: var(--text); opacity: .75; }
+/* Atlas Hub cards (hub-ui.js): stacked, so the text keeps its width and the buttons sit underneath */
+.hubRow { grid-template-columns: 1fr; }
+.hubRow .connRight { justify-content: flex-start; }
+.hubRow details small { display: block; }
+.hubRow .row input, #hubBox .row input { flex: 1; min-width: 0; }
 .mtRow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--deep); cursor: pointer; min-width: 0; }
 .mtRow:hover { border-color: var(--dim); }
 .mtRow.on { border-color: var(--accent); }
@@ -543,11 +548,12 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
       <div class="states" id="connPanel" hidden>
         <div class="group stack">
           <h2>Connected services</h2>
-          <p class="note">Atlas reaches your outside services through Composio. Connect a service here and Atlas can use it on the next check, with no other setup. What Atlas reads and does in these services passes through Composio's servers.</p>
+          <p class="note">Atlas reaches your outside services through Composio, or through Atlas Hub for the services you switch below. What Atlas reads and does through Composio passes through Composio's servers; through Atlas Hub it goes straight from this PC to the service.</p>
           <p class="note" id="connStatus" role="status">Checking...</p>
           <div class="connList" id="connList"></div>
           <div class="row"><button class="ghost" id="connRefresh" type="button">Check again</button></div>
         </div>
+        <div class="group stack" id="hubBox"></div>
         <div class="group stack">
           <h2>Add a service</h2>
           <div class="row"><input id="connSearch" placeholder="Search, like github, slack or notion" maxlength="60" aria-label="Search services" autocomplete="off"><button class="btn" id="connGo" type="button">Search</button></div>
@@ -760,6 +766,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
 <script src="shared/holo.js"></script>
 <script src="shared/atlas-client.js"></script>
 <script src="shared/connections-ui.js"></script>
+<script src="hub-ui.js"></script>
 <script src="shared/views.js"></script>
 <script src="shared/voice.js"></script>
 <script src="shared/listen.js"></script>

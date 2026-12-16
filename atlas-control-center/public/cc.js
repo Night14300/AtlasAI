@@ -431,8 +431,10 @@
   weatherBtn.addEventListener("click", function () { if (toggle(panels[8])) loadWx(); });
   emailBtn.addEventListener("click", function () { if (toggle(panels[9])) loadMt(); });
   var conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "ghost", isOpen: function () { return !connPanel.hidden; } });
-  connBtn.addEventListener("click", function () { if (toggle(panels[10])) conn.open(); else conn.close(); });
-  $("connRefresh").addEventListener("click", function () { conn.refresh(); });
+  var hubUi = window.AtlasHubUI ? window.AtlasHubUI.mount($("hubBox")) : null; // Atlas Hub (README 87), control center only
+  connBtn.addEventListener("click", function () { if (toggle(panels[10])) { conn.open(); if (hubUi) hubUi.load(); } else conn.close(); });
+  $("connRefresh").addEventListener("click", function () { conn.refresh(); if (hubUi) hubUi.load(); });
+  A.on("connections", function () { if (hubUi && !connPanel.hidden) hubUi.load(); });
   morningBtn.addEventListener("click", function () { if (toggle(panels[7])) loadMorning(); });
   workBtn.addEventListener("click", function () { if (toggle(panels[6])) { loadWork(); loadCode(); } }); // the code panel loads when the tab opens, not on every session turn
   persBtn.addEventListener("click", function () { if (toggle(panels[5])) loadPers(); });
