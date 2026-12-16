@@ -426,3 +426,17 @@ All of it is off until Quinn switches a service in Connections. Every service st
   - Gmail and Calendar checks: **refused (forbidden)**. The Gmail API and the Google Calendar API are not enabled in the Cloud project yet. Quinn must enable both in Google Cloud > APIs & Services > Library. Sign-in itself worked: oauth2, gmail and www.googleapis.com all used X25519MLKEM768.
 - **Gmail and Calendar live (2026-12-16):** after the Gmail and Calendar APIs were enabled for the client's project, the read-only checks passed: Gmail 3 messages, Calendar 3 events, all over X25519MLKEM768. All five services now run on the Hub with real reads checked. **Still to do:** writes through Atlas chat (an approved test email to self, a test calendar event, a Todoist task), then a week on the Hub before Quinn decides about Composio.
 - **Writes through Atlas chat (2026-12-16, Quinn: "All worked"):** the call log shows via "hub" for TODOIST_CREATE_TASK and GOOGLECALENDAR_CREATE_EVENT (yellow), and for GMAIL_SEND_EMAIL (red): the first call returned needs_approval, then it was run by source "approved" after Quinn's tap. **Live testing is done.** Next: a week on the Hub. Then Quinn decides whether to remove Composio (only with explicit approval).
+
+## 15. Composio backup switch (2026-12-16, Quinn: "Wire up composio as a backup with a switch... I don't want to get rid of composio, just cut the limits")
+- **Decision:** Composio is kept for good, as a backup. Removing it is off the table unless Quinn says otherwise.
+- **How it works:**
+  - hub.json `backup: true` makes mode() return "composio" for every service. Each service's own choice (st.modes, shown as `own`) is kept, so turning it off restores them.
+  - hub.setBackup(on) and hub.backup().
+  - Routes: POST /api/hub/backup {on} (PC) and /api/hub/phone/backup {on} (paired phone, Origin-checked); on must be a boolean. Activity logs who switched it.
+- **UI:**
+  - The PC Connections panel has a .hubBackup row. The phone has a "Composio backup" card first in Settings > Atlas Hub. Cache atlas-m-77.
+  - Per-service switches are locked while backup is on.
+- README 91.
+- **Tests:** hub_test [A] covers backup on/off, routing, restart and the kept choices. hub_srv_test covers [backup] (phone, PC, refusals, activity) and [ui]/[phone ui]. All passed.
+- **Not tested:** flipping it live on the real accounts.
+- **Not built (on purpose):** automatic fallback to Composio when a Hub call fails. A failed write might have half-happened, and an automatic switch would hide sign-outs.

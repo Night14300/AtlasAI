@@ -12,11 +12,11 @@
 
   function mount(box) {
     var status = el("p", "note"); status.setAttribute("role", "status");
-    var list = el("div", "connList"), google = el("div", "stack"), pq = el("p", "note");
+    var backup = el("div", "connRow hubRow hubBackup"), list = el("div", "connList"), google = el("div", "stack"), pq = el("p", "note");
     box.textContent = "";
     box.appendChild(el("h2", null, "Atlas Hub"));
     box.appendChild(el("p", "note", "Atlas's own connections, without Composio and without its call limit. Switch one service at a time; the other stays on Composio until you switch it too. Sign-ins are encrypted on this PC (Windows DPAPI) and never leave it except to the service itself."));
-    box.appendChild(status); box.appendChild(list); box.appendChild(google); box.appendChild(pq);
+    box.appendChild(status); box.appendChild(backup); box.appendChild(list); box.appendChild(google); box.appendChild(pq);
 
     function post(path, body, msg) {
       status.textContent = msg || "Saving...";
@@ -31,12 +31,18 @@
       return row;
     }
     function render(v) {
-      list.textContent = ""; google.textContent = "";
+      list.textContent = ""; google.textContent = ""; backup.textContent = "";
+      var bInfo = el("div", "connInfo"), bRight = el("div", "connRight");
+      bInfo.appendChild(el("strong", null, "Composio backup"));
+      bInfo.appendChild(el("small", null, v.backup ? "On: every service runs through Composio, with Composio's call limit. Turn it off to put each service back on its own choice below." : "Off. If Atlas Hub has trouble, turn this on to send every service through Composio at once. Each service's own choice is kept for when you turn it off."));
+      bRight.appendChild(el("span", "connPill " + (v.backup ? "bad" : "ok"), v.backup ? "All on Composio" : "Off"));
+      bRight.appendChild(btn(v.backup ? "Back to my choices" : "Switch all to Composio", function () { post("/api/hub/backup", { on: !v.backup }, "Switching..."); }));
+      backup.appendChild(bInfo); backup.appendChild(bRight);
       v.services.forEach(function (s) {
         var row = el("div", "connRow hubRow"), info = el("div", "connInfo"), right = el("div", "connRight");
         info.appendChild(el("strong", null, s.name));
         info.appendChild(el("small", null, s.about));
-        info.appendChild(el("small", "connLegacy", s.mode === "hub" ? "Runs through Atlas Hub." : "Runs through Composio. Switch when it is signed in here."));
+        info.appendChild(el("small", "connLegacy", v.backup ? "Runs through Composio for now (backup switch). Its own choice: " + (s.own === "hub" ? "Atlas Hub." : "Composio.") : s.mode === "hub" ? "Runs through Atlas Hub." : "Runs through Composio. Switch when it is signed in here."));
         var det = el("details"), sum = el("summary", null, "What Atlas can do (" + s.actions.length + ")");
         det.appendChild(sum);
         s.actions.forEach(function (a) { det.appendChild(el("small", null, a.name + ": " + (TIER[a.tier] || a.tier))); });
@@ -55,7 +61,8 @@
           }).catch(function (e) { b.disabled = false; if (w) try { w.close(); } catch (x) { /* ignore */ } status.textContent = e.message; });
         }));
         if (s.state !== "not connected") right.appendChild(btn("Sign out", function () { if (window.confirm("Sign " + s.name + " out of Atlas Hub? Atlas forgets its sign-in" + (s.auth === "google" ? " and asks Google to cancel it." : "."))) post("/api/hub/disconnect", { toolkit: s.toolkit }, "Signing out..."); }));
-        right.appendChild(btn(s.mode === "hub" ? "Use Composio" : "Use Atlas Hub", function () { post("/api/hub/mode", { toolkit: s.toolkit, mode: s.mode === "hub" ? "composio" : "hub" }, "Switching..."); }));
+        var sw = btn(s.own === "hub" ? "Use Composio" : "Use Atlas Hub", function () { post("/api/hub/mode", { toolkit: s.toolkit, mode: s.own === "hub" ? "composio" : "hub" }, "Switching..."); });
+        sw.disabled = !!v.backup; if (v.backup) sw.title = "Turn the Composio backup off first."; right.appendChild(sw);
         row.appendChild(info); row.appendChild(right); list.appendChild(row);
       });
       google.appendChild(el("p", "note", v.googleClient ? "Google client: saved. (Gmail and Calendar sign in with it. To replace it, paste new values.)" : "Gmail, Calendar and Maps need a Google Cloud project first (README section 87). Paste its OAuth client ID and secret here:"));

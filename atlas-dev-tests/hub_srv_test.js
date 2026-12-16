@@ -95,7 +95,20 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
     ok("[phone] GitHub switches to the Hub from the phone", r.status === 200 && r.json.services.find((x) => x.toolkit === "github").mode === "hub");
     r = await req("GET", "/api/hub");
     ok("[phone] the PC's Connections page shows the change", r.json.services.find((x) => x.toolkit === "github").mode === "hub" && r.json.services.find((x) => x.toolkit === "github").state === "active");
+    // The Composio backup switch from the phone (README 91)
+    r = await raw("POST", "/api/hub/phone/backup", { on: true }, PH);
+    ok("[backup] the phone can switch everything to Composio", r.status === 200 && r.json.backup === true && r.json.services.every((x) => x.mode === "composio") && r.json.services.find((x) => x.toolkit === "github").own === "hub", r.text);
+    r = await raw("POST", "/api/hub/phone/backup", { on: "yes" }, PH);
+    ok("[backup] only on or off is accepted", r.status === 400);
+    r = await raw("POST", "/api/hub/phone/backup", { on: true }, Object.assign({ Origin: "https://evil.example" }, PH));
+    ok("[backup] another web page can't flip it through the phone's session", r.status === 403);
+    r = await raw("POST", "/api/hub/phone/backup", { on: false }, PH);
+    ok("[backup] switching back puts GitHub on the Hub again", r.status === 200 && r.json.backup === false && r.json.services.find((x) => x.toolkit === "github").mode === "hub", r.text);
+    r = await req("POST", "/api/hub/backup", { on: true });
+    ok("[backup] the PC can switch it too", r.status === 200 && r.json.backup === true);
+    await req("POST", "/api/hub/backup", { on: false });
     const act = fs.existsSync(path.join(DATA, "activity.jsonl")) ? fs.readFileSync(path.join(DATA, "activity.jsonl"), "utf8") : "";
+    ok("[backup] the activity log says who flipped the backup switch", /All services now run through Composio \(backup switch on, from Test phone\)/.test(act) && /Backup switch off.*from this PC/.test(act), act.slice(-600));
     ok("[phone] the activity log says a token was saved from the phone, without the token", /GitHub token was saved from Test phone/.test(act) && act.indexOf(FAKE.GITHUB_TOKEN) < 0, act.slice(-400));
     ok("[phone] the GitHub token isn't in Atlas's data or the server output", fs.readdirSync(DATA).map((f) => path.join(DATA, f)).filter((f) => fs.statSync(f).isFile()).every((f) => fs.readFileSync(f, "latin1").indexOf(FAKE.GITHUB_TOKEN) < 0) && out.indexOf(FAKE.GITHUB_TOKEN) < 0);
     // ---- Google sign-in finished from the phone (README 89)
@@ -136,7 +149,7 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
       await pg.goto("http://localhost:" + PORT + "/m/"); await sleep(1500);
       await pg.click("#gear").catch(() => {}); await pg.waitForSelector("#hubPhone .hubPhoneRow", { timeout: 8000 }).catch(() => {});
       const rows = await pg.$$eval("#hubPhone .hubPhoneRow", (els) => els.map((e) => ({ t: e.innerText, pw: !!e.querySelector("input[type=password]") })));
-      ok("[phone ui] Settings shows the Google client and the five services; keys in password boxes", rows.length === 6 && /Google client/.test(rows[0].t) && rows.filter((x) => x.pw).length === 4 && /GitHub[\s\S]*Atlas Hub/.test(rows.map((x) => x.t).join("|")), rows);
+      ok("[phone ui] Settings shows the backup switch, the Google client and the five services; keys in password boxes", rows.length === 7 && /Composio backup[\s\S]*Switch all to Composio/i.test(rows[0].t) && /Google client/.test(rows[1].t) && rows.filter((x) => x.pw).length === 4 && /GitHub[\s\S]*Atlas Hub/.test(rows.map((x) => x.t).join("|")), rows);
       const gm = await pg.$('#hubPhone [data-toolkit="gmail"] button');
       if (gm) { await gm.click(); await pg.waitForSelector('#hubPhone [data-toolkit="gmail"] .hubStep a', { timeout: 5000 }).catch(() => {}); }
       const href = await pg.$eval('#hubPhone [data-toolkit="gmail"] .hubStep a', (x) => x.href).catch(() => "");
@@ -155,14 +168,22 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
       p.on("pageerror", (e) => errs.push(e.message));
       await p.goto("http://localhost:" + PORT + "/"); await p.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true, null, { timeout: 20000 }).catch(() => {});
       await p.click("#connBtn"); await p.waitForSelector("#connPanel:not([hidden])");
-      await p.waitForFunction(() => document.querySelectorAll("#hubBox .connRow").length === 5, null, { timeout: 10000 }).catch(() => {});
-      const rows = await p.$$eval("#hubBox .connRow", (rs) => rs.map((x) => x.querySelector("strong").textContent + "=" + x.querySelector(".connPill").textContent + "/" + Array.from(x.querySelectorAll("button")).map((bb) => bb.textContent).join("+")));
+      await p.waitForFunction(() => document.querySelectorAll("#hubBox .connList .connRow").length === 5, null, { timeout: 10000 }).catch(() => {});
+      const rows = await p.$$eval("#hubBox .connList .connRow", (rs) => rs.map((x) => x.querySelector("strong").textContent + "=" + x.querySelector(".connPill").textContent + "/" + Array.from(x.querySelectorAll("button")).map((bb) => bb.textContent).join("+")));
       ok("[ui] the Atlas Hub section lists the five services with their sign-in state and switch", rows.length === 5 && rows.some((x) => /^Todoist=Signed in\/.*Use Composio/.test(x)) && rows.some((x) => /^Gmail=Not signed in\/Sign in with Google\+Use Composio/.test(x)), rows.join(" | "));
       ok("[ui] a token box is offered for Google Maps as a password field; none for GitHub, already connected from the phone", await p.$eval("#hubBox", (h) => !Array.from(h.querySelectorAll("input")).some((i) => i.placeholder.indexOf("GitHub") >= 0) && ["Maps"].every((n) => Array.from(h.querySelectorAll("input")).some((i) => i.type === "password" && i.placeholder.indexOf(n) >= 0))));
-      const rowCal = (await p.$$("#hubBox .connRow"))[2];
+      const rowCal = (await p.$$("#hubBox .connList .connRow"))[2];
       await (await rowCal.$("button:has-text('Use Atlas Hub')")).click();
-      await p.waitForFunction(() => /Use Composio/.test(document.querySelectorAll("#hubBox .connRow")[2].textContent), null, { timeout: 8000 }).catch(() => {});
+      await p.waitForFunction(() => /Use Composio/.test(document.querySelectorAll("#hubBox .connList .connRow")[2].textContent), null, { timeout: 8000 }).catch(() => {});
       ok("[ui] the switch button moves Calendar to the Hub", (await req("GET", "/api/hub")).json.services.find((s) => s.toolkit === "googlecalendar").mode === "hub");
+      ok("[ui] the Composio backup switch is shown, off", /Composio backup[\s\S]*Off[\s\S]*Switch all to Composio/i.test(await p.$eval("#hubBox .hubBackup", (e) => e.innerText)));
+      await p.click("#hubBox .hubBackup button");
+      await p.waitForFunction(() => /Back to my choices/.test(document.querySelector("#hubBox .hubBackup").textContent), null, { timeout: 8000 }).catch(() => {});
+      const offBtns = await p.$$eval("#hubBox .connList .connRow", (rs) => rs.map((x) => Array.from(x.querySelectorAll("button")).filter((bb) => /^Use /.test(bb.textContent)).every((bb) => bb.disabled)));
+      ok("[ui] the button switches everything to Composio and locks the per-service switches", (await req("GET", "/api/hub")).json.backup === true && offBtns.every(Boolean), offBtns);
+      await p.click("#hubBox .hubBackup button");
+      await p.waitForFunction(() => /Switch all to Composio/.test(document.querySelector("#hubBox .hubBackup").textContent), null, { timeout: 8000 }).catch(() => {});
+      ok("[ui] Back to my choices restores each service (Calendar on the Hub again)", (await req("GET", "/api/hub")).json.backup === false && (await req("GET", "/api/hub")).json.services.find((s) => s.toolkit === "googlecalendar").mode === "hub");
       ok("[ui] the page shows nothing secret", !/0123456789abcdef0123|GOCSPX|rt-gmail/.test(await p.content()));
       await p.$eval("#connPanel", (e) => { e.style.maxHeight = "none"; e.style.overflow = "visible"; let x = e.parentElement; while (x) { x.style.maxHeight = "none"; x.style.overflow = "visible"; x = x.parentElement; } });
       await (await p.$("#hubBox")).screenshot({ path: path.join(os.tmpdir(), "atlas-hub-connections.png") });

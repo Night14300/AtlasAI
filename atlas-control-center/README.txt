@@ -1408,3 +1408,15 @@ and a line in the chat, saying what to do. For example:
  - A Todoist or GitHub token expired or was reset: paste a new one in Settings > Atlas Hub.
 You're told once per sign-out, also across restarts. It's reset when the service works again or a new key is pasted.
 The Autonomy tab's activity list keeps a copy.
+
+91. COMPOSIO BACKUP SWITCH
+--------------------------
+Composio stays set up as a backup for Atlas Hub. One switch sends every service through Composio at once:
+phone Settings > Atlas Hub > Composio backup > Switch all to Composio (or Connections > Atlas Hub on the PC).
+ - While it's on, everything runs through Composio, and Composio's call limits apply again.
+ - "Back to my choices" turns it off. Each service goes back to what it used before (Atlas Hub or Composio), with no
+   signing in again.
+ - While it's on, the per-service switches are locked, so the choices you come back to stay the same.
+ - It survives restarts. The Autonomy tab's activity list notes who switched it and from where.
+Use it if Atlas Hub has trouble (for example, Google signed Atlas out and you can't sign in again right now).
+Composio must still be connected for each service, so don't disconnect them there.

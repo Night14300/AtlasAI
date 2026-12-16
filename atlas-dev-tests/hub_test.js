@@ -62,6 +62,17 @@ async function signIn(tk, code) {
   ok("a switched service's tools are described by the Hub", sc.ok && sc.data.hub && sc.data.declaredTier === "green" && sc.data.required.indexOf("query") >= 0, sc);
   const conns = await gw.listConnections();
   ok("connections: Todoist comes from the Hub, the others still from Composio", conns.ok && conns.data.filter((c) => c.toolkit === "todoist").length === 1 && conns.data.find((c) => c.toolkit === "todoist").hub && conns.data.some((c) => c.toolkit === "gmail" && !c.hub), conns.data);
+  // The Composio backup switch (README 91)
+  hub.setBackup(true);
+  const execs0 = composioExecs().filter((e) => e.exec === "TODOIST_FILTER_TASKS").length, hits0 = fakeHits(/todoist/);
+  ok("backup on: Todoist runs through Composio, the Hub isn't called", (await gw.execute("TODOIST_FILTER_TASKS", { query: "today" })).ok && composioExecs().filter((e) => e.exec === "TODOIST_FILTER_TASKS").length === execs0 + 1 && fakeHits(/todoist/) === hits0);
+  let bv = hub.view();
+  ok("backup on: every service shows Composio, and Todoist's own choice (Hub) is kept", bv.backup === true && bv.services.every((x) => x.mode === "composio") && bv.services.find((x) => x.toolkit === "todoist").own === "hub" && !hub.handles("TODOIST_FILTER_TASKS"));
+  const bHub = require(APP + "/hub")({ dataDir: dir, settings: () => S.hub, port: () => 3199 });
+  ok("backup on: survives a restart", bHub.backup() === true && bHub.mode("todoist") === "composio");
+  hub.setBackup(false);
+  ok("backup off: Todoist is back on the Hub, the others on their own choice", hub.mode("todoist") === "hub" && hub.mode("gmail") === "composio" && hub.handles("TODOIST_FILTER_TASKS") && hub.view().backup === false);
+  ok("backup off: the next Todoist call goes to the Hub again", (await gw.execute("TODOIST_FILTER_TASKS", { query: "today" })).ok && fakeHits(/todoist/) > hits0);
   const searches0 = composioExecs().filter((e) => e.search).length;
   let sr = await gw.searchTools("list today's to-dos", { toolkits: ["todoist"] });
   ok("find_tools for a Hub service searches locally, with no Composio call", sr.ok && sr.data.tools[0] && /TODOIST_(FILTER|GET_ALL)_TASKS/.test(sr.data.tools[0].slug) && composioExecs().filter((e) => e.search).length === searches0, sr.data && sr.data.tools.map((t) => t.slug));

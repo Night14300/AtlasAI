@@ -125,6 +125,12 @@ const usage = require("./composio/usage")({ countsFile: path.join(dataDir, "comp
 // Composio, through the same gateway (same tiers, approvals and log). Sign-ins are DPAPI-encrypted outside the repo.
 const hub = require("./hub")({ dataDir, settings: () => settings.get().hub, port: () => cfg.port, onChange: () => hubChanged(), onSignedOut: hubSignedOut });
 // A Hub service's sign-in stopped working (README 90): say so once, in the chat and as a phone notification.
+// The backup switch (README 91): every service through Composio at once, or back to each one's own choice.
+function hubBackup(on, who) {
+  if (typeof on !== "boolean") throw new Error("The backup switch is on or off.");
+  hub.setBackup(on);
+  activity.log("hub", (on ? "All services now run through Composio (backup switch on" : "Backup switch off: each service is back on its own choice (") + ", from " + who + ").");
+}
 function hubSignedOut(tk, name, auth) {
   const text = auth === "google"
     ? "Google signed Atlas out of " + name + " (it does this every 7 days while the Google project is in Testing). Sign in again: phone Settings > Atlas Hub > " + name + " > Sign in with Google."
@@ -3781,9 +3787,9 @@ const server = http.createServer((req, res) => {
   if (p === "/api/hub/phone" || p.startsWith("/api/hub/phone/")) {
     if (!authed) return json(res, 401, { error: "Not paired" });
     const KEYS = { todoist: ["todoist_token"], github: ["github_token"], google_maps: ["google_maps_key"], google: ["google_client_id", "google_client_secret"] };
-    const phoneView = () => { const v = hub.view(); return { googleClient: v.googleClient, services: v.services.map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, auth: s.auth, mode: s.mode, state: s.state })) }; };
+    const phoneView = () => { const v = hub.view(); return { googleClient: v.googleClient, backup: v.backup, services: v.services.map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, auth: s.auth, mode: s.mode, own: s.own, state: s.state })) }; };
     if (req.method === "GET" && p === "/api/hub/phone") return json(res, 200, phoneView());
-    if (req.method === "POST" && ["/api/hub/phone/secret", "/api/hub/phone/mode", "/api/hub/phone/connect", "/api/hub/phone/finish"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
+    if (req.method === "POST" && ["/api/hub/phone/secret", "/api/hub/phone/mode", "/api/hub/phone/backup", "/api/hub/phone/connect", "/api/hub/phone/finish"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
       try {
         const tk = String(b.toolkit || "").trim().toLowerCase(), who = dev ? dev.name : "this PC";
         const name = tk === "google" ? "Google client" : (hub.info(tk) || {}).name;
@@ -3793,6 +3799,8 @@ const server = http.createServer((req, res) => {
           if (vals.some((v) => !v)) throw new Error("Paste " + (list.length > 1 ? "both values" : "the key") + " first.");
           for (let i = 0; i < list.length; i++) await hub.setSecret(list[i], vals[i]);
           activity.log("hub", "A new " + name + " " + (tk === "google" ? "ID and secret were" : tk === "google_maps" ? "key was" : "token was") + " saved from " + who + ".");
+        } else if (p === "/api/hub/phone/backup") {
+          hubBackup(b.on, who);
         } else if (p === "/api/hub/phone/mode") {
           hub.setMode(tk, String(b.mode || ""));
           activity.log("hub", name + " now runs through " + (b.mode === "hub" ? "Atlas Hub" : "Composio") + " (switched from " + who + ").");
@@ -3821,10 +3829,11 @@ const server = http.createServer((req, res) => {
       return hub.finishGoogle(q).then((tk) => page("Signed in", (hub.info(tk) || {}).name + " is connected to Atlas Hub."), (e) => page("Not signed in", e.message));
     }
     if (req.method === "GET" && p === "/api/hub") return json(res, 200, hub.view());
-    if (req.method === "POST" && ["/api/hub/mode", "/api/hub/secret", "/api/hub/connect", "/api/hub/disconnect"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
+    if (req.method === "POST" && ["/api/hub/mode", "/api/hub/backup", "/api/hub/secret", "/api/hub/connect", "/api/hub/disconnect"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
       try {
         const tk = String(b.toolkit || "").trim().toLowerCase();
         if (p === "/api/hub/mode") { hub.setMode(tk, String(b.mode || "")); activity.log("hub", (hub.info(tk) || {}).name + " now runs through " + (b.mode === "hub" ? "Atlas Hub" : "Composio") + "."); }
+        else if (p === "/api/hub/backup") hubBackup(b.on, "this PC");
         else if (p === "/api/hub/secret") await hub.setSecret(String(b.name || ""), b.value);
         else if (p === "/api/hub/disconnect") await hub.disconnect(tk);
         else return json(res, 200, Object.assign({ ok: true }, await hub.connect(tk)));

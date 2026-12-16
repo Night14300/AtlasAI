@@ -374,6 +374,14 @@
   function renderHubPhone(v) {
     var box = $("hubPhone"); box.textContent = "";
     if (!v || !v.services) return;
+    // The Composio backup switch (README 91): everything through Composio at once; off puts each service back on its own choice.
+    var bk = hubCard("Composio backup", v.backup ? "On: everything runs through Composio (with its call limit)" : "Off");
+    bk.dataset.toolkit = "backup";
+    bk.appendChild(hubEl("small", v.backup ? "Turn it off to put each service back on its own choice." : "If Atlas Hub has trouble, switch everything to Composio in one tap. Each service's own choice is kept.", "font-size:12px;color:var(--dim)"));
+    hubButtons(bk).appendChild(hubBtn(v.backup ? "Back to my choices" : "Switch all to Composio", !v.backup, function (b) {
+      hubCall("/api/hub/phone/backup", { on: !v.backup }, function () { hubNote(v.backup ? "Each service is back on its own choice." : "Everything now runs through Composio."); }, b);
+    }));
+    box.appendChild(bk);
     // The Google client (for Gmail and Calendar)
     var g = hubCard("Google client (for Gmail and Calendar)", v.googleClient ? "Saved" : "Not saved yet");
     var gid = hubInput(v.googleClient ? "Paste a new client ID to replace it" : "Client ID (ends in .apps.googleusercontent.com)", false), gsec = hubInput("Client secret", true);
@@ -383,7 +391,7 @@
     }));
     box.appendChild(g);
     v.services.forEach(function (s) {
-      var row = hubCard(s.name, (HUB_STATE[s.state] || s.state) + " · runs through " + (s.mode === "hub" ? "Atlas Hub" : "Composio"));
+      var row = hubCard(s.name, (HUB_STATE[s.state] || s.state) + " · runs through " + (s.mode === "hub" ? "Atlas Hub" : "Composio") + (v.backup && s.own === "hub" ? " for now (backup)" : ""));
       row.dataset.toolkit = s.toolkit;
       var btns;
       if (s.auth === "google") {
@@ -418,10 +426,11 @@
           hubCall("/api/hub/phone/secret", { toolkit: s.toolkit, value: inp.value }, function () { inp.value = ""; hubNote(s.name + " " + key + " saved on the PC (encrypted)."); }, b);
         }));
       }
-      var sw = hubBtn(s.mode === "hub" ? "Use Composio" : "Use Atlas Hub", true, function (b) {
-        hubCall("/api/hub/phone/mode", { toolkit: s.toolkit, mode: s.mode === "hub" ? "composio" : "hub" }, function () { hubNote(s.name + " now runs through " + (s.mode === "hub" ? "Composio." : "Atlas Hub.")); }, b);
+      var mine = s.own || s.mode;
+      var sw = hubBtn(mine === "hub" ? "Use Composio" : "Use Atlas Hub", true, function (b) {
+        hubCall("/api/hub/phone/mode", { toolkit: s.toolkit, mode: mine === "hub" ? "composio" : "hub" }, function () { hubNote(s.name + " now runs through " + (mine === "hub" ? "Composio." : "Atlas Hub.")); }, b);
       });
-      sw.disabled = s.mode !== "hub" && s.state !== "active"; btns.appendChild(sw);
+      sw.disabled = !!v.backup || (mine !== "hub" && s.state !== "active"); btns.appendChild(sw);
       box.appendChild(row);
     });
   }

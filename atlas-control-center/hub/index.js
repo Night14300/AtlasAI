@@ -45,7 +45,10 @@ module.exports = function createHub(o) {
   const google = createGoogle({ secrets, net, redirectUri: () => "http://127.0.0.1:" + o.port() + "/api/hub/oauth/google", onChange: changed });
   const expired = new Set(); // token and key services whose secret was refused
 
-  const mode = (tk) => (BY_TOOLKIT.has(tk) && st.modes[tk] === "hub" ? "hub" : "composio");
+  // The backup switch (README 91) sends every service through Composio without forgetting each one's own choice:
+  // turning it off puts each service back where it was.
+  const own = (tk) => (BY_TOOLKIT.has(tk) && st.modes[tk] === "hub" ? "hub" : "composio");
+  const mode = (tk) => (st.backup ? "composio" : own(tk));
   const owns = (tk) => mode(tk) === "hub";
   const connectorOf = (slug) => BY_SLUG.get(String(slug || "").toUpperCase()) || null;
   const handles = (slug) => { const c = connectorOf(slug); return !!(c && owns(c.toolkit)); };
@@ -141,8 +144,8 @@ module.exports = function createHub(o) {
   /* ---- the Connections page (control center on the PC only; the routes check that) ---- */
   function view() {
     return {
-      requirePQ: !!S().requirePQ, pq: net.pq(), pqGroup: net.PQ_GROUP, googleClient: google.hasClient(), secretsDir: "%LOCALAPPDATA%\\AtlasHub\\secrets",
-      services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, secret: c.secret || null, mode: mode(c.toolkit), state: authState(c),
+      backup: !!st.backup, requirePQ: !!S().requirePQ, pq: net.pq(), pqGroup: net.PQ_GROUP, googleClient: google.hasClient(), secretsDir: "%LOCALAPPDATA%\\AtlasHub\\secrets",
+      services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, secret: c.secret || null, mode: mode(c.toolkit), own: own(c.toolkit), state: authState(c),
         actions: Object.keys(c.actions).map((s) => ({ slug: s, name: c.actions[s].name, tier: c.actions[s].tier })) }))
     };
   }
@@ -151,6 +154,7 @@ module.exports = function createHub(o) {
     if (m !== "hub" && m !== "composio") throw new Error("The switch is hub or composio.");
     st.modes[tk] = m; save(); changed();
   }
+  function setBackup(on) { st.backup = !!on; save(); changed(); }
   // Paste-in secrets. Only these names, never read back out.
   const SETTABLE = { todoist_token: /^[A-Za-z0-9]{20,100}$/, github_token: /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/, google_client_id: /^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/, google_client_secret: /^[A-Za-z0-9._-]{8,200}$/, google_maps_key: /^[A-Za-z0-9_-]{20,100}$/ };
   async function setSecret(name, value) {
@@ -172,6 +176,6 @@ module.exports = function createHub(o) {
     return { paste: c.secret };
   }
 
-  return { owns, mode, handles, connectorOf, rawTool, validate, run, search, connections, info, listTools, anyActive, view, setMode, setSecret, disconnect, connect,
+  return { owns, mode, handles, connectorOf, rawTool, validate, run, search, connections, info, listTools, anyActive, view, setMode, setBackup, backup: () => !!st.backup, setSecret, disconnect, connect,
     finishGoogle: (q) => google.finish(q), toolkits: () => CONNECTORS.map((c) => c.toolkit), pq: net.pq, scrub: net.scrub, secrets };
 };
