@@ -31,7 +31,7 @@ const cfgFile = path.join(APP, "config.json"), cfgBak = fs.readFileSync(cfgFile,
   ok("the server starts with the Hub", up, out.slice(-600));
   try {
     let r = await req("GET", "/api/hub");
-    ok("the control center on the PC gets the Hub view", r.status === 200 && r.json.services.length === 4 && r.json.services.every((s) => s.mode === "composio"), r.text);
+    ok("the control center on the PC gets the Hub view", r.status === 200 && r.json.services.length === 5 && r.json.services.every((s) => s.mode === "composio"), r.text);
     r = await req("GET", "/api/hub", null, { Host: "atlas-pc.example.ts.net", "X-Forwarded-For": "100.101.102.103" });
     ok("a phone or anything else over the network can't open it", r.status !== 200 && !/services/.test(r.text), r.status + " " + r.text);
     r = await req("POST", "/api/hub/secret", { name: "todoist_token", value: FAKE.TODOIST_TOKEN }, { Origin: "https://evil.example" });
@@ -69,10 +69,10 @@ const cfgFile = path.join(APP, "config.json"), cfgBak = fs.readFileSync(cfgFile,
       p.on("pageerror", (e) => errs.push(e.message));
       await p.goto("http://localhost:" + PORT + "/"); await p.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true, null, { timeout: 20000 }).catch(() => {});
       await p.click("#connBtn"); await p.waitForSelector("#connPanel:not([hidden])");
-      await p.waitForFunction(() => document.querySelectorAll("#hubBox .connRow").length === 4, null, { timeout: 10000 }).catch(() => {});
+      await p.waitForFunction(() => document.querySelectorAll("#hubBox .connRow").length === 5, null, { timeout: 10000 }).catch(() => {});
       const rows = await p.$$eval("#hubBox .connRow", (rs) => rs.map((x) => x.querySelector("strong").textContent + "=" + x.querySelector(".connPill").textContent + "/" + Array.from(x.querySelectorAll("button")).map((bb) => bb.textContent).join("+")));
-      ok("[ui] the Atlas Hub section lists the four services with their sign-in state and switch", rows.length === 4 && rows.some((x) => /^Todoist=Signed in\/.*Use Composio/.test(x)) && rows.some((x) => /^Gmail=Not signed in\/Sign in with Google\+Use Composio/.test(x)), rows.join(" | "));
-      ok("[ui] a token box is offered for Google Maps, as a password field", await p.$eval("#hubBox", (h) => Array.from(h.querySelectorAll("input")).some((i) => i.type === "password" && /Maps/.test(i.placeholder))));
+      ok("[ui] the Atlas Hub section lists the five services with their sign-in state and switch", rows.length === 5 && rows.some((x) => /^Todoist=Signed in\/.*Use Composio/.test(x)) && rows.some((x) => /^Gmail=Not signed in\/Sign in with Google\+Use Composio/.test(x)), rows.join(" | "));
+      ok("[ui] token boxes are offered for Google Maps and GitHub, as password fields", await p.$eval("#hubBox", (h) => ["Maps", "GitHub"].every((n) => Array.from(h.querySelectorAll("input")).some((i) => i.type === "password" && i.placeholder.indexOf(n) >= 0))));
       const rowCal = (await p.$$("#hubBox .connRow"))[2];
       await (await rowCal.$("button:has-text('Use Atlas Hub')")).click();
       await p.waitForFunction(() => /Use Composio/.test(document.querySelectorAll("#hubBox .connRow")[2].textContent), null, { timeout: 8000 }).catch(() => {});

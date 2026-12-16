@@ -1307,7 +1307,7 @@ expression or body language.
  - Old replies in the chat keep their text as it was; only what Atlas sees of them is cleaned.
 Test: bash ../atlas-dev-tests/sandbox.sh asides_run.sh
 
-87. ATLAS HUB: ATLAS'S OWN CONNECTIONS (TODOIST, GMAIL, CALENDAR, MAPS)
+87. ATLAS HUB: ATLAS'S OWN CONNECTIONS (TODOIST, GMAIL, CALENDAR, MAPS, GITHUB)
 Atlas's own connectors, replacing Composio one service at a time (plan and decisions: HUB_PLAN.md in the repo root).
 Tailscale stays for the phone. What changes for each service you switch:
  - No Composio call limit. Composio's daily caps (limits.dailyCalls, dailyAutoCalls) no longer apply to it. There is one
@@ -1347,7 +1347,15 @@ Setup (Connections tab on the PC, Atlas Hub section; it isn't shown on the phone
     e. Maps: Credentials > Create credentials > API key. Restrict it to the Routes API, paste it into Connections, then
        "Use Atlas Hub". Routes needs billing turned on in the project; its free monthly allowance covers leave-by
        alerts (at most 40 routes a day).
- 3. Check: ask Atlas "what's due today" and "any new email?". The call log (Autonomy tab) shows via "hub".
+ 3. GitHub: make a fine-grained token (GitHub: Settings > Developer settings > Personal access tokens > Fine-grained):
+    only the repositories Atlas should see. Permissions: Contents read-only, Metadata read-only, Pull requests
+    read-only, and Issues read and write (only if Atlas may open issues and comments for you, always with your approval).
+    Paste it into Connections, then press "Use Atlas Hub".
+    Atlas can read repositories, issues, pull requests, commits and files. Opening, commenting on, closing or editing an
+    issue always needs your approval. It has NO way to change code (files, commits, branches or merges).
+    Note: GitHub's servers don't do post-quantum encryption yet (2026-12-16), so GitHub uses the classic X25519 key
+    exchange. hub.requirePQ: true would block GitHub.
+ 4. Check: ask Atlas "what's due today" and "any new email?". The call log (Autonomy tab) shows via "hub".
  - Switching back: "Use Composio" puts a service back on Composio at once. Nothing is deleted.
  - Sign out: forgets the sign-in here. For Google it also asks Google to cancel it, which may sign the other Google
    service out too (same client). Just sign that one in again.

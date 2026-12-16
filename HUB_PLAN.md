@@ -19,9 +19,10 @@ This file is how a new session picks up the work. Update it at the end of every 
 | D Calendar and Maps | Built and tested against fakes; **real accounts not done** (same project) | 2026-12-16 |
 | E Attack testing | Done on our own code, offline (section 9); real-account parts listed as not tested | 2026-12-16 |
 | F Cutover (Composio off) | **Waiting**: needs Quinn's sign-ins, a week on the Hub, then Quinn's approval | |
+| G GitHub (added 2026-12-16, Quinn: "Build it") | Built and tested against a fake GitHub; **real token not used yet** | 2026-12-16 |
 | (optional) PQ phone ↔ PC layer | Not started (only if Quinn wants it) | |
 
-**Resume here:** the next step is Quinn's: section 10, steps 1–3.
+**Resume here:** the next step is Quinn's: section 10, steps 1–3 (plus pasting a GitHub token). Atlas was restarted 2026-12-16 with the Hub loaded; every service is still on Composio.
 
 ### Rules for every phase (from Quinn)
 - Use established, maintained cryptography libraries. Never write our own algorithms.
@@ -359,3 +360,14 @@ All of it is off until Quinn switches a service in Connections. Every service st
 - Hub calls have no Composio daily caps, but a 5000-a-day runaway guard (limits.hubDailyCalls).
 - hub.requirePQ is off by default. All five hosts do PQ anyway. Turn it on for "PQ or nothing".
 - The "complete zip" for each update is the whole atlas-control-center folder minus everything .gitignore excludes (config.json, data/, notes/, node_modules/, voice/venv/, atlas-settings.json, tier-overrides.json). Zips go in C:\Atlas Control Center\releases\ (*.zip is ignored by git).
+
+## 11. GitHub (2026-12-16)
+- Composio's list showed GitHub connected, although Atlas had never used it (it wasn't in the call log). Quinn chose to build it rather than let it go with Composio.
+- **hub/connectors/github.js:** fine-grained personal access token.
+  - Green: user, your repositories, a repository, issues, issue comments, pull requests, a pull request, commits, file and folder contents (text up to 100 KB; binary files not shown), and issue search.
+  - Red: create an issue, comment, update or close an issue. Each shows the whole text (4000 characters at most) and, for updates, which issue.
+  - **There are deliberately no code-changing tools** (files, commits, branches, merges), per the rule that Atlas asks before anything involving code. Adding one needs a new decision.
+- **Post-quantum:** api.github.com does NOT do post-quantum TLS (checked 2026-12-16: a handshake offering only X25519MLKEM768 fails; the default uses X25519). GitHub on the Hub therefore uses X25519. hub.requirePQ: true would block it (tested live).
+- **The gateway's approval preview** now also recognizes ids named *_number (like issue_number), so the card shows which issue. This also helps Composio tools.
+- **Tested:** the GitHub block in hub_test.js covers reads, path tricks refused, issue creation waiting for approval and then going out exactly as shown, comments and closing being RED, the preview showing the issue, a declined approval changing nothing, an over-long text refused before asking, no code-changing tools, a missing repository, a refused token, and no token leaks. hub_srv_test.js covers the token box in Connections.
+- **Not tested:** a real GitHub token or account.

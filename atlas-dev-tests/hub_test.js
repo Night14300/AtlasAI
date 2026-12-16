@@ -41,7 +41,7 @@ async function signIn(tk, code) {
   /* ================= Phase A: the connector framework ================= */
   phase = "A";
   let v = hub.view();
-  ok("four services, all on Composio until switched", v.services.length === 4 && v.services.every((s) => s.mode === "composio"), v.services.map((s) => s.toolkit + ":" + s.mode));
+  ok("five services, all on Composio until switched", v.services.length === 5 && v.services.every((s) => s.mode === "composio"), v.services.map((s) => s.toolkit + ":" + s.mode));
   ok("with everything on Composio, Todoist still runs through Composio", (await gw.execute("TODOIST_FILTER_TASKS", { query: "today" })).ok && composioExecs().some((e) => e.exec === "TODOIST_FILTER_TASKS") && fakeHits(/todoist/) === 0);
   let threw = null; try { await hub.setSecret("todoist_token", "not a token!"); } catch (e) { threw = e.message; }
   ok("a pasted value that doesn't look like a token is refused", !!threw && !hub.secrets.has("todoist_token"), threw);
@@ -230,6 +230,45 @@ async function signIn(tk, code) {
   ok("a wrong Maps key is a plain error", !r.ok && /isn't allowed/.test(r.error), r);
   await hub.setSecret("google_maps_key", KEY);
 
+  /* ================= GitHub (added after Phase E, on Quinn's request) ================= */
+  phase = "GitHub";
+  const GH = FAKE.GITHUB_TOKEN, RA = { owner: "made-up-user", repo: "robot-arm" };
+  threw = null; try { await hub.setSecret("github_token", "ghp_short"); } catch (e) { threw = e.message; }
+  ok("a value that isn't a GitHub token is refused", !!threw);
+  await hub.setSecret("github_token", GH); hub.setMode("github", "hub");
+  r = await gw.execute("GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER", {});
+  ok("lists your repositories (green)", r.ok && r.tier === "green" && r.data.repositories[0].full_name === "made-up-user/robot-arm", r);
+  r = await gw.execute("GITHUB_LIST_REPOSITORY_ISSUES", RA);
+  ok("lists issues, marking pull requests", r.ok && r.data.issues.length === 2 && r.data.issues[1].is_pull_request === true);
+  r = await gw.execute("GITHUB_GET_REPOSITORY_CONTENT", Object.assign({ path: "src/arm.py" }, RA));
+  ok("reads a file's text", r.ok && r.data.text === "print('hello arm')\n", r);
+  r = await gw.execute("GITHUB_GET_REPOSITORY_CONTENT", RA);
+  ok("lists the top folder", r.ok && r.data.type === "dir" && r.data.entries.length === 2);
+  for (const bad of [{ path: "../../../user" }, { path: "src/../../x" }, { owner: "made-up-user/../x" }, { repo: ".." }]) {
+    r = await gw.execute("GITHUB_GET_REPOSITORY_CONTENT", Object.assign({}, RA, bad));
+    ok("a path trick is refused: " + JSON.stringify(bad), !r.ok && r.code === "bad_args", r);
+  }
+  const issues0 = FAKE.state().gh.issues.length;
+  r = await gw.execute("GITHUB_CREATE_AN_ISSUE", Object.assign({ title: "Gripper idea", body: "Use two servos." }, RA));
+  ok("opening an issue needs approval (people can see it); nothing happens before", r.code === "needs_approval" && r.tier === "red" && /Atlas Hub/.test(r.tierReason) && FAKE.state().gh.issues.length === issues0, r);
+  ran = await gw.runApproved(r.approval.id);
+  ok("approved, exactly that issue is opened", ran.ok && FAKE.state().gh.issues.length === issues0 + 1 && FAKE.state().gh.issues[issues0].title === "Gripper idea");
+  r = await gw.execute("GITHUB_CREATE_AN_ISSUE_COMMENT", Object.assign({ issue_number: 1, body: "Thanks!" }, RA));
+  ok("commenting needs approval", r.code === "needs_approval"); if (r.approval) gw.cancelApproval(r.approval.id);
+  r = await gw.execute("GITHUB_UPDATE_AN_ISSUE", Object.assign({ issue_number: 1, state: "closed" }, RA));
+  ok("closing an issue needs approval, and the card shows which issue", r.code === "needs_approval" && r.approval.target && r.approval.target.found && /Servo jitters/.test(r.approval.target.summary), r);
+  gw.cancelApproval(r.approval.id);
+  ok("...and declined, it stays open", FAKE.state().gh.issues[0].state === "open");
+  r = await gw.execute("GITHUB_CREATE_AN_ISSUE_COMMENT", Object.assign({ issue_number: 1, body: "x".repeat(4001) }, RA));
+  ok("a comment too long to show whole on the approval card is refused before asking", !r.ok && r.code === "bad_args" && !r.approval);
+  ok("there is no tool that changes code (files, commits, branches, merges)", hub.listTools("github").every((t) => !/FILE|COMMIT_|BRANCH|MERGE|PUSH|CONTENTS?_(CREATE|UPDATE)|CREATE_OR_UPDATE/.test(t.slug) || t.tier === "green"), hub.listTools("github").map((t) => t.slug));
+  r = await gw.execute("GITHUB_GET_A_REPOSITORY", { owner: "someone-else", repo: "secret" });
+  ok("a repository the token can't see is a plain error", !r.ok && /found nothing/.test(r.error), r);
+  await hub.secrets.set("github_token", "github_pat_11WRONGWRONGWRONG_0000000000000000000000000000000000000000000000000000000000");
+  r = await gw.execute("GITHUB_GET_THE_AUTHENTICATED_USER", {});
+  ok("a refused token shows as expired", !r.ok && r.code === "auth_expired" && hub.view().services.find((s) => s.toolkit === "github").state === "expired");
+  await hub.setSecret("github_token", GH);
+
   /* ================= Phase E: attacks on our own code ================= */
   phase = "E";
   r = await gw.execute("TODOIST_GET_TASK", { task_id: "../projects" });
@@ -246,9 +285,9 @@ async function signIn(tk, code) {
   r = await gw.execute("GMAIL_SEND_EMAIL", mail);
   ok("switching back to Composio keeps sending RED", r.code === "needs_approval" && r.tier === "red"); if (r.approval) gw.cancelApproval(r.approval.id);
   hub.setMode("gmail", "hub");
-  ok("no token, key, client secret or refresh token appears anywhere in Atlas's data or logs", [TOK, KEY, CSECRET, "rt-gmail", "rt-cal"].every((s) => !leaks(s).length), [TOK, KEY, CSECRET, "rt-gmail", "rt-cal"].map((s) => leaks(s)));
+  ok("no token, key, client secret or refresh token appears anywhere in Atlas's data or logs", [TOK, KEY, CSECRET, FAKE.GITHUB_TOKEN, "rt-gmail", "rt-cal"].every((s) => !leaks(s).length), [TOK, KEY, CSECRET, FAKE.GITHUB_TOKEN, "rt-gmail", "rt-cal"].map((s) => leaks(s)));
   const pq = hub.pq();
-  ok("every Hub connection's key exchange is recorded (fake mode reports \"fake\")", Object.keys(pq).length >= 4 && Object.values(pq).every((g) => g === "fake"), pq);
+  ok("every Hub connection's key exchange is recorded (fake mode reports \"fake\")", Object.keys(pq).length >= 5 && Object.values(pq).every((g) => g === "fake"), pq);
   await hub.disconnect("googlecalendar");
   ok("signing out revokes at Google and forgets the token here", !hub.secrets.has("google_googlecalendar_refresh") && fakeHits(/oauth2.*\/revoke/) === 1 && hub.view().services.find((s) => s.toolkit === "googlecalendar").state === "not connected");
 
@@ -256,6 +295,11 @@ async function signIn(tk, code) {
     phase = "PQ live";
     delete process.env.ATLAS_HUB_FAKE;
     const net = require(APP + "/hub/net.js")({ settings: () => ({ requirePQ: true }) });
+    // GitHub's API doesn't do post-quantum yet (2026-12-16): with requirePQ it must FAIL, and without it, it uses classic X25519.
+    try { await net.request("GET", "https://api.github.com/"); ok("api.github.com is refused when post-quantum is required (it can't do it yet)", false, net.pq()); }
+    catch (e) { ok("api.github.com is refused when post-quantum is required (it can't do it yet), before anything is sent", /post-quantum/.test(e.message), e.message); }
+    const net2 = require(APP + "/hub/net.js")({ settings: () => ({ requirePQ: false }) });
+    try { await net2.request("GET", "https://api.github.com/"); ok("...and without the requirement it connects, and Connections can show which exchange it used", !!net2.pq()["api.github.com"], net2.pq()); console.log("     api.github.com used: " + net2.pq()["api.github.com"]); } catch (e) { ok("api.github.com without the requirement", false, e.message); }
     for (const u of ["https://www.googleapis.com/discovery/v1/apis?name=gmail", "https://gmail.googleapis.com/gmail/v1/users/me/profile", "https://api.todoist.com/api/v1/tasks", "https://routes.googleapis.com/", "https://oauth2.googleapis.com/token"]) {
       const host = new URL(u).hostname;
       try { const x = await net.request("GET", u); ok(host + " agreed to post-quantum " + net.PQ_GROUP + " with ONLY that offered (answered " + x.status + ")", net.pq()[host] === net.PQ_GROUP, net.pq()); }

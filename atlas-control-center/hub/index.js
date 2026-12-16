@@ -132,7 +132,7 @@ module.exports = function createHub(o) {
   function view() {
     return {
       requirePQ: !!S().requirePQ, pq: net.pq(), pqGroup: net.PQ_GROUP, googleClient: google.hasClient(), secretsDir: "%LOCALAPPDATA%\\AtlasHub\\secrets",
-      services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, mode: mode(c.toolkit), state: authState(c),
+      services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, secret: c.secret || null, mode: mode(c.toolkit), state: authState(c),
         actions: Object.keys(c.actions).map((s) => ({ slug: s, name: c.actions[s].name, tier: c.actions[s].tier })) }))
     };
   }
@@ -142,7 +142,7 @@ module.exports = function createHub(o) {
     st.modes[tk] = m; save(); changed();
   }
   // Paste-in secrets. Only these names, never read back out.
-  const SETTABLE = { todoist_token: /^[A-Za-z0-9]{20,100}$/, google_client_id: /^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/, google_client_secret: /^[A-Za-z0-9._-]{8,200}$/, google_maps_key: /^[A-Za-z0-9_-]{20,100}$/ };
+  const SETTABLE = { todoist_token: /^[A-Za-z0-9]{20,100}$/, github_token: /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/, google_client_id: /^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/, google_client_secret: /^[A-Za-z0-9._-]{8,200}$/, google_maps_key: /^[A-Za-z0-9_-]{20,100}$/ };
   async function setSecret(name, value) {
     const re = SETTABLE[name]; if (!re) throw new Error("Unknown setting.");
     const v = String(value || "").trim();

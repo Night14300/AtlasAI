@@ -6,7 +6,7 @@
   var A = window.AtlasClient;
   var STATE = { active: ["Signed in", "ok"], expired: ["Expired", "bad"], "not connected": ["Not signed in", ""] };
   var TIER = { green: "reads", yellow: "changes your own data", red: "needs your approval" };
-  var PASTE = { todoist_token: "Todoist API token (Todoist: Settings > Integrations > Developer)", google_maps_key: "Google Maps API key (Routes API)" };
+  var PASTE = { todoist_token: "Todoist API token (Todoist: Settings > Integrations > Developer)", google_maps_key: "Google Maps API key (Routes API)", github_token: "GitHub fine-grained token (GitHub: Settings > Developer settings > Personal access tokens)" };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function btn(label, fn) { var b = el("button", "ghost", label); b.type = "button"; b.addEventListener("click", function () { fn(b); }); return b; }
 
@@ -41,7 +41,7 @@
         det.appendChild(sum);
         s.actions.forEach(function (a) { det.appendChild(el("small", null, a.name + ": " + (TIER[a.tier] || a.tier))); });
         info.appendChild(det);
-        if ((s.auth === "token" || s.auth === "key") && s.state !== "active") info.appendChild(secretRow(s.auth === "token" ? "todoist_token" : "google_maps_key", PASTE[s.auth === "token" ? "todoist_token" : "google_maps_key"]));
+        if ((s.auth === "token" || s.auth === "key") && s.secret && s.state !== "active") info.appendChild(secretRow(s.secret, PASTE[s.secret] || s.name + " token"));
         var st = STATE[s.state] || [s.state, ""];
         right.appendChild(el("span", "connPill " + st[1], st[0]));
         if (s.auth === "google" && s.state !== "active") right.appendChild(btn("Sign in with Google", function (b) {

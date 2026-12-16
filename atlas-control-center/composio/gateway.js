@@ -305,6 +305,7 @@ module.exports = function createGateway(o) {
     if (unknown.length) return fail(slug + " has no input called " + unknown.join(", ") + ". Its inputs are: " + known.slice(0, 40).join(", ") + ". Use exactly these names.", false, "bad_args");
     if (hubSlug(slug)) { const bad = hub.validate(slug, a); if (bad) return fail(bad, false, "bad_args"); }
     let t = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: !!opts.untrusted });
+    if (sc.data.hub && /Composio marks/.test(t.reason)) t = Object.assign({}, t, { reason: t.tier === "red" ? "Atlas Hub marks it as needing approval" : "Atlas Hub marks it read-only" });
     // A Hub connector's own tier is a floor: rules and overrides can raise it, never lower it.
     if (sc.data.declaredTier && o.tiers.rank(sc.data.declaredTier) > o.tiers.rank(t.tier)) t = { tier: sc.data.declaredTier, reason: sc.data.declaredTier === "red" ? "Atlas Hub marks it as needing approval" : "Atlas Hub marks it as a change", slug };
     const meta = { tier: t.tier, tierReason: t.reason, toolkit: sc.data.toolkit, toolName: sc.data.name };
@@ -334,7 +335,7 @@ module.exports = function createGateway(o) {
   // uses one only if it is GREEN and needs no inputs beyond the ids already given, and keeps a few identifying fields.
   // Returns { found: true, summary } / { found: false, summary } (the id matches nothing: a warning sign) / null (no way to tell).
   async function previewTarget(slug, sc, a) {
-    const idKeys = Object.keys(a).filter((k) => /(?:^|_)id$|Id$/.test(k) && (typeof a[k] === "string" || typeof a[k] === "number"));
+    const idKeys = Object.keys(a).filter((k) => /(?:^|_)(?:id|number)$|Id$/.test(k) && (typeof a[k] === "string" || typeof a[k] === "number"));
     if (!idKeys.length) return null;
     const TS = o.tierSettings(), V = new Set([].concat(TS.red || [], TS.yellow || []).map((x) => String(x).toUpperCase()));
     const ws = o.tiers.words(slug, sc.toolkit), verbAt = ws.findIndex((w) => V.has(w));
