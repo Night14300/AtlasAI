@@ -22,7 +22,7 @@ This file is how a new session picks up the work. Update it at the end of every 
 | G GitHub (added 2026-12-16, Quinn: "Build it") | Built and tested against a fake GitHub; **real token not used yet** | 2026-12-16 |
 | (optional) PQ phone ↔ PC layer | Not started (only if Quinn wants it) | |
 
-**Resume here:** the next step is Quinn's: section 10, steps 1–3 (Todoist and GitHub tokens can now be pasted from the phone, section 12). Atlas was restarted 2026-12-16 with the Hub loaded; every service is still on Composio.
+**Resume here:** the next step is Quinn's: section 10, steps 1–3 (Todoist and GitHub are live on the Hub; Google can now be finished from the phone, section 13). Atlas was restarted 2026-12-16 with the Hub loaded; every service is still on Composio.
 
 ### Rules for every phase (from Quinn)
 - Use established, maintained cryptography libraries. Never write our own algorithms.
@@ -382,3 +382,40 @@ All of it is off until Quinn switches a service in Connections. Every service st
 - **Phone UI:** Settings > Atlas Hub tokens (m/app.js renderHubPhone). Cache atlas-m-74.
 - **Tested:** hub_srv_test.js [phone] covers: unpaired 401; pairing; only two services and no Google or secret fields; /api/hub 403 even when paired; another origin 403; Gmail refused; a non-token refused; token saved and not echoed; switch to the Hub; the PC page shows the change; the activity line without the token; no token in data or output. [phone ui] checks the Settings rows at 390 px, nothing wider than the screen, and no page errors.
 - **Not tested:** a real phone over real Tailscale.
+
+## 13. Google sign-in from the phone (2026-12-16, Quinn chose "Option B")
+- Quinn set up the Google Cloud project from the phone:
+  - APIs enabled.
+  - The consent screen is in **Testing** with Quinn as a test user. Publish app stayed greyed out even with Branding complete, so Google refresh tokens expire every 7 days.
+  - A Desktop client and a Maps key were created.
+- **The phone can now:**
+  - paste google_client_id, google_client_secret and google_maps_key;
+  - call /api/hub/phone/connect for the Google URL;
+  - call /api/hub/phone/finish with the pasted address of the failed 127.0.0.1 redirect. The PC then finishes the sign-in, keeping the PKCE verifier and the one-time state (10 minutes).
+- **Disconnect** stays PC-only.
+- **Tested in hub_srv_test.js [phone google]:**
+  - both client values are required;
+  - values are not echoed back;
+  - only Gmail and Calendar can connect;
+  - the URL comes back to 127.0.0.1;
+  - wrong, foreign or made-up-state addresses are refused;
+  - a cross-site request gets 403;
+  - the pasted address finishes the sign-in;
+  - an address can't be reused;
+  - the Maps key is saved;
+  - disconnect from the phone gets 403;
+  - activity is logged without secrets, and there are no secrets in data or output.
+  - [phone ui] checks the six cards and the sign-in steps.
+- **Not tested:** the real Google flow on Quinn's phone.
+- **Open:** a phone notification when Google signs Atlas out after 7 days. It was offered; Quinn hasn't answered.
+
+## 14. Live (2026-12-16)
+- Quinn pasted the Todoist and GitHub tokens from the phone. They are saved in DPAPI, and the activity log names the phone.
+- **Read-only checks on the real accounts passed:**
+  - Todoist: projects and today's filter.
+  - GitHub: user, 8 repositories, issues.
+- **Key exchange:**
+  - api.todoist.com: X25519MLKEM768 (post-quantum).
+  - api.github.com: X25519 (expected).
+- Todoist and GitHub switched to the Hub (mode hub) by Claude after Quinn said "Todoist and GitHub connected" (the "Use Atlas Hub" tap had been missed). Gmail, Calendar and Maps are still on Composio, waiting on the Google Cloud project.
+- **Still to do:** a write through Atlas itself (a task added from chat). Atlas reading Todoist in a real chat is also not yet confirmed.

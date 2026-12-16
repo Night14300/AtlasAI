@@ -341,37 +341,83 @@
     if (!confirm("Remove the key? Visor can't reach Atlas until you make a new one.")) return;
     A.api("/api/glasses", { body: { action: "remove" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
   });
-  // Atlas Hub tokens (README 88): paste a Todoist or GitHub token and switch the service over. Tokens are never shown back.
-  var HUB_HELP = { todoist: "Todoist website (app.todoist.com, Desktop site on): Settings > Integrations > Developer > Copy API token", github: "GitHub: Settings > Developer settings > Personal access tokens > Fine-grained (see README 87 for permissions)" };
-  var HUB_STATE = { active: "Connected", expired: "Token refused; paste a new one", "not connected": "No token yet" };
+  // Atlas Hub from the phone (README 88, 89): paste keys (never shown back), switch services, and sign in to Google.
+  // Google's sign-in ends on the PC's own address, which doesn't load on the phone: the person pastes that address here.
+  var HUB_HELP = {
+    todoist: "Todoist website (app.todoist.com, Desktop site on): Settings > Integrations > Developer > Copy API token",
+    github: "GitHub: Settings > Developer settings > Personal access tokens > Fine-grained (see README 87 for permissions)",
+    google_maps: "Google Cloud: APIs & Services > Credentials > your API key (restricted to the Routes API)",
+    google: "Google Cloud: Google Auth Platform > Clients > your Desktop app client"
+  };
+  var HUB_STATE = { active: "Connected", expired: "Signed out; sign in again", "not connected": "Not connected" };
+  function hubEl(tag, text, css) { var e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+  function hubInput(label, secret) {
+    var i = document.createElement("input"); i.type = secret ? "password" : "text"; i.autocomplete = "off"; i.spellcheck = false; i.autocapitalize = "off";
+    i.placeholder = label; i.setAttribute("aria-label", label); i.style.cssText = "width:100%;box-sizing:border-box;font-size:16px;min-width:0"; return i;
+  }
+  function hubBtn(text, plain, fn) { var b = document.createElement("button"); b.className = plain ? "btn plain" : "btn"; b.type = "button"; b.textContent = text; b.addEventListener("click", function () { fn(b); }); return b; }
+  function hubNote(t) { $("hubNote").textContent = t; }
+  function hubCall(path, body, done, btn) {
+    if (btn) btn.disabled = true;
+    return A.api(path, { body: body }).then(function (r) { if (done) done(r); if (r && r.services) renderHubPhone(r); return r; })
+      .catch(function (e) { hubNote(e.message); if (btn) btn.disabled = false; });
+  }
+  function hubCard(title, status) {
+    var row = document.createElement("div"); row.className = "connRow hubPhoneRow";
+    var info = document.createElement("div"); info.className = "connInfo";
+    info.appendChild(hubEl("strong", title)); if (status) info.appendChild(hubEl("small", status, "color:var(--text)"));
+    row.appendChild(info); return row;
+  }
+  function hubButtons(row) { var d = hubEl("div", "", "display:flex;gap:8px;flex-wrap:wrap"); row.appendChild(d); return d; }
   function renderHubPhone(v) {
     var box = $("hubPhone"); box.textContent = "";
-    ((v && v.services) || []).forEach(function (s) {
-      var row = document.createElement("div"); row.className = "connRow hubPhoneRow";
-      var info = document.createElement("div"); info.className = "connInfo";
-      var t = document.createElement("strong"); t.textContent = s.name; info.appendChild(t);
-      var st = document.createElement("small"); st.textContent = (HUB_STATE[s.state] || "No token yet") + " · runs through " + (s.mode === "hub" ? "Atlas Hub" : "Composio"); st.style.color = "var(--text)"; info.appendChild(st);
-      row.appendChild(info);
-      var inp = document.createElement("input"); inp.type = "password"; inp.autocomplete = "off"; inp.spellcheck = false; inp.placeholder = s.state === "active" ? "Paste a new token to replace it" : "Paste the token";
-      inp.setAttribute("aria-label", s.name + " token"); inp.style.cssText = "width:100%;box-sizing:border-box;font-size:16px;min-width:0";
-      row.appendChild(inp);
-      var help = document.createElement("small"); help.textContent = HUB_HELP[s.toolkit] || ""; help.style.cssText = "font-size:12px;color:var(--dim);overflow-wrap:anywhere"; row.appendChild(help);
-      var btns = document.createElement("div"); btns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-      var save = document.createElement("button"); save.className = "btn"; save.type = "button"; save.textContent = "Save token";
-      save.addEventListener("click", function () {
-        if (!inp.value.trim()) { $("hubNote").textContent = "Paste the " + s.name + " token first."; return; }
-        save.disabled = true;
-        A.api("/api/hub/phone/secret", { body: { toolkit: s.toolkit, value: inp.value } }).then(function (r) { inp.value = ""; $("hubNote").textContent = s.name + " token saved on the PC (encrypted)."; renderHubPhone(r); })
-          .catch(function (e) { $("hubNote").textContent = e.message; save.disabled = false; });
+    if (!v || !v.services) return;
+    // The Google client (for Gmail and Calendar)
+    var g = hubCard("Google client (for Gmail and Calendar)", v.googleClient ? "Saved" : "Not saved yet");
+    var gid = hubInput(v.googleClient ? "Paste a new client ID to replace it" : "Client ID (ends in .apps.googleusercontent.com)", false), gsec = hubInput("Client secret", true);
+    g.appendChild(gid); g.appendChild(gsec); g.appendChild(hubEl("small", HUB_HELP.google, "font-size:12px;color:var(--dim);overflow-wrap:anywhere"));
+    hubButtons(g).appendChild(hubBtn("Save", false, function (b) {
+      hubCall("/api/hub/phone/secret", { toolkit: "google", values: { google_client_id: gid.value, google_client_secret: gsec.value } }, function () { hubNote("Google client saved on the PC (encrypted). Now sign in under Gmail and Calendar."); }, b);
+    }));
+    box.appendChild(g);
+    v.services.forEach(function (s) {
+      var row = hubCard(s.name, (HUB_STATE[s.state] || s.state) + " · runs through " + (s.mode === "hub" ? "Atlas Hub" : "Composio"));
+      row.dataset.toolkit = s.toolkit;
+      var btns;
+      if (s.auth === "google") {
+        btns = hubButtons(row);
+        var signIn = hubBtn(s.state === "active" ? "Sign in again" : "Sign in with Google", false, function (b) {
+          hubCall("/api/hub/phone/connect", { toolkit: s.toolkit }, function (r) {
+            b.disabled = false; if (!r || !r.url) return;
+            var step = hubEl("div", "", "display:grid;gap:8px");
+            var link = document.createElement("a"); link.href = r.url; link.target = "_blank"; link.rel = "noopener"; link.className = "btn"; link.textContent = "1. Open Google sign-in"; link.style.cssText = "display:flex;align-items:center;justify-content:center;text-decoration:none";
+            step.appendChild(link);
+            step.appendChild(hubEl("small", "2. Pick your account, tap Continue on \"Google hasn't verified this app\", and tick every box. The last page won't load: that's expected. Copy that page's whole address (starts with http://127.0.0.1) and paste it below within 10 minutes.", "font-size:12px;color:var(--dim)"));
+            var back = hubInput("Paste the address of the page that didn't load", false); step.appendChild(back);
+            step.appendChild(hubBtn("3. Finish sign-in", false, function (b2) {
+              if (!back.value.trim()) { hubNote("Paste the address first."); return; }
+              hubCall("/api/hub/phone/finish", { url: back.value }, function () { hubNote(s.name + " is signed in. Press \"Use Atlas Hub\" to switch it over."); }, b2);
+            }));
+            var old = row.querySelector(".hubStep"); if (old) old.remove();
+            step.className = "hubStep"; row.insertBefore(step, btns);
+          }, b);
+        });
+        signIn.disabled = !v.googleClient; btns.appendChild(signIn);
+        if (!v.googleClient) row.insertBefore(hubEl("small", "Save the Google client above first.", "font-size:12px;color:var(--dim)"), btns);
+      } else {
+        var key = s.toolkit === "google_maps" ? "API key" : "token";
+        var inp = hubInput(s.state === "active" ? "Paste a new " + key + " to replace it" : "Paste the " + key, true); row.appendChild(inp);
+        row.appendChild(hubEl("small", HUB_HELP[s.toolkit] || "", "font-size:12px;color:var(--dim);overflow-wrap:anywhere"));
+        btns = hubButtons(row);
+        btns.appendChild(hubBtn("Save " + key, false, function (b) {
+          if (!inp.value.trim()) { hubNote("Paste the " + s.name + " " + key + " first."); return; }
+          hubCall("/api/hub/phone/secret", { toolkit: s.toolkit, value: inp.value }, function () { inp.value = ""; hubNote(s.name + " " + key + " saved on the PC (encrypted)."); }, b);
+        }));
+      }
+      var sw = hubBtn(s.mode === "hub" ? "Use Composio" : "Use Atlas Hub", true, function (b) {
+        hubCall("/api/hub/phone/mode", { toolkit: s.toolkit, mode: s.mode === "hub" ? "composio" : "hub" }, function () { hubNote(s.name + " now runs through " + (s.mode === "hub" ? "Composio." : "Atlas Hub.")); }, b);
       });
-      btns.appendChild(save);
-      var sw = document.createElement("button"); sw.className = "btn plain"; sw.type = "button"; sw.textContent = s.mode === "hub" ? "Use Composio" : "Use Atlas Hub";
-      sw.disabled = s.mode !== "hub" && s.state !== "active";
-      sw.addEventListener("click", function () {
-        A.api("/api/hub/phone/mode", { body: { toolkit: s.toolkit, mode: s.mode === "hub" ? "composio" : "hub" } }).then(function (r) { $("hubNote").textContent = s.name + " now runs through " + (s.mode === "hub" ? "Composio." : "Atlas Hub."); renderHubPhone(r); })
-          .catch(function (e) { $("hubNote").textContent = e.message; });
-      });
-      btns.appendChild(sw); row.appendChild(btns);
+      sw.disabled = s.mode !== "hub" && s.state !== "active"; btns.appendChild(sw);
       box.appendChild(row);
     });
   }

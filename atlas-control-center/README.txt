@@ -1379,3 +1379,22 @@ What it can't do, on purpose:
  - Only your paired phone can use it. Other web pages can't use your phone's session to paste a token.
 The token goes over Tailscale to the PC and is stored there encrypted, like a token pasted on the PC. The Autonomy
 tab's activity list notes which phone saved it, without the token.
+
+89. GOOGLE SIGN-IN FROM THE PHONE
+----------------------------------
+Gmail, Calendar and Maps can be set up from the phone too: Settings (the gear) > Atlas Hub.
+ 1. Google client: paste the Client ID and Client secret of your Desktop app client (Google Cloud > Google Auth
+    Platform > Clients) and press Save.
+ 2. Google Maps: paste the API key (restricted to the Routes API), press Save API key, then Use Atlas Hub.
+ 3. Gmail: press Sign in with Google, then:
+    - "1. Open Google sign-in": pick your account, tap Continue on "Google hasn't verified this app", tick every box.
+    - The last page won't load ("This site can't be reached"). That's expected: Google sends you to the PC's own
+      address (http://127.0.0.1...), which only exists on the PC. Copy that page's whole address from the address bar.
+    - Back in Atlas, paste it into the box and press "3. Finish sign-in" (within 10 minutes).
+    - Press Use Atlas Hub.
+ 4. Do the same for Calendar.
+Why it's safe: the code in that address works once, expires in minutes, and is useless without a secret that never
+leaves the PC. Atlas only accepts an address for a sign-in it started itself.
+If the app is in Google's "Testing" mode, Google signs Atlas out every 7 days: Connections and the phone show
+"Signed out; sign in again", and you repeat step 3 (and 4).
+Signing a service out stays on the PC (Connections > Atlas Hub > Sign out).

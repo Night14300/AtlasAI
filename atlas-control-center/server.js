@@ -3765,25 +3765,36 @@ const server = http.createServer((req, res) => {
       }).catch((e) => json(res, e.code === 429 ? 429 : 503, { error: e.code === 429 ? e.message : "Atlas's voice isn't available. " + e.message }));
     });
   }
-  // Atlas Hub from the paired phone (README 88): only the pasted-token services (Todoist, GitHub). It can paste a new
-  // token and switch those services between Composio and the Hub, nothing else; tokens are never sent back out.
+  // Atlas Hub from the paired phone (README 88, 89). A paired phone may paste the Hub's keys (never read back), switch
+  // services, and sign in to Google: Google's redirect goes to 127.0.0.1, which fails to load on the phone, so the person
+  // pastes that failed page's address and the PC finishes the sign-in (the code is single-use, expires in minutes, and is
+  // useless without the PKCE verifier that never leaves the PC). Disconnecting and the full /api/hub stay PC-only.
   if (p === "/api/hub/phone" || p.startsWith("/api/hub/phone/")) {
     if (!authed) return json(res, 401, { error: "Not paired" });
-    const PHONE = { todoist: "todoist_token", github: "github_token" };
-    const phoneView = () => ({ services: hub.view().services.filter((s) => PHONE[s.toolkit]).map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, mode: s.mode, state: s.state })) });
+    const KEYS = { todoist: ["todoist_token"], github: ["github_token"], google_maps: ["google_maps_key"], google: ["google_client_id", "google_client_secret"] };
+    const phoneView = () => { const v = hub.view(); return { googleClient: v.googleClient, services: v.services.map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, auth: s.auth, mode: s.mode, state: s.state })) }; };
     if (req.method === "GET" && p === "/api/hub/phone") return json(res, 200, phoneView());
-    if (req.method === "POST" && (p === "/api/hub/phone/secret" || p === "/api/hub/phone/mode")) return readBody(req, res, async (b) => {
+    if (req.method === "POST" && ["/api/hub/phone/secret", "/api/hub/phone/mode", "/api/hub/phone/connect", "/api/hub/phone/finish"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
       try {
         const tk = String(b.toolkit || "").trim().toLowerCase(), who = dev ? dev.name : "this PC";
-        if (!PHONE[tk]) throw new Error("From the phone you can only set up Todoist and GitHub. Google needs the PC.");
-        const name = (hub.info(tk) || {}).name;
+        const name = tk === "google" ? "Google client" : (hub.info(tk) || {}).name;
         if (p === "/api/hub/phone/secret") {
-          if (!String(b.value || "").trim()) throw new Error("Paste the token first.");
-          await hub.setSecret(PHONE[tk], b.value);
-          activity.log("hub", "A new " + name + " token was saved from " + who + ".");
-        } else {
+          const list = KEYS[tk]; if (!list) throw new Error("Unknown service.");
+          const vals = list.map((n) => String((b.values || {})[n] || (list.length === 1 ? b.value : "") || "").trim());
+          if (vals.some((v) => !v)) throw new Error("Paste " + (list.length > 1 ? "both values" : "the key") + " first.");
+          for (let i = 0; i < list.length; i++) await hub.setSecret(list[i], vals[i]);
+          activity.log("hub", "A new " + name + " " + (tk === "google" ? "ID and secret were" : tk === "google_maps" ? "key was" : "token was") + " saved from " + who + ".");
+        } else if (p === "/api/hub/phone/mode") {
           hub.setMode(tk, String(b.mode || ""));
           activity.log("hub", name + " now runs through " + (b.mode === "hub" ? "Atlas Hub" : "Composio") + " (switched from " + who + ").");
+        } else if (p === "/api/hub/phone/connect") {
+          if (!hub.info(tk) || hub.view().services.find((s) => s.toolkit === tk).auth !== "google") throw new Error("Only Gmail and Calendar sign in with Google.");
+          return json(res, 200, Object.assign({ ok: true }, await hub.connect(tk)));
+        } else {
+          let u; try { u = new URL(String(b.url || "").trim()); } catch (e) { throw new Error("That isn't the page address. Copy the whole address of the page that didn't load."); }
+          if (u.pathname !== "/api/hub/oauth/google" || !u.searchParams.get("state")) throw new Error("That isn't the address Google sent you to. It starts with http://127.0.0.1 and has /api/hub/oauth/google in it.");
+          const done = await hub.finishGoogle(Object.fromEntries(u.searchParams));
+          activity.log("hub", (hub.info(done) || {}).name + " was signed in to Google from " + who + ".");
         }
         json(res, 200, Object.assign({ ok: true }, phoneView()));
       } catch (e) { json(res, 400, { error: hub.scrub(e.message) }); }
