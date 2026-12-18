@@ -1,6 +1,6 @@
 # Atlas on the glasses as a web app: plan
 
-Status: **G1-G4 done; the HUD is live on the glasses.** Next: G5 (clean-up), after Quinn says "next".
+Status: **All phases (G1-G5) done.** The HUD is live on the glasses, with Ask and Atlas's voice (README 95-96). The Android app is retired (README 97).
 
 ## 1. What the test showed (2026-12-17)
 
@@ -106,6 +106,7 @@ The glasses can always say No.
 - **G4. Going live:** add `/glasses-app/` to the Funnel (needs your OK), install it with the phone link, and test on the glasses.
   - **Done 2026-12-17.** Quinn approved adding /glasses-app/ to the Funnel for good (port 8443, next to /twilio; nothing else of Atlas is on it). Checked from outside: the page, app.js, holo.js and the fonts load; api/feed without a key is 401; /api/state and /hud/feed are 404; pairing refuses other web pages (403). Quinn installed it with a temporary page (an fb-viewapp:// link built from the page's own address, so no hostname was ever in a file), paired it from the phone and used it on the glasses: "Everything looks good". The temporary install page was then deleted (not committed). To reinstall later, a phone link to `fb-viewapp://web_app_deep_link?appName=Atlas&appUrl=<the Funnel address of /glasses-app/, urlencoded>` does it. **Not reported/tested:** exact frame rate of the Core on the glasses, real Home Assistant (not set up) and real Spotify (Hub connector built in HUB_PLAN section 16, not signed in yet).
 - **G5. Clean-up:** decide about the Android app (section 9, question 4), then update the docs.
+  - **Done 2026-12-17.** Quinn chose to remove the Android app's Atlas side: hud-render.js, the /hud/* routes (feed, frame.svg, events, answer), /api/hud and /api/hud/frame.svg, and hud.design are gone; the never-committed extras (frame-image upload /hud/img, boot clip /hud/boot.*, the clock `at`, public/hud-boot.*, make-clip.js) were discarded (a copy of that diff was kept only in the session scratchpad). hud.js stays (the web app's feed), with maxNotes 30. The Android source stays outside the repo, untouched. The spike's build.js and template.html (they used hud-render.js) were removed; its built page stays. hud_test.js now reads the feed through the web app and checks the old addresses are gone. README 97. hud_run, glassesapp_run, glassespage_run and glasses_run passed.
 
 ## 9. Questions for Quinn
 

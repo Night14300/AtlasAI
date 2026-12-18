@@ -156,10 +156,9 @@ const DEFAULTS = {
                                   // Atlas is still working, and the finished answer goes to your phone instead
     lateToPhone: true             // send an answer that missed the glasses to the phone as a notification
   },
-  // The glasses HUD (hud.js, README 82): what the Meta Ray-Ban Display app shows. It uses the glasses key above.
+  // The glasses HUD (hud.js, README 82): what the glasses web app shows (glassesapp.js, README 92; it has its own key).
   hud: {
-    on: true,                     // false: every /hud address refuses
-    design: "core",               // core, frame, arc or glance
+    on: true,                     // false: the glasses web app refuses
     allowAnswers: true,           // approvals and questions can be answered on the glasses (Approve / Decline)
     allowControls: true,          // the glasses web app's Home tiles and music controls work (README 93)
     allowAsk: true,               // tapping the core on the glasses web app asks Atlas by Meta's dictation (README 95)
@@ -170,7 +169,7 @@ const DEFAULTS = {
     briefingMinutes: 10,          // after the facts change, Atlas rewrites the briefing at most this often (code writes it meanwhile)
     briefingMaxAgeMinutes: 60,    // an unchanged briefing is rewritten after this long
     briefingChars: 150,           // longest briefing
-    maxNotes: 8,                  // notifications sent to the glasses (the rest are counted)
+    maxNotes: 30,                 // notifications sent to the glasses, scrolled with swipes (the rest are counted)
     watchMinutes: 10              // the HUD counts as watched this long after the app last asked; only then are feeds refreshed
   },
   // Atlas speaking on a Cast speaker at home (speaker.js + cast.js, README 85). Pick the speaker in the Home panel.

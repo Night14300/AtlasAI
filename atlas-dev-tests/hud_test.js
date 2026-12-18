@@ -1,7 +1,8 @@
-// The glasses HUD (README 82): /hud/* needs the glasses key; the feed carries the clock, weather, briefing, notifications
-// (from the shared feed snapshots, read GREEN with source "hud", not more often than feedsEveryMinutes) and health;
-// frames are 600x600 SVGs in every design with other people's text escaped; approvals can be answered from the glasses;
-// the event stream says when something changed; power off shows Offline. Run with: bash sandbox.sh hud_run.sh
+// The glasses HUD feed (hud.js, README 82), now read through the glasses web app (README 92; the Android app's /hud/*
+// routes and SVG frames were removed in G5, README 97). The feed needs the web app's key; it carries the clock, weather,
+// briefing, notifications (from the shared feed snapshots, read GREEN with source "hud", not more often than
+// feedsEveryMinutes) and health; approvals can be answered from the glasses; the event stream says when something
+// changed; power off shows Offline. Run with: bash sandbox.sh hud_run.sh
 const http = require("http"), fs = require("fs"), path = require("path"), { spawn } = require("child_process");
 const APP = path.join(__dirname, "atlas-control-center"), PORT = 3167, DATA = path.join(APP, "data");
 const LOG = path.join(__dirname, "fake_composio_hud.log"), STATE = path.join(__dirname, "fake_state_hud.json");
@@ -30,9 +31,9 @@ async function start() {
   return up;
 }
 async function stop() { if (!srv) return; srv.kill(); await new Promise((r) => srv.once("exit", r)); srv = null; await sleep(300); }
-function events(key, ms) { // collect /hud/events frames for ms
+function events(key, ms) { // collect the glasses web app's event frames for ms
   return new Promise((resolve) => {
-    const got = []; const r = http.request({ host: "127.0.0.1", port: PORT, path: "/hud/events", headers: { Authorization: "Bearer " + key } }, (x) => {
+    const got = []; const r = http.request({ host: "127.0.0.1", port: PORT, path: "/glasses-app/api/events", headers: { Authorization: "Bearer " + key } }, (x) => {
       x.on("data", (c) => { String(c).split("\n\n").forEach((f) => { const m = /event: (\w+)\ndata: (.*)/.exec(f); if (m) got.push({ ev: m[1], d: JSON.parse(m[2]) }); }); });
     });
     r.on("error", () => resolve(got)); r.end();
@@ -54,19 +55,22 @@ function events(key, ms) { // collect /hud/events frames for ms
     ok("server starts", await start(), out.slice(-400));
 
     // ----- the key
-    ok("no key is refused", (await req("GET", "/hud/feed")).status === 401);
-    ok("a wrong key is refused", (await req("GET", "/hud/feed", null, { Authorization: "Bearer atlas-nope" })).status === 401);
-    const key = ((await req("POST", "/api/glasses", { action: "key" })).json || {}).key;
-    ok("a glasses key can be made", /^atlas-/.test(key || ""), key);
+    ok("no key is refused", (await req("GET", "/glasses-app/api/feed")).status === 401);
+    ok("a wrong key is refused", (await req("GET", "/glasses-app/api/feed", null, { Authorization: "Bearer atlasweb-nope" })).status === 401);
+    const ps = (await req("POST", "/glasses-app/api/pair/start", {})).json || {};
+    await req("POST", "/api/glasses", { action: "webpair", code: ps.code });
+    const key = ((await req("POST", "/glasses-app/api/pair/check", { pair: ps.pair })).json || {}).key;
+    ok("the glasses web app pairs and gets its key", /^atlasweb-[a-f0-9]{64}$/.test(key || ""), key);
     const A = { Authorization: "Bearer " + key };
+    const visor = ((await req("POST", "/api/glasses", { action: "key" })).json || {}).key, V = { Authorization: "Bearer " + visor };
     const execs0 = execs().length;
 
     // ----- the feed
-    let f = (await req("GET", "/hud/feed", null, A)).json || {};
+    let f = (await req("GET", "/glasses-app/api/feed", null, A)).json || {};
     ok("the feed has the clock, health and a briefing", f.clock && /\d:\d\d/.test(f.clock.time) && f.health && f.health.status === "HEALTHY" && typeof f.briefing.text === "string", JSON.stringify(f).slice(0, 400));
     ok("weather switched off shows as none, not an error", f.weather === null, JSON.stringify(f.weather));
     ok("the waiting approval comes first", f.notes[0] && f.notes[0].ping === "pg1" && f.notes[0].m === "APPROVE" && f.notes[0].k === "atlas", JSON.stringify(f.notes[0]));
-    for (let i = 0; i < 25 && !(f.notes || []).some((n) => n.k === "cal"); i++) { await sleep(400); f = (await req("GET", "/hud/feed", null, A)).json; }
+    for (let i = 0; i < 25 && !(f.notes || []).some((n) => n.k === "cal"); i++) { await sleep(400); f = (await req("GET", "/glasses-app/api/feed", null, A)).json; }
     const ks = (f.notes || []).map((n) => n.k + ":" + n.t);
     ok("calendar, to-dos and unread email arrive", ks.some((x) => x === "cal:Design review") && ks.some((x) => x === "todo:Renew car registration") && ks.some((x) => /^mail:Dana Ruiz: Saturday plans\?$/.test(x)), ks.join(" | "));
     ok("an overdue to-do says OVERDUE, one due today says TODAY", (f.notes.find((n) => n.t === "Return library books") || {}).m === "OVERDUE" && (f.notes.find((n) => n.t === "Renew car registration") || {}).m === "TODAY", JSON.stringify(f.notes));
@@ -76,49 +80,40 @@ function events(key, ms) { // collect /hud/events frames for ms
     const calls = fs.existsSync(path.join(DATA, "composio-calls.jsonl")) ? fs.readFileSync(path.join(DATA, "composio-calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
     ok("they are logged as HUD reads (autonomous)", calls.length && calls.every((c) => c.source === "hud"), calls.map((c) => c.source).join(","));
     const n1 = execs().length;
-    for (let i = 0; i < 3; i++) await req("GET", "/hud/feed", null, A);
+    for (let i = 0; i < 3; i++) await req("GET", "/glasses-app/api/feed", null, A);
     await sleep(800);
     ok("looking again soon doesn't call the services again", execs().length === n1, execs().length - n1);
 
     // ----- the briefing
-    for (let i = 0; i < 25 && f.briefing.source !== "atlas"; i++) { await sleep(400); f = (await req("GET", "/hud/feed", null, A)).json; }
+    for (let i = 0; i < 25 && f.briefing.source !== "atlas"; i++) { await sleep(400); f = (await req("GET", "/glasses-app/api/feed", null, A)).json; }
     ok("Atlas writes the briefing from the facts", f.briefing.source === "atlas" && f.briefing.text === briefReply && briefAsks >= 1, JSON.stringify(f.briefing) + " asks " + briefAsks);
 
-    // ----- frames
-    let r = await req("GET", "/hud/frame.svg?tab=dashboard", null, A);
-    ok("a dashboard frame is a 600x600 SVG", r.status === 200 && /image\/svg\+xml/.test(r.type) && /<svg[^>]*width="600" height="600"/.test(r.body), r.status + " " + r.type);
-    ok("the frame shows the approval and the briefing", /Send the invoice email to Robin/.test(r.body) && /design review starts/.test(r.body), r.body.slice(0, 200));
-    let allOk = true, bodies = [];
-    for (const d of ["core", "frame", "arc", "glance"]) for (const t of ["dashboard", "health"]) {
-      const x = await req("GET", "/hud/frame.svg?design=" + d + "&tab=" + t + "&sel=" + f.notes.findIndex((n) => /^Tea/.test(n.t)), null, A); bodies.push(x.body);
-      if (x.status !== 200 || !/^<svg/.test(x.body) || !/<\/svg>$/.test(x.body)) allOk = false;
+    // ----- the Android app's addresses are gone (G5); Visor keeps its own
+    let r = null; const gone = [];
+    for (const [p, h] of [["/hud/feed", V], ["/hud/frame.svg?tab=dashboard", V], ["/hud/events", V], ["/hud/img/0123456789abcdef0123456789abcdef.jpg", {}], ["/hud/boot.mp4", {}], ["/api/hud", {}], ["/api/hud/frame.svg", {}]]) {
+      const x = await req("GET", p, null, h); if (x.status === 200) gone.push(p);
     }
-    ok("every design draws both tabs", allOk);
-    const raw = bodies.join("");
-    ok("other people's text is escaped in the frames", !/<cake>/.test(raw) && !/Tea & </.test(raw) && /Tea &amp; &lt;cake&gt;/.test(raw), (raw.match(/Tea[^<]{0,40}/) || [""])[0] + " notes " + f.notes.map((n) => n.t).join(" / "));
-    ok("the health tab says Healthy", /HEALTHY/.test((await req("GET", "/hud/frame.svg?tab=health", null, A)).body));
-    ok("a bad design or tab falls back instead of failing", (await req("GET", "/hud/frame.svg?design=nope&tab=nope&sel=abc", null, A)).status === 200);
-    ok("the control center can preview it without the key", (await req("GET", "/api/hud/frame.svg?tab=health")).status === 200 && (await req("GET", "/api/hud")).json.health.status === "HEALTHY");
-    ok("the Visor address still works with the same key", (await req("GET", "/v1/models", null, A)).status === 200);
+    ok("the old /hud addresses and the HUD previews are gone", gone.length === 0, gone.join(", "));
+    ok("the Visor address still works with its key", (await req("GET", "/v1/models", null, V)).status === 200);
 
     // ----- answering an approval, and the event stream
     const evp = events(key, 4000);
     await sleep(600);
-    r = await req("POST", "/hud/answer", { ping: "pg1", choice: "Maybe" }, A);
+    r = await req("POST", "/glasses-app/api/answer", { ping: "pg1", choice: "Maybe" }, A);
     ok("an answer that isn't one of the options is refused", r.status === 400, r.body);
-    ok("answering needs the key", (await req("POST", "/hud/answer", { ping: "pg1", choice: "Decline" })).status === 401);
-    r = await req("POST", "/hud/answer", { ping: "pg1", choice: "Decline" }, A);
+    ok("answering needs the key", (await req("POST", "/glasses-app/api/answer", { ping: "pg1", choice: "Decline" })).status === 401);
+    r = await req("POST", "/glasses-app/api/answer", { ping: "pg1", choice: "Decline" }, A);
     ok("an approval can be answered on the glasses", r.status === 200 && r.json.ok === true, r.body);
     const ev = await evp;
     ok("the event stream says hello and then that something changed", ev.length >= 2 && ev.every((e) => e.ev === "hud") && ev[0].d.v !== ev[ev.length - 1].d.v, JSON.stringify(ev));
-    f = (await req("GET", "/hud/feed", null, A)).json;
+    f = (await req("GET", "/glasses-app/api/feed", null, A)).json;
     ok("the answered approval leaves the HUD", !f.notes.some((n) => n.ping === "pg1"));
     const acts = fs.readFileSync(path.join(DATA, "activity.jsonl"), "utf8");
     ok("the answer is in the activity log", acts.split("\n").filter(Boolean).some((l) => /Answered "Decline" on the glasses/.test(JSON.parse(l).text || "")), acts.slice(-300));
 
     // ----- power
     await req("POST", "/api/power", { on: false }); await sleep(300);
-    f = (await req("GET", "/hud/feed", null, A)).json;
+    f = (await req("GET", "/glasses-app/api/feed", null, A)).json;
     ok("switched off, the HUD says Offline", f.health.status === "OFFLINE" && f.health.task === "Switched off" && /switched off/i.test(f.briefing.text) && f.health.beat.next === "OFF", JSON.stringify(f.health) + " " + f.briefing.text);
     await req("POST", "/api/power", { on: true });
   } catch (e) { ok("no crash", false, e.stack); }

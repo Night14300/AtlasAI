@@ -691,8 +691,9 @@ const heartbeat = createHeartbeat({
   search: (q) => web.search(q), readPage: (u) => web.readPage(u, 4000), webOn,
   journal, log: (k, t) => activity.log(k, t), emit: (e, d) => emit(e, d)
 });
-// The glasses HUD (hud.js + hud-render.js, README 82): a feed and 600x600 frames for the Meta Ray-Ban Display app. Its
-// event stream (/hud/events) only says "something changed"; the app then fetches the feed or a frame.
+// The glasses HUD feed (hud.js, README 82), shown by the glasses web app (glassesapp.js, README 92). hudClients are the web
+// app's event streams: they only say "something changed", then the page fetches the feed. (The Android app's /hud/* routes
+// and SVG frames were removed in G5, README 97.)
 const hudClients = new Set();
 const hud = require("./hud")({
   settings: () => settings.get().hud, power: powerView,
@@ -3120,39 +3121,6 @@ function glassesRoute(req, res, p) {
     });
   });
 }
-/* ---------- glasses HUD (hud.js, hud-render.js) ---------- */
-// GET /hud/feed (JSON), GET /hud/frame.svg?tab=dashboard|health&sel=N&design=core|frame|arc|glance, GET /hud/events (a
-// stream that says when the HUD changed), POST /hud/answer {ping, choice} (an approval or question tapped on the glasses).
-// All need the glasses key (Bearer); a wrong key counts toward the same lockout as the Visor address.
-function hudRoute(req, res, p) {
-  const err = (code, msg) => { req.resume(); json(res, code, { error: msg }); };
-  const H = settings.get().hud || {};
-  const check = glasses.checkAuth(req.headers.authorization);
-  if (check !== 200) return err(check, check === 429 ? "Too many wrong keys. Wait a few minutes." : "Wrong key. Make one on the phone: Settings, Glasses.");
-  const q = new URL(req.url, "http://localhost").searchParams;
-  if (req.method === "GET" && p === "/hud/feed") return json(res, 200, hud.feed());
-  if (req.method === "GET" && p === "/hud/frame.svg") {
-    const sel = q.has("sel") ? parseInt(q.get("sel"), 10) : 0;
-    const svg = require("./hud-render").render(hud.feed(), { tab: q.get("tab") || "dashboard", design: q.get("design") || undefined, sel: Number.isInteger(sel) ? sel : 0 });
-    res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-store" }); return res.end(svg);
-  }
-  if (req.method === "GET" && p === "/hud/events") {
-    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
-    const f = hud.feed(); res.write("retry: 3000\nevent: hud\ndata: " + JSON.stringify({ v: f.v }) + "\n\n");
-    hudClients.add(res); req.on("close", () => hudClients.delete(res));
-    return;
-  }
-  if (req.method === "POST" && p === "/hud/answer") {
-    if (H.allowAnswers === false) return err(403, "Answering from the glasses is turned off (hud.allowAnswers in atlas-settings.json).");
-    return readBody(req, res, (b) => {
-      const pg = store.pings.find((x) => x.id === (b && b.ping));
-      const r = answerPing(b && b.ping, b && b.choice);
-      if (r.code === 200) activity.log("hud", "Answered \"" + b.choice + "\" on the glasses: " + short((pg && (pg.actionLabel || pg.text)) || "", 120));
-      json(res, r.code, r.code === 200 ? { ok: true, ping: r.ping } : { error: r.error });
-    });
-  }
-  return err(404, "Not found");
-}
 async function askFromGlasses(b, opts) {
   const q = glasses.question(b);
   if (!q.text && !q.image) return q.audio ? "I only take words, not recordings. Turn off audio input for this model in Visor." : "I didn't catch a question.";
@@ -3351,8 +3319,6 @@ const server = http.createServer((req, res) => {
   // Smart glasses (Visor): an OpenAI-compatible address with its own key. Reachable over Tailscale only (the public
   // Funnel address exposes /twilio and nothing else).
   if (p === "/v1/models" || p === "/v1/chat/completions") return glassesRoute(req, res, p);
-  // The glasses HUD app (README 82): the same glasses key, Tailscale only.
-  if (p.startsWith("/hud/")) return hudRoute(req, res, p);
   // The glasses web app (README 92): the one part meant for the public Funnel address. A page with no data, pairing,
   // and the HUD feed behind the web app's own key (glassesapp.js).
   if (p === "/glasses-app" || p.startsWith("/glasses-app/")) return glassesApp.route(req, res, p);
@@ -3696,13 +3662,6 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === "GET" && p === "/api/misses") return json(res, 200, { misses: recentMisses(Math.min(500, Number(new URL(req.url, "http://x").searchParams.get("n")) || 50)) });
   if (req.method === "GET" && p === "/api/autonomy") return json(res, 200, autonomyView());
-  // A look at the glasses HUD from the control center or phone (doesn't count as the glasses watching).
-  if (req.method === "GET" && p === "/api/hud") return json(res, 200, hud.feed({ view: false }));
-  if (req.method === "GET" && p === "/api/hud/frame.svg") {
-    const q = new URL(req.url, "http://localhost").searchParams, sel = parseInt(q.get("sel") || "0", 10);
-    res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-store" });
-    return res.end(require("./hud-render").render(hud.feed({ view: false }), { tab: q.get("tab") || "dashboard", design: q.get("design") || undefined, sel: Number.isInteger(sel) ? sel : 0 }));
-  }
   if (req.method === "GET" && p === "/api/heartbeat") return json(res, 200, Object.assign(heartbeat.view(), { autonomyOn: autonomyOn() }));
   if (req.method === "POST" && p === "/api/heartbeat") {
     return readBody(req, res, async (b) => {

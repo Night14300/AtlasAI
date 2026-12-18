@@ -1532,3 +1532,13 @@ Answers you ask for on the glasses (section 95) are now read in Atlas's own voic
  - Only the last answer can be spoken this way: the glasses can't be used to make Atlas's voice say anything else.
  - ElevenLabs counts these characters like any other speech.
  - Settings (atlas-settings.json, hud): atlasVoice false goes back to the glasses' voice; speakAnswers false is silent.
+
+97. THE OLD GLASSES APP IS GONE
+-------------------------------
+The glasses web app (sections 92-96) replaced the Android glasses app, so Atlas's side of that app has been removed:
+the /hud addresses (feed, frames, events, answers) and the 600x600 frame pictures behind them (section 82), and the
+HUD previews at /api/hud. Nothing you use changes: the glasses web app shows the same feed with its own key, and Visor
+keeps working with the glasses key from Settings, Glasses.
+ - The glasses Dashboard now lists up to 30 notifications (it scrolls), instead of 8.
+ - The "design" choice in atlas-settings.json (hud.design) did nothing for the web app and is gone; an old value there
+   is simply ignored.

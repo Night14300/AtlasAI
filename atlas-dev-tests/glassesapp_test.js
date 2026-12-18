@@ -162,7 +162,7 @@ function call(app, method, p, body, headers) {
     ok("the feed needs pairing", r.status === 401);
     r = await raw("GET", "/api/state", null, PUB);
     const rh = await raw("GET", "/hud/feed", null, PUB), rv = await raw("GET", "/v1/models", null, PUB);
-    ok("the rest of Atlas stays shut from outside (app, HUD app, Visor)", r.status === 401 && rh.status === 401 && rv.status === 401, [r.status, rh.status, rv.status]);
+    ok("the rest of Atlas stays shut from outside (app, the old /hud address, Visor)", r.status === 401 && rh.status !== 200 && !/notes|briefing/.test(rh.text) && rv.status === 401, [r.status, rh.status, rv.status]);
     r = await raw("POST", "/glasses-app/api/pair/start", {}, Object.assign({ Origin: "https://evil.example" }, PUB));
     ok("another web page can't start pairing (wrong Origin)", r.status === 403);
     const st = (await raw("POST", "/glasses-app/api/pair/start", {}, Object.assign({ Origin: "https://atlas-pc.example.ts.net:8443" }, PUB))).json;

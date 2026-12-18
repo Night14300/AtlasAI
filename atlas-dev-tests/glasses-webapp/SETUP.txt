@@ -6,11 +6,12 @@ What it answers:
   3. Can the glasses reach Atlas over Tailscale (private), or only the public internet?
      This decides how the real version gets live data.
 
-Files: build.js (draws the Core HUD from made-up data with the real hud-render.js), template.html (the page),
-site/ (what gets served: index.html, boot.html, fonts/ with the OFL licence), serve.js (serves only site/).
+Files: site/ (what gets served: index.html, boot.html, fonts/ with the OFL licence), serve.js (serves only site/).
+(site/index.html was built by build.js from template.html with hud-render.js; all three were removed in G5 with the
+Android app's SVG frames, so the built page is kept as it is. They are in git history before G5.)
 
 Steps (with Claude, at the PC):
-  1. node build.js                       (rebuilds site/index.html)
+  1. (no build step any more: site/index.html is kept as built)
   2. node serve.js                       (leave it running)
   3. Share it publicly next to the existing Twilio path (needs Quinn's OK; it is only this test page):
        tailscale funnel --bg --https=8443 --set-path=/glasses-test http://127.0.0.1:3011/glasses-test

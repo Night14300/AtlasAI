@@ -1,8 +1,8 @@
 "use strict";
 /*
-  The glasses HUD feed (README 82). One JSON snapshot for the Meta Ray-Ban Display app: the clock, weather, an anytime
+  The glasses HUD feed (README 82). One JSON snapshot for the glasses web app (glassesapp.js): the clock, weather, an anytime
   briefing, notifications (calendar, to-dos, unread email, Atlas's own heads-ups and approvals) and Atlas's health
-  (status, current task, next heartbeat, autonomy time). hud-render.js draws it as a 600x600 SVG frame.
+  (status, current task, next heartbeat, autonomy time). The page on the glasses (public/glasses-app) draws it.
 
   Nothing here calls outside services itself: calendar, to-dos and email come from the heartbeat's feed snapshots
   (heartbeat.seenFeeds), refreshed through heartbeat.refreshFeeds at most every feedsEveryMinutes while the HUD is watched.
@@ -13,7 +13,7 @@ const crypto = require("crypto");
 
 const one = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n || 200);
 const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 16);
-const DEFAULTS = { on: true, design: "core", briefingMinutes: 10, briefingMaxAgeMinutes: 60, briefingChars: 150, maxNotes: 8, watchMinutes: 10 };
+const DEFAULTS = { on: true, briefingMinutes: 10, briefingMaxAgeMinutes: 60, briefingChars: 150, maxNotes: 30, watchMinutes: 10 };
 const STEP_WORDS = { observe: "Checking calendar, to-dos and email", think: "Thinking about what it noticed", decide: "Deciding what to do", act: "Acting on it", reflect: "Writing in its journal", curiosity: "Looking into an open question" };
 
 function t12(d) { return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
@@ -158,7 +158,7 @@ module.exports = function createHud(o) {
     if (o.power().on) maybeBrief(all, w, Date.now() - lastView < s.watchMinutes * 60000);
     const counts = { cal: 0, mail: 0, todo: 0, atlas: 0 }; all.forEach((x) => { counts[x.k]++; });
     const out = {
-      at: t.getTime(), design: s.design,
+      at: t.getTime(),
       clock: { time: t.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/, ""), ampm: t.getHours() < 12 ? "AM" : "PM", date: t.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).toUpperCase().replace(/,/g, "").replace(/ /, "  ") },
       weather: w,
       briefing: { text: o.power().on ? brief.text : "Atlas is switched off.", source: brief.source, at: brief.at },
