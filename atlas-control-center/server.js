@@ -667,6 +667,10 @@ const hud = require("./hud")({
 const HUD_EVENTS = new Set(["state", "heartbeat", "beat", "ping", "pingupdate", "power", "session", "done", "failed", "morning"]);
 emitTaps.add((ev) => { if (HUD_EVENTS.has(ev) && hudClients.size) hud.changed(); });
 setInterval(() => { for (const c of hudClients) { try { c.write(": hb\n\n"); } catch (e) { /* closed */ } } }, 15000);
+// The glasses web app (README 92, glassesapp.js): the HUD for a Meta web app, paired with a code typed on the phone.
+const glassesApp = require("./glassesapp")({ file: path.join(dataDir, "glasses-web.json"), dir: path.join(__dirname, "public", "glasses-app"), log: (k, t) => activity.log(k, t),
+  feed: () => hud.feed(), pings: () => store.pings, answer: (id, choice) => answerPing(id, choice),
+  addClient: (r) => hudClients.add(r), dropClient: (r) => hudClients.delete(r), settings: () => settings.get().hud || {} });
 // Everything the Autonomy panel shows, in one call: loop status, last ticks, queued approvals, ask-gate stats, connection
 // health, usage against the limits, the ping cap, and the kill switch.
 function autonomyView() {
@@ -3225,6 +3229,9 @@ const server = http.createServer((req, res) => {
   if (p === "/v1/models" || p === "/v1/chat/completions") return glassesRoute(req, res, p);
   // The glasses HUD app (README 82): the same glasses key, Tailscale only.
   if (p.startsWith("/hud/")) return hudRoute(req, res, p);
+  // The glasses web app (README 92): the one part meant for the public Funnel address. A page with no data, pairing,
+  // and the HUD feed behind the web app's own key (glassesapp.js).
+  if (p === "/glasses-app" || p.startsWith("/glasses-app/")) return glassesApp.route(req, res, p);
 
   const dev = local ? null : deviceOf(req);
   const authed = local || !!dev;
@@ -3313,13 +3320,16 @@ const server = http.createServer((req, res) => {
   }
   // Smart glasses setup: the address and model to put in Visor, and the key (shown once, when it is made).
   if (p === "/api/glasses") {
-    const out = (extra) => { const v = Object.assign(glasses.view(), { on: settings.get().glasses.on !== false }, extra || {});
+    const out = (extra) => { const v = Object.assign(glasses.view(), { on: settings.get().glasses.on !== false, web: glassesApp.view() }, extra || {});
       if (cfg.publicUrl) return json(res, 200, Object.assign(v, { address: String(cfg.publicUrl).replace(/\/+$/, "") + "/v1" }));
       tailscaleName((dns) => json(res, 200, Object.assign(v, { address: dns ? "https://" + dns + "/v1" : null }))); };
     if (req.method === "GET") return out();
     if (req.method === "POST") return readBody(req, res, (b) => {
       if (b.action === "key") return out({ key: glasses.makeKey() });
       if (b.action === "remove") { glasses.removeKey(); return out(); }
+      // The glasses web app (README 92): the code showing on the glasses pairs them; unpair stops the key at once.
+      if (b.action === "webpair") { try { glassesApp.pair(b.code, dev ? dev.name : "this PC"); } catch (e) { return json(res, e.status || 400, { error: e.message }); } return out(); }
+      if (b.action === "webunpair") { glassesApp.unpair(dev ? dev.name : "this PC"); return out(); }
       json(res, 400, { error: "Unknown action" });
     });
   }

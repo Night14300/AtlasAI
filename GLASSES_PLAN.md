@@ -1,6 +1,6 @@
 # Atlas on the glasses as a web app: plan
 
-Status: **plan only, nothing built.** Written 2026-12-17 after the web app test. All questions in section 9 are answered. G1 done (pairing confirmed). Next: G2 (the Atlas side), after Quinn says "next".
+Status: **plan only, nothing built.** Written 2026-12-17 after the web app test. All questions in section 9 are answered. G1 and G2 done. Next: G3 (the page), after Quinn says "next".
 
 ## 1. What the test showed (2026-12-17)
 
@@ -100,6 +100,7 @@ The glasses can always say No.
   - the feed with the privacy level, and the answer rules from section 6;
   - the phone's Pair web app screen and README section.
   - Tests in the sandbox cover: no data without a key, lockouts, old keys refused after a new one, red approvals refused from the glasses, nothing secret in logs.
+  - **Done 2026-12-17.** glassesapp.js, server routes, phone pairing in Settings > Glasses web app (cache atlas-m-78), README 92. A placeholder page sits at public/glasses-app/index.html until G3. glassesapp_run.sh: all passed (module: page, path checks, pairing, key once, hash only, the second tap, lockouts that never lock out the real key, code expiry, re-pair, restart, unpair, start limits, switches. Server: what outside requests reach, Origin, phone pairing, feed with questions, live stream, an answer reaching Atlas, the activity log, no key in data or output). hub_srv_run passed too. **Not tested:** anything on the real glasses or over the Funnel (that's G3/G4); the second tap with a real Composio approval end to end (covered in the module test with made-up pings).
 - **G3. The page:** hud-render.js running in the browser, the Core design, swipes, live updates, boot, the offline mark. Tested in a headless browser at 600x600.
 - **G4. Going live:** add `/glasses-app/` to the Funnel (needs your OK), install it with the phone link, and test on the glasses.
 - **G5. Clean-up:** decide about the Android app (section 9, question 4), then update the docs.

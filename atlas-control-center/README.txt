@@ -1420,3 +1420,19 @@ phone Settings > Atlas Hub > Composio backup > Switch all to Composio (or Connec
  - It survives restarts. The Autonomy tab's activity list notes who switched it and from where.
 Use it if Atlas Hub has trouble (for example, Google signed Atlas out and you can't sign in again right now).
 Composio must still be connected for each service, so don't disconnect them there.
+
+92. GLASSES WEB APP: PAIRING AND THE LIVE FEED (ATLAS SIDE)
+-----------------------------------------------------------
+Atlas's HUD is moving to a Meta web app on the glasses (plan: GLASSES_PLAN.md). This part is the Atlas side. The HUD
+page itself comes next, and the public address is switched on only with your OK.
+ - Pairing: the web app on the glasses shows a 6-digit code. Type it on your phone: Settings > Glasses web app > Pair.
+   The glasses then get their own long key, kept in the glasses' browser and never in the web app's address. Codes
+   last 5 minutes and work once.
+ - Pairing again replaces the old key at once. Unpair stops it.
+ - The glasses get the same HUD data as now (full titles), plus Atlas's questions and approvals.
+ - Answering from the glasses works for everything. Anything that reaches other people or code (sending email,
+   calls, adding a tool) needs a second tap to confirm. Saying no never does. The Autonomy tab's activity list says
+   what was answered on the glasses.
+ - Only the address /glasses-app/ is meant to be public. Without the key it gives only the empty page and pairing.
+   The rest of Atlas stays on Tailscale.
+ - Settings: hud.webApp false turns the web app off, and hud.allowAnswers false turns answering from the glasses off.

@@ -321,9 +321,16 @@
     });
     row.appendChild(b); return row;
   }
+  // The glasses web app (README 92): pair with the code the glasses show; unpair stops its key at once.
+  function renderGw(w) {
+    if (!w) return;
+    $("gwNote").textContent = w.paired ? "Paired" + (w.by ? " from " + w.by : "") + (w.lastUsed ? "; last used " + new Date(w.lastUsed).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "; not used yet") + ". To pair again, open the web app on the glasses, then type its new code here. The old pairing stops working." : "Atlas's HUD on the glasses. Open the Atlas web app on the glasses: it shows a 6-digit code. Type it here to pair.";
+    $("gwUnpair").hidden = !w.paired;
+  }
   function renderGl(v) {
     var box = $("glInfo"); box.textContent = "";
     if (!v) return;
+    renderGw(v.web);
     if (v.on === false) { $("glNote").textContent = "The glasses address is turned off (glasses.on in atlas-settings.json on the PC)."; return; }
     box.appendChild(glLine("Address (base URL)", v.address || "Turn on Tailscale on the PC first"));
     box.appendChild(glLine("Model", v.model));
@@ -336,6 +343,17 @@
   $("glKey").addEventListener("click", function () {
     if ($("glKey").textContent === "New key" && !confirm("Make a new key? The key Visor uses now stops working.")) return;
     A.api("/api/glasses", { body: { action: "key" } }).then(renderGl).catch(function (e) { $("glNote").textContent = e.message; });
+  });
+  $("gwPair").addEventListener("click", function () {
+    var code = $("gwCode").value.replace(/\D/g, "");
+    if (code.length !== 6) { $("gwNote").textContent = "Type the 6 digits showing on the glasses."; return; }
+    $("gwPair").disabled = true;
+    A.api("/api/glasses", { body: { action: "webpair", code: code } }).then(function (v) { $("gwCode").value = ""; renderGl(v); $("gwNote").textContent = "Paired. The glasses show the HUD in a moment."; })
+      .catch(function (e) { $("gwNote").textContent = e.message; }).then(function () { $("gwPair").disabled = false; });
+  });
+  $("gwUnpair").addEventListener("click", function () {
+    if (!confirm("Unpair the glasses web app? It stops getting Atlas's data until you pair it again.")) return;
+    A.api("/api/glasses", { body: { action: "webunpair" } }).then(renderGl).catch(function (e) { $("gwNote").textContent = e.message; });
   });
   $("glRemove").addEventListener("click", function () {
     if (!confirm("Remove the key? Visor can't reach Atlas until you make a new one.")) return;
