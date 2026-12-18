@@ -1307,6 +1307,42 @@ expression or body language.
  - Old replies in the chat keep their text as it was; only what Atlas sees of them is cleaned.
 Test: bash ../atlas-dev-tests/sandbox.sh asides_run.sh
 
+85. HOME: THE SPEAKER, LEAVE-BY ALERTS, SPOTIFY AND HOME ASSISTANT
+Control center: Services, Home.
+ - The speaker. Atlas can talk on a speaker at home that you can cast to (Chromecast built in, which Google Assistant
+   speakers have), over your Wi-Fi, in its own voice. Press Find speakers, pick yours, press Test. Atlas says on its own:
+   leave-by alerts, the morning summary and reminders (each can be switched off), never during quiet hours (default
+   10 pm to 7 am). Ask in chat ("say dinner's ready on the speaker") and it speaks any time.
+   If the speaker is playing something else (like Spotify), Atlas stays quiet there unless "Talk over music" is on; the
+   phone still gets everything. Announcement volume (1-100) is used for the clip and put back afterwards; 0 leaves it.
+   How it works: Atlas makes the clip, serves it once on your home network (port 3009, only /clip/<random>.wav, gone
+   after it is played or after two minutes) and tells the speaker to play it. The main Atlas server stays on this PC.
+   If Test says the speaker couldn't reach this PC: allow Node.js through Windows Firewall on private networks.
+   "Hey Google" can't be replaced: Google ended custom voice apps for Assistant in 2023, so talk to Atlas with
+   "Hey Atlas" or the app; the answers can still come out of the speaker.
+ - Leave-by alerts. For calendar events with a place in the next four hours, Atlas looks up the drive time with traffic
+   (Google Maps, read-only) from your home address (blank: the weather place) and adds the extra minutes. A heads-up
+   comes ten minutes before you need to leave, then "time to leave" (or "you should have left" if it's already late),
+   in the chat, on the phone, on the glasses and on the speaker. Online meetings (links, Zoom, Meet, Teams, "online")
+   are skipped. Drive times are looked up again as the event gets closer, at most 40 times a day, and count toward
+   the limit for calls Atlas makes on its own. Ask "when should I leave?" any time. Needs Google Calendar and Google
+   Maps connected in Connections.
+ - Spotify. Connect it in Connections (Premium is needed to start music). Playing, pausing, skipping, volume and
+   moving music to another device just happen; removing songs from a playlist still asks first. Music on the speaker
+   works when Spotify can see it (if it's missing, start Spotify on it once from your phone).
+ - Home Assistant. Once it's running (see below), Atlas can read your home (home_status) and switch things
+   (home_control). Lights, switches, fans, media players, scenes and scripts just happen; locks, alarms, garage doors
+   and covers wait for your Approve tap.
+   Setting it up: install Home Assistant (Home Assistant Green, or a Raspberry Pi 4/5 with Home Assistant OS from
+   home-assistant.io/installation), finish onboarding at http://homeassistant.local:8123, let it find your devices,
+   then in your profile (bottom left) under Security make a long-lived access token. Put both in config.json:
+     "homeAssistantUrl": "http://homeassistant.local:8123", "homeAssistantToken": "the token"
+   and restart Atlas. The Home panel says when it's connected.
+ - Settings (atlas-settings.json): speaker (on, device, host, volume, announce, quietStart, quietEnd, interruptMusic,
+   clipPort, lanHost), leaveBy (on, home, bufferMinutes, leadMinutes, lookaheadHours, checkMinutes, maxRoutesPerDay),
+   homeAssistant (on, easy), tiers.toolkitYellow (per-service harmless words, Spotify's playback controls).
+Test: bash ../atlas-dev-tests/sandbox.sh home_run.sh
+
 87. ATLAS HUB: ATLAS'S OWN CONNECTIONS (TODOIST, GMAIL, CALENDAR, MAPS, GITHUB)
 Atlas's own connectors, replacing Composio one service at a time (plan and decisions: HUB_PLAN.md in the repo root).
 Tailscale stays for the phone. What changes for each service you switch:
@@ -1436,3 +1472,23 @@ page itself comes next, and the public address is switched on only with your OK.
  - Only the address /glasses-app/ is meant to be public. Without the key it gives only the empty page and pairing.
    The rest of Atlas stays on Tailscale.
  - Settings: hud.webApp false turns the web app off, and hud.allowAnswers false turns answering from the glasses off.
+
+93. GLASSES WEB APP: THE HUD PAGES
+---------------------------------
+The glasses web app now shows Atlas's HUD, built from the design you reviewed on the glasses. It plays the boot
+animation, then opens on the Dashboard. New glasses show a pairing code first (see 92).
+ - Pages, left to right: Core (Atlas's core with its feeling or what it's doing), Dashboard (clock, weather,
+   briefing, notifications), Today (today's and tomorrow's events, with places and leave-by times), Questions,
+   Home, Now playing and Health (status, next beat, autonomy time, connections, model).
+ - Moving: left/right move inside a page first and change page from the outermost item. Up/down move up and down.
+   Tap opens or acts. In an open item, left/right goes back.
+ - Live: the page updates itself when Atlas's HUD changes, and a toast shows anything new. When Atlas can't be
+   reached, OFFLINE shows at the top and the last data stays.
+ - Home: up to 6 lights, switches, thermostats, locks, garage doors and speakers from Home Assistant (or the ones
+   you list in hud.homeDevices). A tap switches a light or switch at once. Locks, garage doors and alarms need a
+   second tap. Thermostats and sensors are shown only; ask Atlas to change them. Only the devices on the page can be
+   switched from the glasses.
+ - Now playing: Spotify's song, artist and speaker, with previous, play/pause, next and volume. Atlas reads Spotify
+   only while this page is open, at most every 10 seconds, so it doesn't use up the call limits.
+ - Every tap on Home and Now playing is written to the Autonomy tab's activity list.
+ - Settings: hud.allowControls false turns Home and music taps off on the glasses.

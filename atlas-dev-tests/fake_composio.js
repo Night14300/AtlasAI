@@ -67,10 +67,18 @@ const TOOLS = {
   GMAIL_BATCH_MODIFY_MESSAGES: P(["messageIds", "removeLabelIds", "addLabelIds"], ["messageIds"], [], "Batch modify messages"),
   GMAIL_CREATE_EMAIL_DRAFT: P(["recipient_email", "subject", "body", "thread_id"], [], [], "Create email draft"),
   GMAIL_SEND_EMAIL: P(["recipient_email", "subject", "body"], ["recipient_email"], [], "Send email"),
+  GOOGLE_MAPS_GET_ROUTE: P(["origin_address", "destination_address", "travel_mode", "routing_preference", "field_mask"], ["origin_address", "destination_address"], RO, "Get route"),
+  SPOTIFY_START_RESUME_PLAYBACK: P(["device_id", "context_uri", "uris"], [], [], "Start/resume playback"),
+  SPOTIFY_GET_PLAYBACK_STATE: P(["market", "additional_types"], [], RO, "Get playback state"),
+  SPOTIFY_PAUSE_PLAYBACK: P(["device_id"], [], [], "Pause playback"),
+  SPOTIFY_SKIP_TO_NEXT: P(["device_id"], [], [], "Skip to next"),
+  SPOTIFY_SKIP_TO_PREVIOUS: P(["device_id"], [], [], "Skip to previous"),
+  SPOTIFY_SET_PLAYBACK_VOLUME: P(["volume_percent", "device_id"], ["volume_percent"], [], "Set playback volume"),
   GMAIL_REPLY_TO_THREAD: P(["thread_id", "recipient_email", "message_body", "is_html", "include_signature", "timezone", "cc"], ["thread_id"], [], "Reply to thread")
 };
-const toolkitOf = (slug) => slug.split("_")[0].toLowerCase();
+const toolkitOf = (slug) => (/^GOOGLE_MAPS_/.test(slug) ? "google_maps" : slug.split("_")[0].toLowerCase());
 
+const SONGS = [["Midnight Circuit", "The Made-Up Band", 238000], ["Neon Weather", "The Made-Up Band", 201000]], player = { i: 0, playing: true, vol: 40 };
 function run(slug, a) {
   const tk = toolkitOf(slug);
   if (connected().indexOf(tk) < 0) return { data: {}, error: "No connected account found for " + tk, resultType: "failed" };
@@ -107,6 +115,15 @@ function run(slug, a) {
       return { data: { messages: ids } };
     }
     case "GMAIL_BATCH_MODIFY_MESSAGES": (a.messageIds || []).forEach((id) => { if ((a.removeLabelIds || []).indexOf("INBOX") >= 0) archived.add(id); }); return { data: {} };
+    // drive time: state.routeSeconds (default 25 minutes), or no route for a place named "Nowhere"
+    case "GOOGLE_MAPS_GET_ROUTE": return /nowhere/i.test(String(a.destination_address)) ? { data: { response_data: { routes: [] } } } : { data: { response_data: { routes: [{ duration: (state().routeSeconds || 1500) + "s", distanceMeters: 21000 }] } } };
+    // a pretend Spotify player (glasses Now playing, README 93): made-up songs, kept in memory
+    case "SPOTIFY_GET_PLAYBACK_STATE": { const t = SONGS[player.i % SONGS.length]; return { data: { is_playing: player.playing, progress_ms: 42000, device: { name: "Desk speaker", volume_percent: player.vol }, item: { name: t[0], duration_ms: t[2], artists: [{ name: t[1] }] } } }; }
+    case "SPOTIFY_START_RESUME_PLAYBACK": player.playing = true; return { data: {} };
+    case "SPOTIFY_PAUSE_PLAYBACK": player.playing = false; return { data: {} };
+    case "SPOTIFY_SKIP_TO_NEXT": player.i++; return { data: {} };
+    case "SPOTIFY_SKIP_TO_PREVIOUS": player.i = Math.max(0, player.i - 1); return { data: {} };
+    case "SPOTIFY_SET_PLAYBACK_VOLUME": player.vol = Number(a.volume_percent); return { data: {} };
     default: return { data: { ok: true } };
   }
 }

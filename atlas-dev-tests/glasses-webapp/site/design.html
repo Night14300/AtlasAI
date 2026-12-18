@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=600,height=600">
+<title>Atlas HUD design</title>
+<!-- DESIGN MOCK-UP for the glasses web app (GLASSES_PLAN.md, before G3). Made-up data only; nothing reaches Atlas.
+     Swipe left/right: pages. Up/down: move inside a page. Tap: open or act. In an open item, left/right goes back.
+     ?boot=0 skips the boot, ?pair=1 shows the pairing screen, ?fps=1 shows frames per second. -->
+<style>
+@font-face { font-family: B; src: url(fonts/barlow_light.ttf); font-weight: 300; }
+@font-face { font-family: B; src: url(fonts/barlow_regular.ttf); font-weight: 400; }
+@font-face { font-family: B; src: url(fonts/barlow_medium.ttf); font-weight: 500; }
+@font-face { font-family: B; src: url(fonts/barlow_semibold.ttf); font-weight: 600; }
+@font-face { font-family: B; src: url(fonts/barlow_bold.ttf); font-weight: 700; }
+:root { --or: #FF781E; --or2: #FFB45A; --or3: rgba(255,120,30,.35); --wh: #fff; --gr: #D9DEE3; --dim: rgba(255,120,30,.55); --ease: cubic-bezier(.2,.8,.2,1); }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 600px; height: 600px; overflow: hidden; background: #000; color: var(--wh); font-family: B, "Barlow Semi Condensed", sans-serif; -webkit-font-smoothing: antialiased; }
+#hud { position: relative; width: 600px; height: 600px; overflow: hidden; }
+.lbl { color: var(--or); font-weight: 600; font-size: 17px; letter-spacing: 3px; text-transform: uppercase; }
+.mono { font-variant-numeric: tabular-nums; }
+/* top strip: page name, where you are, clock, waiting questions */
+#strip { position: absolute; left: 0; right: 0; top: 0; height: 58px; z-index: 20; pointer-events: none; }
+#pname { position: absolute; left: 0; right: 0; top: 18px; text-align: center; font-weight: 600; font-size: 18px; letter-spacing: 4px; transition: opacity .2s; }
+#dots { position: absolute; left: 50%; top: 45px; transform: translateX(-50%); display: flex; gap: 6px; }
+#dots i { display: block; width: 10px; height: 3px; background: var(--or3); border-radius: 2px; transition: width .3s var(--ease), background .3s; }
+#dots i.on { width: 28px; background: var(--or); box-shadow: 0 0 8px var(--or); }
+#sclock { position: absolute; right: 26px; top: 18px; font-size: 18px; font-weight: 500; color: var(--gr); transition: opacity .3s; }
+#sbadge { position: absolute; left: 26px; top: 17px; font-size: 18px; font-weight: 600; color: var(--or); display: flex; align-items: center; gap: 6px; transition: opacity .3s; }
+#sbadge svg { filter: drop-shadow(0 0 4px var(--or)); }
+#offline { position: absolute; left: 26px; top: 17px; font-size: 14px; letter-spacing: 2px; color: var(--or2); border: 1px solid var(--or2); padding: 1px 6px; display: none; }
+/* pages slide sideways */
+#pages { position: absolute; left: 0; top: 0; height: 600px; display: flex; transition: transform .38s var(--ease); }
+.page { position: relative; width: 600px; height: 600px; flex: none; overflow: hidden; }
+.page.away > * { opacity: .25; transition: opacity .3s; }
+#pages.bump-l { animation: bumpL .3s; } #pages.bump-r { animation: bumpR .3s; }
+@keyframes bumpL { 40% { margin-left: 18px; } } @keyframes bumpR { 40% { margin-left: -18px; } }
+/* the focus brackets glide to the selected row */
+#focus { position: absolute; z-index: 15; pointer-events: none; transition: left .22s var(--ease), top .22s var(--ease), width .22s var(--ease), height .22s var(--ease), opacity .2s; opacity: 0; }
+#focus b { position: absolute; width: 12px; height: 12px; border: 2px solid var(--or); filter: drop-shadow(0 0 3px var(--or)); }
+#focus b:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; } #focus b:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
+#focus b:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; } #focus b:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+/* rows used on several pages */
+.row { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; font-size: 22px; font-weight: 500; }
+.row .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .m { color: var(--or2); font-weight: 600; font-size: 17px; letter-spacing: 1px; }
+.ic { width: 22px; height: 22px; flex: none; }
+.rule { height: 1px; background: linear-gradient(90deg, var(--or3), rgba(255,120,30,.08)); }
+/* the detail sheet that opens over a page */
+#sheet { position: absolute; inset: 0; z-index: 30; background: #000; opacity: 0; transform: scale(.96); transition: opacity .22s, transform .28s var(--ease); pointer-events: none; padding: 74px 44px 30px; }
+#sheet.open { opacity: 1; transform: none; }
+#sheet h2 { margin: 6px 0 8px; font-size: 32px; font-weight: 600; line-height: 1.15; }
+#sheet p { margin: 0 0 12px; font-size: 23px; line-height: 1.35; color: var(--gr); font-weight: 400; }
+#sheet .back { position: absolute; left: 44px; bottom: 22px; font-size: 15px; letter-spacing: 2px; color: var(--dim); }
+.choices { display: grid; gap: 10px; margin-top: 18px; }
+.choice { height: 52px; border: 1.5px solid var(--or3); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--or2); position: relative; overflow: hidden; transition: border-color .2s, color .2s, background .2s; }
+.choice.sel { border-color: var(--or); color: var(--wh); background: rgba(255,120,30,.14); box-shadow: 0 0 14px rgba(255,120,30,.35) inset; }
+.choice .fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,120,30,.35); width: 0; }
+.choice.arm { border-color: var(--wh); color: var(--wh); animation: armPulse .8s infinite; }
+@keyframes armPulse { 50% { box-shadow: 0 0 22px rgba(255,120,30,.7) inset; } }
+/* toast for something new */
+#toast { position: absolute; left: 40px; right: 40px; top: -90px; z-index: 40; border: 1.5px solid var(--or); background: #000; padding: 12px 16px; display: flex; gap: 12px; align-items: center; transition: top .4s var(--ease); box-shadow: 0 0 18px rgba(255,120,30,.35); }
+#toast.show { top: 64px; }
+#toast .tt { font-size: 21px; font-weight: 500; flex: 1; }
+#toast .lbl { font-size: 13px; }
+/* ---- page: core ---- */
+#stage { position: absolute; left: 100px; top: 70px; width: 400px; height: 400px; }
+#core { width: 100%; height: 100%; display: block; }
+#cstate { position: absolute; left: 0; right: 0; top: 470px; text-align: center; font-size: 34px; font-weight: 600; letter-spacing: 8px; transition: color .6s; }
+#cdoing { position: absolute; left: 40px; right: 40px; top: 516px; text-align: center; font-size: 22px; color: var(--gr); }
+/* ---- page: dashboard ---- */
+.ringwrap { position: absolute; left: 28px; top: 66px; width: 210px; height: 210px; }
+.ringwrap svg { position: absolute; inset: 0; }
+.spin { animation: spin 40s linear infinite; transform-origin: 105px 105px; } .spinr { animation: spin 70s linear infinite reverse; transform-origin: 105px 105px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sweep { animation: spin 6s linear infinite; transform-origin: 105px 105px; }
+#dtemp { position: absolute; left: 28px; width: 210px; top: 150px; text-align: center; font-size: 56px; font-weight: 400; }
+#dwx { position: absolute; left: 113px; top: 112px; }
+#dclock { position: absolute; left: 258px; top: 70px; font-size: 76px; font-weight: 400; line-height: 1; }
+#dclock small { font-size: 24px; color: var(--or); margin-left: 8px; font-weight: 500; }
+#ddate { position: absolute; left: 260px; top: 158px; font-size: 21px; letter-spacing: 2px; color: var(--or); font-weight: 600; }
+#dcond { position: absolute; left: 260px; top: 200px; width: 290px; padding-top: 12px; border-top: 1px solid var(--or3); }
+#dcond .c { color: var(--or2); font-size: 19px; letter-spacing: 1.5px; font-weight: 600; }
+#dcond .h { color: var(--gr); font-size: 18px; letter-spacing: 1px; margin-top: 4px; font-weight: 500; }
+#dbrief { position: absolute; left: 40px; right: 40px; top: 288px; }
+#dbrief .tx { font-size: 23px; line-height: 1.3; margin-top: 6px; font-weight: 500; }
+#dnotes { position: absolute; left: 26px; right: 26px; top: 425px; height: 165px; }
+#dnotes .head { display: flex; justify-content: space-between; padding: 0 14px 6px; }
+#dlist { height: 140px; overflow: hidden; position: relative; }
+#dlist .inner { transition: transform .25s var(--ease); }
+/* ---- page: today ---- */
+.ph { position: absolute; left: 40px; right: 40px; top: 72px; display: flex; justify-content: space-between; align-items: baseline; }
+.ph .big { font-size: 30px; font-weight: 600; letter-spacing: 1px; }
+#tday { position: absolute; left: 30px; right: 30px; top: 120px; bottom: 20px; overflow: hidden; -webkit-mask-image: linear-gradient(transparent 0, #000 26px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(transparent 0, #000 26px, #000 calc(100% - 26px), transparent); }
+#tday .inner { transition: transform .28s var(--ease); }
+.ev { display: grid; grid-template-columns: 92px 18px 1fr; align-items: start; min-height: 86px; padding: 6px 10px; }
+.ev .tm { font-size: 22px; font-weight: 600; color: var(--gr); text-align: right; padding-right: 12px; padding-top: 4px; }
+.ev .ax { position: relative; height: 100%; }
+.ev .ax::before { content: ""; position: absolute; left: 7px; top: 0; bottom: -10px; width: 2px; background: var(--or3); }
+.ev .ax::after { content: ""; position: absolute; left: 1px; top: 10px; width: 14px; height: 14px; border: 2px solid var(--or); border-radius: 50%; background: #000; }
+.ev.past { opacity: .4; } .ev.past .ax::after { background: var(--or3); border-color: var(--or3); }
+.ev .bd { padding-left: 12px; }
+.ev .ti { font-size: 25px; font-weight: 600; } .ev .pl { font-size: 19px; color: var(--gr); margin-top: 2px; }
+.chip { display: inline-block; margin-top: 6px; font-size: 15px; font-weight: 600; letter-spacing: 2px; color: #000; background: var(--or); padding: 2px 8px; }
+.chip.soft { background: none; color: var(--or2); border: 1px solid var(--or2); }
+.now { display: grid; grid-template-columns: 92px 1fr; align-items: center; height: 30px; padding: 0 10px; }
+.now .tm { color: var(--or); font-weight: 700; font-size: 18px; text-align: right; padding-right: 12px; letter-spacing: 1px; }
+.now .ln { height: 2px; background: var(--or); box-shadow: 0 0 8px var(--or); position: relative; }
+.now .ln::before { content: ""; position: absolute; left: -2px; top: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--or); box-shadow: 0 0 10px var(--or); animation: nowp 2s infinite; }
+@keyframes nowp { 50% { transform: scale(1.4); opacity: .7; } }
+.day { padding: 16px 10px 6px; }
+.leave { display: flex; align-items: center; gap: 22px; margin: 14px 0; }
+.leave .rg { width: 130px; height: 130px; flex: none; position: relative; }
+.leave .rg .n { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 40px; font-weight: 600; line-height: 1; }
+.leave .rg .n small { display: block; font-size: 14px; letter-spacing: 2px; color: var(--or); margin-top: 4px; }
+/* ---- page: questions ---- */
+#ql { position: absolute; left: 26px; right: 26px; top: 122px; }
+.q { padding: 12px 14px; margin-bottom: 10px; border-left: 3px solid var(--or3); transition: border-color .2s; }
+.q .k { font-size: 14px; letter-spacing: 2px; color: var(--or); font-weight: 600; } .q .k.red { color: var(--wh); }
+.q .tx { font-size: 23px; font-weight: 500; margin-top: 4px; line-height: 1.25; }
+.q .tx2 { font-size: 18px; color: var(--gr); margin-top: 4px; }
+.empty { position: absolute; left: 0; right: 0; top: 260px; text-align: center; font-size: 26px; color: var(--gr); }
+.empty b { display: block; color: var(--or); font-size: 18px; letter-spacing: 3px; margin-bottom: 8px; }
+/* ---- page: home ---- */
+#hg { position: absolute; left: 30px; right: 30px; top: 120px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tile { height: 140px; border: 1.5px solid var(--or3); padding: 14px 16px; position: relative; overflow: hidden; transition: border-color .3s; }
+.tile .nm { font-size: 21px; font-weight: 600; } .tile .st { font-size: 19px; color: var(--gr); margin-top: 2px; }
+.tile .big { position: absolute; right: 14px; bottom: 10px; font-size: 40px; font-weight: 400; }
+.tile .glow { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(0deg, rgba(255,120,30,.45), rgba(255,120,30,0)); transition: height .6s var(--ease); }
+.tile.on { border-color: var(--or); } .tile.on .glow { height: var(--lvl, 70%); }
+.tile svg { position: absolute; left: 16px; bottom: 14px; }
+.tile .lockmsg { position: absolute; left: 16px; right: 16px; bottom: 12px; font-size: 14px; letter-spacing: 2px; color: var(--wh); font-weight: 600; opacity: 0; transition: opacity .2s; }
+.tile.arm { border-color: var(--wh); animation: armPulse .8s infinite; } .tile.arm .lockmsg { opacity: 1; }
+/* ---- page: now playing ---- */
+#art { position: absolute; left: 40px; top: 120px; width: 220px; height: 220px; overflow: hidden; }
+#art .a1 { position: absolute; inset: 0; background: radial-gradient(circle at 30% 30%, #FFB45A, #FF781E 35%, #5a1d00 70%, #000); }
+#art .a2 { position: absolute; inset: 30px; border: 2px solid rgba(255,255,255,.7); border-radius: 50%; animation: spin 8s linear infinite; }
+#art .a2::after { content: ""; position: absolute; left: 50%; top: -6px; width: 10px; height: 10px; margin-left: -5px; background: #fff; border-radius: 50%; }
+#art.paused .a2 { animation-play-state: paused; }
+#mt { position: absolute; left: 286px; right: 30px; top: 124px; }
+#mt .ti { font-size: 32px; font-weight: 600; line-height: 1.1; } #mt .ar { font-size: 23px; color: var(--gr); margin-top: 6px; } #mt .dv { margin-top: 18px; }
+#eq { display: flex; gap: 5px; align-items: flex-end; height: 40px; margin-top: 18px; }
+#eq i { width: 8px; background: var(--or); animation: eq 1s infinite ease-in-out; box-shadow: 0 0 6px var(--or); }
+#eq.paused i { animation-play-state: paused; height: 6px !important; }
+@keyframes eq { 0%,100% { height: 8px; } 50% { height: 38px; } }
+#prog { position: absolute; left: 40px; right: 40px; top: 370px; }
+#prog .bar { height: 4px; background: var(--or3); position: relative; } #prog .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--or); box-shadow: 0 0 8px var(--or); }
+#prog .tms { display: flex; justify-content: space-between; margin-top: 8px; font-size: 18px; color: var(--gr); }
+#ctl { position: absolute; left: 40px; right: 40px; top: 440px; display: flex; justify-content: space-between; }
+#ctl .b { width: 92px; height: 70px; display: grid; place-items: center; }
+/* ---- page: health ---- */
+#hring { position: absolute; left: 130px; top: 72px; width: 340px; height: 340px; }
+#hstat { position: absolute; left: 0; right: 0; top: 214px; text-align: center; font-size: 46px; font-weight: 600; letter-spacing: 4px; }
+#hnext { position: absolute; left: 0; right: 0; top: 280px; text-align: center; }
+#hnext .v { font-size: 34px; font-weight: 400; margin-top: 2px; }
+#hlist { position: absolute; left: 26px; right: 26px; top: 418px; height: 172px; overflow: hidden; }
+#hlist .inner { transition: transform .28s var(--ease); }
+.kv { display: flex; justify-content: space-between; align-items: baseline; height: 44px; padding: 0 14px; font-size: 22px; font-weight: 500; }
+.kv .k { color: var(--or); font-size: 16px; letter-spacing: 2px; font-weight: 600; }
+.seg { display: flex; gap: 4px; padding: 0 14px; } .seg i { flex: 1; height: 10px; border: 1px solid var(--or3); } .seg i.on { background: var(--or); border-color: var(--or); }
+/* ---- pairing ---- */
+#pair { position: absolute; inset: 0; z-index: 50; background: #000; display: none; text-align: center; }
+#pair .code { font-size: 70px; font-weight: 500; letter-spacing: 5px; margin: 6px 0 2px; }
+#fps { position: absolute; right: 8px; bottom: 6px; z-index: 60; font-size: 14px; color: var(--or2); display: none; }
+#boot { position: absolute; inset: 0; width: 600px; height: 600px; border: 0; background: #000; z-index: 70; transition: opacity 300ms; }
+</style></head>
+<body><div id="hud">
+  <div id="strip"><div id="sbadge"></div><div id="offline">OFFLINE</div><div id="pname"></div><div id="dots"></div><div id="sclock" class="mono"></div></div>
+  <div id="pages"></div>
+  <div id="focus"><b></b><b></b><b></b><b></b></div>
+  <div id="sheet"></div>
+  <div id="toast"><svg class="ic" viewBox="0 0 22 22"></svg><div style="flex:1"><div class="lbl" id="toastk">NEW</div><div class="tt" id="toastt"></div></div></div>
+  <div id="pair"></div>
+  <div id="fps"></div>
+</div>
+<script>
+"use strict";
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const q = new URLSearchParams(location.search);
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const OR = "#FF781E", OR2 = "#FFB45A";
+// Line icons (same family as the current HUD).
+const ICON = {
+  mail: '<rect x="1" y="4" width="20" height="14" rx="1.5"/><path d="M1 5 L11 12 L21 5"/>',
+  cal: '<rect x="1" y="3" width="20" height="17" rx="1.5"/><path d="M1 8 H21 M6 1 V5 M16 1 V5"/>',
+  todo: '<rect x="2" y="2" width="18" height="18" rx="2"/><path d="M6 11 L10 15 L16 7"/>',
+  atlas: '<path d="M11 1 L21 11 L11 21 L1 11 Z"/><circle cx="11" cy="11" r="3" fill="currentColor"/>',
+  car: '<path d="M3 14 L5 8 H17 L19 14 Z M2 14 H20 V18 H2 Z"/><circle cx="6" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/>',
+  bulb: '<path d="M11 2 A6 6 0 0 1 15 12.5 V15 H7 V12.5 A6 6 0 0 1 11 2 Z M8 18 H14 M9 21 H13"/>',
+  lock: '<rect x="4" y="10" width="14" height="10" rx="1.5"/><path d="M7 10 V7 A4 4 0 0 1 15 7 V10"/>',
+  therm: '<path d="M9 3 A2 2 0 0 1 13 3 V13 A4 4 0 1 1 9 13 Z"/><path d="M11 9 V16"/>',
+  spk: '<rect x="4" y="1" width="14" height="20" rx="2"/><circle cx="11" cy="13" r="4"/><circle cx="11" cy="5" r="1" fill="currentColor"/>',
+  garage: '<path d="M2 9 L11 3 L20 9 V20 H2 Z M6 20 V12 H16 V20 M6 15 H16"/>',
+  prev: '<path d="M18 4 L8 11 L18 18 Z M5 4 V18"/>', next: '<path d="M4 4 L14 11 L4 18 Z M17 4 V18"/>',
+  play: '<path d="M6 3 L19 11 L6 19 Z"/>', pause: '<path d="M6 3 V19 M16 3 V19" stroke-width="4"/>',
+  vup: '<path d="M2 8 H6 L11 4 V18 L6 14 H2 Z M15 7 A6 6 0 0 1 15 15 M18 4 A10 10 0 0 1 18 18"/>', vdn: '<path d="M2 8 H6 L11 4 V18 L6 14 H2 Z M15 7 A6 6 0 0 1 15 15"/>',
+};
+const ic = (k, c, s) => `<svg class="ic" viewBox="0 0 22 22" style="${s ? `width:${s}px;height:${s}px;` : ""}color:${c || OR}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${ICON[k]}</svg>`;
+
+/* ---------------- made-up data ---------------- */
+const NOTES = [
+  { k: "atlas", t: "Approve: send the weekly plan to the team", m: "APPROVE", q: 0 },
+  { k: "cal", t: "Robotics club", m: "3:30 PM", ev: 1 },
+  { k: "mail", t: "Alex Rivera: Project files for Friday", m: "12M", body: "Hey! I put the project files in the shared folder. Can you check the wiring diagram before Friday?" },
+  { k: "todo", t: "Finish the physics worksheet", m: "OVERDUE" },
+  { k: "cal", t: "Leave for practice", m: "BY 5:10", ev: 2 },
+  { k: "mail", t: "Library: Your book is ready", m: "1H", body: "The book you reserved is ready for pickup at the front desk until Saturday." },
+  { k: "todo", t: "Charge the glasses", m: "TODAY" },
+  { k: "atlas", t: "I noticed rain later, so I moved the run", m: "2H" },
+];
+const EVENTS = [
+  { tm: "8:00", ti: "First period", pl: "Room 112", past: true },
+  { tm: "12:15", ti: "Lunch with Jordan", pl: "Cafeteria", past: true },
+  { now: true, tm: "3:21" },
+  { tm: "3:30", ti: "Robotics club", pl: "Room 204", chip: "STARTS IN 9 MIN", walk: true },
+  { tm: "5:30", ti: "Practice", pl: "Field 2 · 4.2 mi", chip: "LEAVE BY 5:10", drive: "18 min drive, light traffic", leaveIn: 109 },
+  { tm: "7:30", ti: "Study group", pl: "Online", chip: "ONLINE", soft: true },
+  { day: "TOMORROW · WED DEC 17" },
+  { tm: "8:00", ti: "First period", pl: "Room 112" },
+  { tm: "4:00", ti: "Dentist", pl: "Main St Dental · 2.1 mi", chip: "LEAVE BY 3:45", soft: true },
+];
+let QUESTIONS = [
+  { kind: "EMAIL · NEEDS A SECOND TAP", red: true, tx: "Send the weekly plan to the team?", tx2: "To: robotics-team list · 3 attachments", detail: "Subject: Weekly plan. \"Here's the plan for this week: build session Tuesday, testing Thursday, and the parts order goes out Friday.\"", options: ["Approve", "Decline"], done: "SENT" },
+  { kind: "TODOIST", tx: "Add \"buy tape\" to your list?", tx2: "You mentioned it in the chat at 2:40", detail: "Due tomorrow, in your Inbox project.", options: ["Approve", "Decline"], done: "ADDED" },
+  { kind: "QUESTION", tx: "Should I move tomorrow's run to the morning?", tx2: "Rain is likely after 5 PM", detail: "It's 70% likely to rain from 5 to 9 PM tomorrow. Morning looks dry and 41°.", options: ["Yes", "No", "Ask me later"], done: "ANSWERED" },
+];
+const HOME = [
+  { nm: "Living room", st: "Lights · 70%", ic: "bulb", on: true, lvl: "70%", big: "70%" },
+  { nm: "Bedroom", st: "Lamp · off", ic: "bulb", on: false, big: "" },
+  { nm: "Thermostat", st: "Heating to 68°", ic: "therm", on: true, lvl: "35%", big: "66°" },
+  { nm: "Front door", st: "Locked", ic: "lock", lock: true, on: false, big: "" },
+  { nm: "Kitchen speaker", st: "Playing", ic: "spk", on: true, lvl: "40%", big: "" },
+  { nm: "Garage", st: "Closed", ic: "garage", lock: true, on: false, big: "" },
+];
+
+/* ---------------- pages ---------------- */
+// Each page: name, build(el), items() -> elements the focus can sit on, enter(i), optional onShow().
+const P = [];
+const page = (name, def) => { P.push(Object.assign({ name, items: () => [], enter() {} }, def)); };
+
+page("CORE", {
+  build(el) {
+    el.innerHTML = '<div id="stage"><canvas id="core"></canvas></div><div id="cstate"></div><div id="cdoing"></div>';
+  },
+  enter() { coreNext(); },
+});
+page("DASHBOARD", {
+  build(el) {
+    let tk = ""; for (let i = 0; i < 72; i++) { const a = i * 5 * Math.PI / 180, r1 = 92, r2 = i % 6 ? 86 : 82; tk += `<line x1="${105 + r1 * Math.sin(a)}" y1="${105 - r1 * Math.cos(a)}" x2="${105 + r2 * Math.sin(a)}" y2="${105 - r2 * Math.cos(a)}"/>`; }
+    el.innerHTML = `<div class="ringwrap"><svg viewBox="0 0 210 210" width="210" height="210">
+      <defs><filter id="gl"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <linearGradient id="sw" x1="0" x2="1"><stop offset="0" stop-color="${OR}" stop-opacity="0"/><stop offset="1" stop-color="${OR}" stop-opacity=".9"/></linearGradient></defs>
+      <g class="spin" stroke="${OR}" stroke-width="1.5" opacity=".55">${tk}</g>
+      <circle cx="105" cy="105" r="100" fill="none" stroke="${OR}" stroke-width="3" stroke-dasharray="120 18 60 18 90 18 40 264" filter="url(#gl)" class="spinr"/>
+      <circle cx="105" cy="105" r="72" fill="none" stroke="${OR}" stroke-width="1" opacity=".5"/>
+      <g class="sweep"><path d="M105 5 A100 100 0 0 1 192 55" fill="none" stroke="url(#sw)" stroke-width="5" stroke-linecap="round" filter="url(#gl)"/></g>
+      </svg><div id="dwx">${wxGlyph()}</div></div>
+      <div id="dtemp">41°</div>
+      <div id="dclock" class="mono"><span id="dtime">3:21</span><small>PM</small></div>
+      <div id="ddate">TUESDAY, DECEMBER 16</div>
+      <div id="dcond"><div class="c">PARTLY CLOUDY</div><div class="h">H 45° · L 33° · RAIN 20%</div></div>
+      <div id="dbrief"><div class="lbl">Briefing <span style="display:inline-block;width:330px;height:1px;background:var(--or3);vertical-align:middle;margin-left:8px"></span></div>
+        <div class="tx">Robotics club at 3:30, then practice. Rain likely after 7, so the run moved to the morning.</div></div>
+      <div id="dnotes"><div class="head"><span class="lbl">Notifications</span><span class="lbl mono" id="dcount"></span></div><div id="dlist"><div class="inner"></div></div></div>`;
+    const inner = $("#dlist .inner", el);
+    NOTES.forEach((n) => inner.appendChild(h("div", "row", ic(n.k) + `<span class="t">${n.t}</span><span class="m">${n.m}</span>`)));
+  },
+  items: () => $$("#dlist .row"),
+  scroll(i) { const inner = $("#dlist .inner"); const off = Math.max(0, Math.min(i - 1, NOTES.length - 3)); inner.style.transform = `translateY(${-off * 44}px)`; $("#dcount").textContent = (i + 1) + " / " + NOTES.length; },
+  enter(i) {
+    const n = NOTES[i];
+    if (n.q != null) { go(P.findIndex((x) => x.name === "QUESTIONS")); return; }
+    if (n.ev != null) { go(P.findIndex((x) => x.name === "TODAY"), EVENTS.filter((e) => e.ti).indexOf(EVENTS.filter((e) => e.ti)[n.ev + 1])); return; }
+    openSheet(`<div class="lbl">${{ mail: "Email", todo: "Task", atlas: "From Atlas", cal: "Calendar" }[n.k]} · ${n.m}</div><h2>${n.t}</h2><p>${n.body || (n.k === "todo" ? "In your Inbox project. Tap to mark it done." : "Atlas will tell you more in chat.")}</p>` +
+      (n.k === "todo" ? '<div class="choices"><div class="choice sel">Mark done</div></div>' : ""), () => { if (n.k === "todo") { closeSheet(); toast("todo", "DONE", n.t); } });
+  },
+});
+page("TODAY", {
+  build(el) {
+    el.innerHTML = `<div class="ph"><span class="big">Tuesday</span><span class="lbl">Dec 16 · 4 events left</span></div><div id="tday"><div class="inner"></div></div>`;
+    const inner = $(".inner", el);
+    EVENTS.forEach((e) => {
+      if (e.now) return inner.appendChild(h("div", "now", `<span class="tm mono">NOW ${e.tm}</span><div class="ln"></div>`));
+      if (e.day) return inner.appendChild(h("div", "day lbl", e.day));
+      const d = h("div", "ev" + (e.past ? " past" : ""), `<div class="tm mono">${e.tm}</div><div class="ax"></div><div class="bd"><div class="ti">${e.ti}</div><div class="pl">${e.pl}</div>${e.chip ? `<span class="chip${e.soft ? " soft" : ""}">${e.chip}</span>` : ""}</div>`);
+      d.dataset.ev = EVENTS.indexOf(e); inner.appendChild(d);
+    });
+  },
+  items: () => $$("#tday .ev:not(.past)"),
+  scroll(i, items) { const top = items[i].offsetTop; $("#tday .inner").style.transform = `translateY(${-Math.max(0, top - 60)}px)`; },
+  enter(i, items) {
+    const e = EVENTS[+items[i].dataset.ev];
+    const ring = e.leaveIn ? `<div class="leave"><div class="rg">${ringSvg(130, 0.62)}<div class="n mono">1:49<small>LEAVE IN</small></div></div><div><div style="font-size:24px;font-weight:600">${ic("car", OR2, 26)} ${e.drive}</div><p style="margin-top:8px">Atlas will remind you at 4:55 and again at 5:10.</p></div></div>` : "";
+    openSheet(`<div class="lbl">${e.tm} · ${e.pl}</div><h2>${e.ti}</h2>${ring}<p>${e.walk ? "A 4 minute walk from where you are." : e.soft ? "" : ""}${e.ti === "Practice" ? "Bring cleats and the water bottle (from your notes)." : ""}</p>`);
+  },
+});
+page("QUESTIONS", {
+  build(el) { el.innerHTML = '<div class="ph"><span class="big" id="qbig"></span><span class="lbl">Tap to answer</span></div><div id="ql"></div>'; this.render(); },
+  render() {
+    const ql = $("#ql"); ql.innerHTML = "";
+    $("#qbig").textContent = QUESTIONS.length ? QUESTIONS.length + " waiting" : "All clear";
+    if (!QUESTIONS.length) { ql.innerHTML = '<div class="empty" style="top:120px"><b>NOTHING WAITING</b>Atlas will ask here when it needs you.</div>'; }
+    QUESTIONS.forEach((x) => ql.appendChild(h("div", "q", `<div class="k${x.red ? " red" : ""}">${x.red ? "◆ " : ""}${x.kind}</div><div class="tx">${x.tx}</div><div class="tx2">${x.tx2}</div>`)));
+    badge();
+  },
+  items: () => $$("#ql .q"),
+  enter(i) { askSheet(i); },
+});
+page("HOME", {
+  build(el) {
+    el.innerHTML = '<div class="ph"><span class="big">Home</span><span class="lbl">3 on · 41° outside</span></div><div id="hg"></div>';
+    HOME.forEach((x) => { const t = h("div", "tile" + (x.on ? " on" : ""), `<div class="glow"></div><div class="nm">${x.nm}</div><div class="st">${x.st}</div>${ic(x.ic, x.on ? "#fff" : OR, 30).replace('class="ic"', 'class="ic" style="position:absolute;left:16px;bottom:14px"')}<div class="big mono">${x.big}</div>${x.lock ? '<div class="lockmsg">TAP AGAIN TO UNLOCK</div>' : ""}`); if (x.lvl) t.style.setProperty("--lvl", x.lvl); $("#hg", el).appendChild(t); });
+  },
+  items: () => $$("#hg .tile"),
+  enter(i, items) {
+    const x = HOME[i], t = items[i];
+    if (x.lock && !t.classList.contains("arm")) { t.classList.add("arm"); t._arm = setTimeout(() => t.classList.remove("arm"), 4000); return; }
+    clearTimeout(t._arm); t.classList.remove("arm");
+    if (x.lock) { x.locked = !x.locked; $(".st", t).textContent = x.nm === "Garage" ? (x.locked ? "Open" : "Closed") : (x.locked ? "Unlocked" : "Locked"); t.classList.toggle("on", !!x.locked); t.style.setProperty("--lvl", "100%"); $(".lockmsg", t).textContent = x.locked ? "TAP AGAIN TO LOCK" : "TAP AGAIN TO UNLOCK"; return; }
+    x.on = !x.on; t.classList.toggle("on", x.on); if (!x.lvl) t.style.setProperty("--lvl", "70%");
+    $(".st", t).textContent = x.ic === "bulb" ? (x.on ? (x.nm === "Bedroom" ? "Lamp · on" : "Lights · 70%") : (x.nm === "Bedroom" ? "Lamp · off" : "Lights · off")) : x.ic === "spk" ? (x.on ? "Playing" : "Paused") : x.on ? "Heating to 68°" : "Off";
+    $(".ic", t).style.color = x.on ? "#fff" : OR;
+  },
+});
+page("NOW PLAYING", {
+  build(el) {
+    el.innerHTML = `<div id="art"><div class="a1"></div><div class="a2"></div></div>
+      <div id="mt"><div class="lbl">Spotify</div><div class="ti">Midnight Circuit</div><div class="ar">The Made-Up Band</div>
+      <div class="dv lbl" style="color:var(--gr);font-size:15px">${ic("spk", OR2, 18)} Living room speaker</div><div id="eq">${[0, .2, .5, .1, .35, .6, .15].map((d) => `<i style="animation-delay:-${d}s"></i>`).join("")}</div></div>
+      <div id="prog"><div class="bar"><i></i></div><div class="tms mono"><span id="pt">1:42</span><span>3:58</span></div></div>
+      <div id="ctl">${["prev", "pause", "next", "vdn", "vup"].map((k) => `<div class="b" data-k="${k}">${ic(k, "#fff", 34)}</div>`).join("")}</div>`;
+  },
+  items: () => $$("#ctl .b"),
+  enter(i, items) {
+    const k = items[i].dataset.k;
+    if (k === "pause" || k === "play") { music.playing = !music.playing; items[i].dataset.k = music.playing ? "pause" : "play"; items[i].innerHTML = ic(music.playing ? "pause" : "play", "#fff", 34); $("#art").classList.toggle("paused", !music.playing); $("#eq").classList.toggle("paused", !music.playing); }
+    else if (k === "next" || k === "prev") { music.t = 0; const s = k === "next" ? ["Neon Weather", "The Made-Up Band"] : ["Midnight Circuit", "The Made-Up Band"]; $("#mt .ti").textContent = s[0]; }
+    else toast("spk", "VOLUME", k === "vup" ? "Living room speaker · 45%" : "Living room speaker · 35%");
+  },
+});
+page("HEALTH", {
+  build(el) {
+    el.innerHTML = `<svg id="hring" viewBox="0 0 340 340"></svg><div id="hstat">HEALTHY</div>
+      <div id="hnext"><div class="lbl" style="font-size:15px">Next beat</div><div class="v mono" id="hbeat">4:00</div></div>
+      <div id="hlist"><div class="inner">
+        <div class="kv"><span class="k">CURRENT TASK</span><span class="m lbl" style="font-size:15px">THINK</span></div>
+        <div class="kv" style="margin-top:-10px">Sorting today's email</div>
+        <div class="kv"><span class="k">AUTONOMY</span><span class="mono">12 / 60 MIN</span></div>
+        <div class="seg">${Array.from({ length: 24 }, (_, i) => `<i class="${i < 5 ? "on" : ""}"></i>`).join("")}</div>
+        <div class="kv" style="margin-top:12px"><span class="k">CONNECTIONS</span><span>Atlas Hub · 5 of 5</span></div>
+        <div class="kv"><span class="k">COMPOSIO BACKUP</span><span>Off</span></div>
+        <div class="kv"><span class="k">MODEL</span><span>gemma4:26b</span></div>
+        <div class="kv"><span class="k">UP FOR</span><span class="mono">3 h 7 min</span></div>
+        <div class="kv"><span class="k">LAST</span><span>Checked the calendar</span></div>
+      </div></div>`;
+  },
+  items: () => $$("#hlist .kv"),
+  scroll(i, items) { $("#hlist .inner").style.transform = `translateY(${-Math.max(0, items[i].offsetTop - 88)}px)`; },
+});
+
+/* ---------------- shell: paging, focus, sheets, toasts ---------------- */
+let cur = 1, sel = P.map(() => 0), sheetOn = null;
+const pagesEl = $("#pages");
+P.forEach((p, i) => { const el = h("section", "page"); el.dataset.i = i; pagesEl.appendChild(el); p.el = el; p.build(el); $("#dots").appendChild(h("i")); });
+function go(i, item) {
+  if (i < 0 || i >= P.length) { pagesEl.classList.remove("bump-l", "bump-r"); void pagesEl.offsetWidth; pagesEl.classList.add(i < 0 ? "bump-l" : "bump-r"); return; }
+  cur = i; if (item != null && item >= 0) sel[i] = item;
+  pagesEl.style.transform = `translateX(${-600 * i}px)`;
+  P.forEach((p, j) => p.el.classList.toggle("away", j !== i));
+  $("#pname").textContent = P[i].name;
+  $$("#dots i").forEach((d, j) => d.classList.toggle("on", j === i));
+  $("#sclock").style.opacity = P[i].name === "DASHBOARD" ? 0 : 1;
+  setTimeout(place, 30); setTimeout(place, 400);
+}
+function place() {
+  const p = P[cur], items = p.items();
+  if (!items.length || sheetOn) { $("#focus").style.opacity = 0; return; }
+  sel[cur] = Math.max(0, Math.min(sel[cur], items.length - 1));
+  if (p.scroll) p.scroll(sel[cur], items);
+  requestAnimationFrame(() => {
+    // A scrolled list is still gliding to its new place: aim the brackets at where the row will end up, not where it is now.
+    const it = items[sel[cur]], r = it.getBoundingClientRect(), f = $("#focus"), inner = it.closest(".inner");
+    let shift = 0;
+    if (inner) { const want = /translateY\((-?[\d.]+)px\)/.exec(inner.style.transform || ""), now = new DOMMatrixReadOnly(getComputedStyle(inner).transform); shift = (want ? +want[1] : 0) - now.m42; }
+    f.style.left = (r.left - 4) + "px"; f.style.top = (r.top + shift - 3) + "px"; f.style.width = (r.width + 8) + "px"; f.style.height = (r.height + 6) + "px"; f.style.opacity = 1;
+  });
+}
+function openSheet(html, onEnter, onKey) { const s = $("#sheet"); s.innerHTML = html + '<div class="back">SWIPE SIDEWAYS TO GO BACK</div>'; s.classList.add("open"); sheetOn = { onEnter, onKey }; place(); }
+function closeSheet() { $("#sheet").classList.remove("open"); sheetOn = null; place(); }
+let toastT = 0;
+function toast(k, label, text) { $("#toast svg").outerHTML = ic(k); $("#toastk").textContent = label; $("#toastt").textContent = text; $("#toast").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => $("#toast").classList.remove("show"), 3500); }
+function badge() { const n = QUESTIONS.length; $("#sbadge").innerHTML = n ? ic("atlas", OR, 18) + n : ""; }
+// The question sheet: up/down picks a choice; approving something that reaches people needs a second tap.
+function askSheet(i) {
+  const x = QUESTIONS[i]; let c = 0, armed = false, armT = 0;
+  openSheet(`<div class="lbl"${x.red ? ' style="color:#fff"' : ""}>${x.red ? "◆ " : ""}${x.kind}</div><h2>${x.tx}</h2><p>${x.detail}</p><div class="choices">${x.options.map((o) => `<div class="choice">${o}<div class="fill"></div></div>`).join("")}</div>`,
+    () => {
+      const ch = $$("#sheet .choice"), pick = x.options[c], yes = !/^(decline|no)$/i.test(pick);
+      if (x.red && yes && !armed) { armed = true; ch[c].classList.add("arm"); ch[c].firstChild.textContent = "Tap again to send"; armT = setTimeout(() => { armed = false; ch[c].classList.remove("arm"); ch[c].firstChild.textContent = pick; }, 4000); return; }
+      clearTimeout(armT);
+      const fill = $(".fill", ch[c]); fill.style.transition = "width .45s"; fill.style.width = "100%";
+      setTimeout(() => { closeSheet(); QUESTIONS.splice(i, 1); P[cur].render(); toast("atlas", yes ? x.done : "DECLINED", x.tx); place(); }, 500);
+    },
+    (dir) => { if (armed) return; c = (c + dir + x.options.length) % x.options.length; $$("#sheet .choice").forEach((e, j) => e.classList.toggle("sel", j === c)); });
+  $$("#sheet .choice")[0].classList.add("sel");
+}
+function key(k) {
+  if (sheetOn) {
+    if (k === "ArrowLeft" || k === "ArrowRight") return closeSheet();
+    if ((k === "ArrowUp" || k === "ArrowDown") && sheetOn.onKey) return sheetOn.onKey(k === "ArrowDown" ? 1 : -1);
+    if (k === "Enter" && sheetOn.onEnter) return sheetOn.onEnter();
+    return;
+  }
+  // Left/right move inside the page first; only from the outermost item on that side do they change page.
+  if (k === "ArrowLeft" || k === "ArrowRight") {
+    const dx = k === "ArrowRight" ? 1 : -1, items = P[cur].items(), j = items.length ? near(items, sel[cur], dx, 0) : -1;
+    if (j >= 0) { sel[cur] = j; place(); } else enterPage(cur + dx, dx);
+  }
+  // Up/down move to the nearest item straight above or below (on the Home tiles: the same column).
+  else if (k === "ArrowUp" || k === "ArrowDown") { const items = P[cur].items(); if (!items.length) return; const j = near(items, sel[cur], 0, k === "ArrowDown" ? 1 : -1); if (j >= 0) { sel[cur] = j; place(); } }
+  else if (k === "Enter") P[cur].enter(sel[cur], P[cur].items());
+}
+// The nearest item in a direction, from where the items sit on screen (so grids and rows work like lists).
+const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
+function near(items, i, dx, dy) {
+  const a = box(items[i]); let best = -1, score = Infinity;
+  items.forEach((e, j) => {
+    if (j === i) return; const b = box(e), ox = b.x - a.x, oy = b.y - a.y;
+    if (dx && (Math.sign(ox) !== dx || Math.abs(ox) < 12 || Math.abs(oy) > (a.h + b.h) / 2)) return; // sideways: same row only
+    if (dy && (Math.sign(oy) !== dy || Math.abs(oy) < 12)) return;
+    const s = dx ? Math.abs(ox) + 3 * Math.abs(oy) : Math.abs(oy) + 2 * Math.abs(ox);
+    if (s < score) { score = s; best = j; }
+  });
+  return best;
+}
+// Arriving on a page: the brackets start on the side you came in from, at about the same height.
+function enterPage(i, dx) {
+  if (i < 0 || i >= P.length) return go(i);
+  const y0 = $("#focus").style.opacity === "1" ? parseFloat($("#focus").style.top) || 300 : 300;
+  go(i);
+  const items = P[i].items(); if (!items.length) return;
+  const bs = items.map(box), edge = dx > 0 ? Math.min(...bs.map((b) => b.x)) : Math.max(...bs.map((b) => b.x));
+  const onEdge = (j) => Math.abs(bs[j].x - edge) < 20;
+  if (onEdge(sel[i])) return; // the remembered row is already on this side (single-column pages keep their place)
+  let best = 0, d = Infinity; bs.forEach((b, j) => { if (onEdge(j) && Math.abs(b.y - y0) < d) { d = Math.abs(b.y - y0); best = j; } });
+  sel[i] = best; place();
+}
+// A held key repeats by itself: only the first press counts, so one swipe is one step.
+document.addEventListener("keydown", (e) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.key)) { e.preventDefault(); if (!e.repeat) key(e.key); } });
+
+/* ---------------- live bits ---------------- */
+function wxGlyph() { return `<svg width="44" height="40" viewBox="0 0 44 40" fill="none" stroke-width="2.2" stroke-linecap="round"><g stroke="${OR2}"><circle cx="16" cy="14" r="7"/>${Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4; return `<path d="M${16 + 10 * Math.cos(a)} ${14 + 10 * Math.sin(a)} L${16 + 13 * Math.cos(a)} ${14 + 13 * Math.sin(a)}"/>`; }).join("")}</g><path stroke="#fff" fill="#000" d="M14 34 H35 A6 6 0 0 0 34 22 A8 8 0 0 0 19 23 A5.5 5.5 0 0 0 14 34 Z"/></svg>`; }
+function ringSvg(size, frac) { const r = size / 2 - 6, c = 2 * Math.PI * r; return `<svg width="${size}" height="${size}" style="position:absolute;inset:0;transform:rotate(-90deg)"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${OR}" stroke-opacity=".25" stroke-width="5"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${OR}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${c * frac} ${c}" style="filter:drop-shadow(0 0 4px ${OR})"/></svg>`; }
+// Health ring: ticks, the beat countdown arc and a live pulse line.
+let beat = 240;
+function drawHealth(t) {
+  const sv = $("#hring"); if (!sv) return; const cx = 170, cy = 170; let s = "";
+  for (let i = 0; i < 90; i++) { const a = i * 4 * Math.PI / 180, r1 = 160, r2 = i % 5 ? 154 : 148; s += `<line x1="${cx + r1 * Math.sin(a)}" y1="${cy - r1 * Math.cos(a)}" x2="${cx + r2 * Math.sin(a)}" y2="${cy - r2 * Math.cos(a)}" stroke="${OR}" stroke-width="1.5" opacity=".45"/>`; }
+  const fr = 1 - beat / 240, r = 138, c = 2 * Math.PI * r;
+  s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${OR}" stroke-opacity=".2" stroke-width="5"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${OR}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${c * fr} ${c}" transform="rotate(-90 ${cx} ${cy})" style="filter:drop-shadow(0 0 5px ${OR})"/>`;
+  s += `<circle cx="${cx}" cy="${cy}" r="112" fill="none" stroke="${OR}" stroke-width="1" opacity=".5" stroke-dasharray="4 6"/>`;
+  // pulse line scrolling left
+  let d = ""; const w = 200, x0 = cx - w / 2, y0 = 112;
+  for (let x = 0; x <= w; x += 2) { const ph = ((x + t * 0.09) % 120) / 120; let y = 0; if (ph > .40 && ph < .44) y = -6; else if (ph > .46 && ph < .48) y = 8; else if (ph > .48 && ph < .52) y = -34; else if (ph > .52 && ph < .55) y = 22; else if (ph > .62 && ph < .68) y = -8; d += (x ? "L" : "M") + (x0 + x) + " " + (y0 + y); }
+  s += `<path d="${d}" fill="none" stroke="${OR}" stroke-width="2.5" stroke-linejoin="round" style="filter:drop-shadow(0 0 4px ${OR})"/>`;
+  sv.innerHTML = s;
+}
+const music = { playing: true, t: 102 };
+let last = performance.now(), frames = 0, fpsT = last;
+function tick(now) {
+  if (P[cur].name === "HEALTH") drawHealth(now);
+  if (music.playing) music.t += (now - last) / 1000;
+  last = now;
+  const pt = $("#pt"); if (pt) { const t = Math.min(238, music.t); pt.textContent = Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"); $("#prog .bar i").style.width = (t / 238 * 100) + "%"; }
+  frames++; if (now - fpsT > 1000) { $("#fps").textContent = frames + " fps"; frames = 0; fpsT = now; }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+setInterval(() => { beat = beat <= 0 ? 240 : beat - 1; const el = $("#hbeat"); if (el) el.textContent = Math.floor(beat / 60) + ":" + String(beat % 60).padStart(2, "0"); }, 1000);
+function clock() { const d = new Date(), hh = d.getHours() % 12 || 12, mm = String(d.getMinutes()).padStart(2, "0"); $("#sclock").textContent = hh + ":" + mm; const dt = $("#dtime"); if (dt) dt.textContent = hh + ":" + mm; }
+clock(); setInterval(clock, 1000);
+// Core page: the real Atlas core (holo.js), cycling a few states for the demo; tap moves to the next.
+const CORE = [["calm", "Here when you need me.", "#FFA52D"], ["thinking", "Sorting today's email", "#4682FF"], ["searching", "Looking up practice times", "#28E6D2"], ["speaking", "Reading you the briefing", "#D7EBFF"], ["happy", "The parts order went through", "#FFD646"], ["listening", "Listening…", "#5AC8FF"]];
+let ci = 0;
+function coreNext() { ci = (ci + 1) % CORE.length; coreShow(); }
+function coreShow() { const [id, doing, col] = CORE[ci]; try { window.AtlasHolo && AtlasHolo.setState(id); } catch (e) { /* demo */ } $("#cstate").textContent = id.toUpperCase(); $("#cstate").style.color = col; $("#cstate").style.textShadow = "0 0 14px " + col; $("#cdoing").textContent = doing; }
+{ const hs = document.createElement("script"); hs.src = "holo.js"; hs.onload = coreShow; document.body.appendChild(hs); }
+coreShow(); setInterval(() => { if (P[cur].name === "CORE" && !sheetOn) coreNext(); }, 7000);
+// A new notification every so often, on any page.
+const NEWS = [["mail", "NEW EMAIL", "Coach Kim: Practice moved to Field 3"], ["cal", "IN 15 MIN", "Robotics club · Room 204"], ["atlas", "ATLAS", "Done: the parts order went through"]];
+let ni = 0; setInterval(() => { if (!sheetOn) { const n = NEWS[ni++ % NEWS.length]; toast(n[0], n[1], n[2]); } }, 24000);
+if (q.get("fps") !== "0") $("#fps").style.display = "block"; // shown during the review on the glasses
+if (q.get("offline") === "1") { $("#offline").style.display = "block"; $("#sbadge").style.opacity = 0; }
+// The pairing screen (shown instead of everything when the glasses aren't paired).
+if (q.get("pair") === "1") {
+  const pr = $("#pair"); pr.style.display = "block";
+  pr.innerHTML = `<div style="position:absolute;left:150px;top:70px;width:300px;height:300px">${ringSvg(300, 0.8)}<div style="position:absolute;inset:0;display:grid;place-items:center"><div><div class="lbl">Pair with your phone</div><div class="code mono">482913</div><div class="lbl mono" style="color:var(--gr)">4:12 LEFT</div></div></div></div>
+    <div style="position:absolute;left:50px;right:50px;top:410px;font-size:24px;line-height:1.35;color:var(--gr)">On your phone: Atlas &gt; Settings &gt; <b style="color:#fff">Glasses web app</b>. Type this code and tap Pair.</div>`;
+}
+go(1);
+// Boot first (the same animation as the test), unless ?boot=0.
+if (q.get("boot") !== "0") {
+  const black = h("div"); black.style.cssText = "position:absolute;inset:0;background:#000;z-index:71"; $("#hud").appendChild(black);
+  setTimeout(() => {
+    const f = document.createElement("iframe"); f.id = "boot"; f.src = "boot.html?v=s2&live=1"; f.setAttribute("tabindex", "-1"); $("#hud").appendChild(f);
+    f.addEventListener("load", () => black.remove());
+    let gone = false; const end = () => { if (gone) return; gone = true; black.remove(); f.style.opacity = 0; setTimeout(() => f.remove(), 320); window.focus(); };
+    window.addEventListener("message", (e) => { if (e.source === f.contentWindow && e.data === "atlas-boot-done") end(); });
+    setTimeout(end, 10000);
+  }, Math.max(0, Math.min(5000, Number(q.get("wait") || 1500) || 0)));
+}
+</script>
+</body></html>

@@ -77,6 +77,13 @@ module.exports = function createTiers(o) {
     const ovr = overrides()[slug];
     if (ovr) return out(ovr, "set in tier-overrides.json");
     const ws = words(slug, tool.toolkit);
+    // 1b. a service's own harmless words (settings tiers.toolkitYellow), unless another red word is in the name too
+    const tkw = (S.toolkitYellow || {})[String(tool.toolkit || slug.split("_")[0]).toLowerCase()];
+    if (tkw && hasWord(ws, tkw)) {
+      const own = new Set(tkw.map((x) => String(x).toUpperCase())), other = ws.find((w) => !own.has(w) && hasWord([w], S.red));
+      if (!other && !(tags && tags.indexOf("destructiveHint") >= 0) && !(ctx && ctx.untrusted && S.untrustedRaisesYellow))
+        return out("yellow", "a harmless change in " + String(tool.toolkit || "this service").toLowerCase() + " (" + hasWord(ws, tkw).toLowerCase() + ")");
+    }
     const red = hasWord(ws, S.red);
     if (red) return out("red", "it would " + red.toLowerCase() + " something");
     if (tags && tags.indexOf("destructiveHint") >= 0) return out("red", "Composio marks it as destructive");

@@ -59,7 +59,7 @@ let srv = null, out = "";
     pc.on("pageerror", (e) => errs.push(e.message));
     await pc.goto(BASE + "/"); await pc.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true, null, { timeout: 20000 });
     const groups = await pc.$$eval(".chathead .tgroup", (g) => g.map((x) => x.getAttribute("aria-label") + ":" + x.querySelectorAll("button").length));
-    ok("the PC tabs are grouped: Atlas, Services, Setup", groups.join() === "Atlas:5,Services:4,Setup:5", groups.join());
+    ok("the PC tabs are grouped: Atlas, Services, Setup", groups.join() === "Atlas:5,Services:5,Setup:5", groups.join());
     // Ctrl+K -> Health
     await pc.keyboard.press("Control+k"); await pc.waitForSelector(".kpal:not([hidden]) input");
     await pc.keyboard.type("health"); await pc.keyboard.press("Enter");

@@ -429,6 +429,55 @@
   voiceBtn.addEventListener("click", function () { if (toggle(panels[2])) V.refresh(); });
   modelsBtn.addEventListener("click", function () { if (toggle(panels[3])) loadModels(); });
   weatherBtn.addEventListener("click", function () { if (toggle(panels[8])) loadWx(); });
+  /* ---------- home: the speaker, leave-by alerts, Spotify and Home Assistant (README 85) ---------- */
+  var homeEntry = { panel: $("homePanel"), btn: $("homeBtn"), label: "Home" };
+  panels.splice(panels.length - 1, 0, homeEntry); // before Health, which stays last
+  function hmT(t) { return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+  function renderHome(v) {
+    var sp = v.speaker, st = sp.settings, sel = $("hmDevice"), names = sp.devices.map(function (d) { return d.name; });
+    if (st.device && names.indexOf(st.device) < 0) names.unshift(st.device);
+    sel.textContent = "";
+    [""].concat(names).forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n || "None"; sel.appendChild(o); });
+    sel.value = st.device || "";
+    if (document.activeElement !== $("hmVol")) $("hmVol").value = st.volume || 0;
+    $("hmLeave").checked = st.announce.leaveBy !== false; $("hmMorning").checked = st.announce.morning !== false; $("hmRem").checked = st.announce.reminders !== false;
+    $("hmQs").value = st.quietStart || ""; $("hmQe").value = st.quietEnd || ""; $("hmInt").checked = !!st.interruptMusic;
+    $("hmTest").disabled = !st.device && !st.host;
+    var line = !sp.lan ? "This PC isn't on a home network, so a speaker can't reach it." : !st.device ? (sp.foundAt ? (sp.devices.length ? "Pick your speaker above." : "No speakers found. Is it on, set up in Google Home, and on the same Wi-Fi as this PC?") : "Press Find speakers.") :
+      sp.last ? (sp.last.ok ? "Last said on " + sp.last.device + " at " + hmT(sp.last.at) + "." : "Last try failed: " + sp.last.error) : "Ready. Press Test to hear it.";
+    $("hmSpStatus").textContent = (sp.quietNow ? "Quiet hours now. " : "") + line;
+    var lb = v.leaveBy, ls = lb.settings;
+    $("lbOn").checked = ls.on !== false;
+    if (document.activeElement !== $("lbHome")) $("lbHome").value = ls.home || "";
+    if (document.activeElement !== $("lbBuf")) $("lbBuf").value = ls.bufferMinutes;
+    if (document.activeElement !== $("lbLead")) $("lbLead").value = ls.leadMinutes;
+    $("lbStatus").textContent = !lb.calendar || !lb.maps ? "Connect " + [!lb.calendar ? "Google Calendar" : "", !lb.maps ? "Google Maps" : ""].filter(Boolean).join(" and ") + " in Connections to turn this on." :
+      lb.upcoming.length ? "Drive times looked up today: " + lb.routesToday + "." : "No upcoming events with a place in the next " + ls.lookaheadHours + " hours.";
+    var list = $("lbList"); list.textContent = "";
+    lb.upcoming.forEach(function (x) { var d = document.createElement("div"); d.className = "note"; d.textContent = x.summary + " at " + hmT(x.at) + ": " + x.minutes + " min drive, leave by " + hmT(x.leaveAt) + "."; list.appendChild(d); });
+    $("hmSpotify").textContent = v.spotify ? "Spotify is connected. Ask Atlas to play something, and say where (like \"on the speaker\")." : "Spotify: connect it in Connections (Premium is needed for Atlas to start and control music).";
+    $("hmHa").textContent = v.home.configured ? "Home Assistant is connected. Ask Atlas to turn things on or off; locks, alarms and garage doors wait for your approval." : "Home Assistant: once it's running, put homeAssistantUrl and homeAssistantToken in config.json and restart Atlas (README 85 has the steps).";
+  }
+  function loadHome() { return A.api("/api/home").then(renderHome).catch(function () { $("hmSpStatus").textContent = "Couldn't load the home settings."; }); }
+  function homePost(body, msgEl, busyText) {
+    if (busyText) $(msgEl).textContent = busyText;
+    return A.api("/api/home", { body: body }).then(function (v) { renderHome(v); return v; }).catch(function (e) { $(msgEl).textContent = e.message; });
+  }
+  function spSave(patch) { return homePost({ action: "speaker", patch: patch }, "hmSpStatus"); }
+  $("homeBtn").addEventListener("click", function () { if (toggle(homeEntry)) { loadHome().then(function () { if (!$("hmDevice").value) homePost({ action: "find" }, "hmSpStatus", "Looking for speakers..."); }); } });
+  $("hmFind").addEventListener("click", function () { homePost({ action: "find" }, "hmSpStatus", "Looking for speakers..."); });
+  $("hmDevice").addEventListener("change", function () { spSave({ device: $("hmDevice").value }); });
+  $("hmTest").addEventListener("click", function () { $("hmTest").disabled = true; homePost({ action: "test" }, "hmSpStatus", "Speaking...").then(function () { $("hmTest").disabled = false; }); });
+  $("hmVol").addEventListener("change", function () { spSave({ volume: Math.max(0, Math.min(100, Number($("hmVol").value) || 0)) }); });
+  ["hmLeave", "hmMorning", "hmRem"].forEach(function (id) { $(id).addEventListener("change", function () { spSave({ announce: { leaveBy: $("hmLeave").checked, morning: $("hmMorning").checked, reminders: $("hmRem").checked } }); }); });
+  $("hmQs").addEventListener("change", function () { spSave({ quietStart: $("hmQs").value }); });
+  $("hmQe").addEventListener("change", function () { spSave({ quietEnd: $("hmQe").value }); });
+  $("hmInt").addEventListener("change", function () { spSave({ interruptMusic: $("hmInt").checked }); });
+  function lbSave(patch) { return homePost({ action: "leaveBy", patch: patch }, "lbStatus"); }
+  $("lbOn").addEventListener("change", function () { lbSave({ on: $("lbOn").checked }); });
+  $("lbSave").addEventListener("click", function () { lbSave({ home: $("lbHome").value.trim(), bufferMinutes: Number($("lbBuf").value) || 0, leadMinutes: Number($("lbLead").value) || 0 }); });
+  $("lbCheck").addEventListener("click", function () { homePost({ action: "check" }, "lbStatus", "Checking drive times..."); });
+  A.on("leaveby", function () { if (!homeEntry.panel.hidden) loadHome(); });
   emailBtn.addEventListener("click", function () { if (toggle(panels[9])) loadMt(); });
   var conn = window.AtlasConnections.mount({ list: $("connList"), status: $("connStatus"), search: $("connSearch"), searchBtn: $("connGo"), results: $("connResults"), btnClass: "ghost", isOpen: function () { return !connPanel.hidden; } });
   var hubUi = window.AtlasHubUI ? window.AtlasHubUI.mount($("hubBox")) : null; // Atlas Hub (README 87), control center only

@@ -57,6 +57,8 @@ module.exports = function createHud(o) {
         }
       });
     });
+    // Leave-by: the next trips with a drive time, as "Leave for X" and the time to go (README 85)
+    (o.leaveBy ? o.leaveBy() : []).slice(0, 2).forEach((x) => out.push({ id: "l" + sha(x.summary + x.at), k: "cal", t: one("Leave for " + x.summary, 90), m: x.leaveAt <= ms ? "LEAVE NOW" : "BY " + t12(new Date(x.leaveAt)).toUpperCase(), at: x.leaveAt, pri: x.leaveAt - ms < 30 * 60000 ? 0 : 3 }));
     (o.reminders() || []).filter((r) => !r.done && r.due - ms < 24 * 3600e3).forEach((r) => out.push({ id: "r" + r.id, k: "todo", t: one(r.message, 90), m: r.due < ms ? "NOW" : t12(new Date(r.due)).toUpperCase(), at: r.due, pri: r.due - ms < 3600e3 ? 1 : 6 }));
     out.sort((a, b) => a.pri - b.pri || (a.k === "mail" || a.k === "atlas" ? b.at - a.at : a.at - b.at));
     return out;

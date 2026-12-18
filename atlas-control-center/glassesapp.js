@@ -9,6 +9,8 @@
 //   GET  /glasses-app/api/feed         the HUD data (hud.js feed) as JSON, with what each question offers
 //   GET  /glasses-app/api/events       a stream that says when the HUD changed (the same one /hud/events uses)
 //   POST /glasses-app/api/answer       {ping, choice, confirm}: answer a question or approval from the glasses
+//   POST /glasses-app/api/home         {entity, confirm}: switch one of the Home page's devices (README 93)
+//   POST /glasses-app/api/music        {cmd}: Spotify play/pause/next/prev/vup/vdn from the Now playing page
 // The key is long and random, stored only as a hash, and the page keeps it in the glasses' browser storage (never
 // in the address, never in a cookie). Pairing again from the phone replaces it at once. A valid key always works;
 // wrong keys and wrong codes are slowed down. Approvals that reach outside people or code (Composio's red actions,
@@ -22,8 +24,12 @@ const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 's
 const SAFE = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "SAMEORIGIN" };
 
 module.exports = function createGlassesApp(o) {
-  // o.file (state), o.dir (the page's files), o.log(kind, text), o.feed(), o.pings(), o.answer(id, choice) -> {code, error, ping},
-  // o.addClient(res) / o.dropClient(res) (the HUD event stream), o.settings() -> the "hud" settings section, o.now()
+  // o.file (state), o.dir (the page's files), o.shared {name: path} (files served from elsewhere, e.g. holo.js), o.log(kind, text),
+  // o.feed(), o.pings(), o.answer(id, choice) -> {code, error, ping}, o.addClient(res) / o.dropClient(res) (the HUD event stream),
+  // o.settings() -> the "hud" settings section, o.now(), and for the extra pages (G3): o.lastReply() -> {tag, text, ts},
+  // o.seenFeeds() -> the heartbeat's feed snapshots, o.hub() -> hub.view(),
+  // o.home {configured(), states(), act(entity, service), tier(domain, service)} and o.homeOn() (Home Assistant),
+  // o.run(slug, args, opts) -> gateway.execute and o.musicOn() -> Spotify is connected
   const now = () => (o.now ? o.now() : Date.now());
   let st = { key: null };
   try { st = Object.assign(st, JSON.parse(fs.readFileSync(o.file, "utf8"))); } catch (e) { /* not paired yet */ }
@@ -82,13 +88,134 @@ module.exports = function createGlassesApp(o) {
   // Approvals that reach outside people or code: Composio's red actions, calls (reservations), new tools.
   const needsConfirm = (p) => !!(p && (p.composioApproval || p.reservationId || p.draftId));
   const isNo = (choice) => /^(decline|no|cancel|deny|reject)$/i.test(String(choice || "").trim());
-  function feed() {
+  // Extra pages (G3): Atlas's state for the Core page, the next two days for Today, connections for Health.
+  const EMO = ["calm", "neutral", "happy", "excited", "curious", "sad", "angry", "anxious"];
+  const firstLine = (t) => String(t || "").replace(/^\s*\[state:[a-z_]+\]\s*/i, "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0].slice(0, 90);
+  function core(f) {
+    const hl = f.health || {}, r = o.lastReply ? o.lastReply() : null, t = now();
+    if (!hl.on) return { state: "offline", doing: "Atlas is switched off." };
+    if (hl.status === "RESTING") return { state: "rest", doing: "Resting." };
+    if (hl.status === "NO MODEL") return { state: "offline", doing: "No model is running." };
+    if (hl.step === "CHAT") return { state: "thinking", doing: "Answering you" };
+    if (hl.step === "WORK SESSION" || (hl.beat && hl.beat.running)) return { state: "thinking", doing: hl.task || "Working" };
+    if (r && EMO.indexOf(r.tag) >= 0 && t - (r.ts || 0) < 10 * 60000) return { state: r.tag, doing: firstLine(r.text) || "Here when you need me." };
+    return { state: "calm", doing: hl.task && hl.task !== "Idle" ? hl.task : "Here when you need me." };
+  }
+  function today(f) {
+    const seen = o.seenFeeds ? o.seenFeeds() : {}, evs = [], keys = new Set(), leave = {};
+    (f.notes || []).forEach((n) => { const m = /^Leave for (.+)$/.exec(n.t || ""); if (m) leave[m[1]] = n.m; });
+    Object.keys(seen).forEach((k) => {
+      const x = seen[k]; if (!x || x.toolkit !== "googlecalendar" || !Array.isArray(x.rows)) return;
+      x.rows.forEach((r) => {
+        if (!r.summary) return; const id = r.summary + "|" + (r._at || 0); if (keys.has(id)) return; keys.add(id);
+        const e = { t: String(r.summary).slice(0, 90), at: r._at || 0, allDay: !!r._allDay, place: r.location ? String(r.location).replace(/\s+/g, " ").slice(0, 80) : "" };
+        if (leave[e.t]) e.leave = leave[e.t];
+        evs.push(e);
+      });
+    });
+    const d0 = new Date(now()); d0.setHours(0, 0, 0, 0); const from = d0.getTime(), to = from + 2 * 864e5;
+    return evs.filter((e) => e.at >= from && e.at < to).sort((a, b) => (b.allDay - a.allDay) || a.at - b.at).slice(0, 24);
+  }
+  function conn() {
+    try { const v = o.hub ? o.hub() : null; if (!v) return null; const live = v.services.filter((x) => x.mode === "hub" && x.state === "active").length;
+      return { hub: live, total: v.services.length, backup: !!v.backup, signedOut: v.services.filter((x) => x.state === "expired").map((x) => x.name) }; } catch (e) { return null; }
+  }
+  /* ---- Home (Home Assistant) ---- */
+  // The tiles: the entities named in hud.homeDevices, or else the first few lights, switches, thermostats, locks...
+  // Read at most every 20 s while the page is watched; the glasses can only switch the entities on their tiles.
+  const HOME_ORDER = ["light", "switch", "fan", "climate", "lock", "cover", "media_player", "input_boolean", "scene", "script"];
+  let homeCache = { at: 0, devices: [], error: "" }, homeBusy = false;
+  function pickDevices(all) {
+    const want = (o.settings() || {}).homeDevices;
+    if (Array.isArray(want) && want.length) return want.map((id) => all.find((e) => e.id === id)).filter(Boolean).slice(0, 8);
+    return all.filter((e) => HOME_ORDER.indexOf(e.id.split(".")[0]) >= 0 && e.state !== "unavailable")
+      .sort((a, b) => HOME_ORDER.indexOf(a.id.split(".")[0]) - HOME_ORDER.indexOf(b.id.split(".")[0])).slice(0, 6);
+  }
+  function refreshHome(force) {
+    if (homeBusy || (!force && Date.now() - homeCache.at < 20000)) return Promise.resolve();
+    homeBusy = true;
+    return Promise.resolve().then(() => o.home.states()).then((all) => { homeCache = { at: Date.now(), devices: pickDevices(all || []), error: "" }; },
+      (e) => { homeCache = Object.assign({}, homeCache, { at: Date.now(), error: String(e && e.message || e).slice(0, 140) }); }).then(() => { homeBusy = false; });
+  }
+  // What a tap on a tile does. Nothing for sensors and thermostats (ask Atlas instead).
+  function tapService(d) {
+    const dom = d.id.split(".")[0], on = /^(on|open|opening|playing|unlocked|heat|cool|auto)$/.test(d.state);
+    if (dom === "lock") return d.state === "locked" ? "unlock" : "lock";
+    if (dom === "cover") return on ? "close_cover" : "open_cover";
+    if (dom === "media_player") return "media_play_pause";
+    if (dom === "scene" || dom === "script") return "turn_on";
+    if (["light", "switch", "fan", "input_boolean"].indexOf(dom) >= 0) return "toggle";
+    return "";
+  }
+  function homeView() {
+    if (!o.home || !o.homeOn || !o.homeOn()) return { on: false };
+    if (!o.home.configured()) return { on: true, configured: false };
+    refreshHome();
+    return { on: true, configured: true, error: homeCache.error, at: homeCache.at,
+      devices: homeCache.devices.map((d) => { const dom = d.id.split(".")[0], svc = tapService(d); return Object.assign({}, d, { domain: dom, tap: svc, confirm: !!svc && o.home.tier(dom, svc) === "approve" }); }) };
+  }
+  async function homeTap(b) {
+    const H = o.settings() || {};
+    if (H.allowControls === false) return { code: 403, error: "Controls from the glasses are turned off (hud.allowControls)." };
+    if (!o.home || !o.homeOn || !o.homeOn() || !o.home.configured()) return { code: 409, error: "Home Assistant isn't set up." };
+    const id = String((b && b.entity) || ""), d = homeCache.devices.find((x) => x.id === id);
+    if (!d) return { code: 404, error: "That device isn't on the Home page." };
+    const dom = id.split(".")[0], svc = tapService(d);
+    if (!svc) return { code: 400, error: "Ask Atlas to change this one." };
+    const ok2 = o.home.tier(dom, svc) === "approve";
+    if (ok2 && (b && b.confirm) !== true) return { code: 428, error: "Tap again to confirm.", needConfirm: true, label: svc.replace(/_/g, " ") + " " + d.name };
+    try { await o.home.act(id, svc); } catch (e) { return { code: 502, error: String(e && e.message || e).slice(0, 160) }; }
+    o.log("home", "Did " + svc.replace(/_/g, " ") + " " + d.name + " from the glasses web app" + (ok2 ? " (confirmed with a second tap)" : "") + ".");
+    await refreshHome(true);
+    return { code: 200, ok: true, home: homeView() };
+  }
+
+  /* ---- Now playing (Spotify through the gateway) ---- */
+  // Read only while the Now playing page asks (?music=1), at most every 10 s, so it doesn't eat the call limits.
+  let music = { at: 0 }, musicBusy = false;
+  const pick = (d) => (d && d.data && (d.data.item !== undefined || d.data.is_playing !== undefined) ? d.data : d) || {};
+  function refreshMusic(force) {
+    if (musicBusy || (!force && Date.now() - music.at < 10000)) return Promise.resolve();
+    musicBusy = true;
+    return Promise.resolve().then(() => o.run("SPOTIFY_GET_PLAYBACK_STATE", {}, { maxTier: "green", source: "hud" })).then((r) => {
+      if (!r || !r.ok) { music = Object.assign({}, music, { at: Date.now(), error: String((r && r.error) || "Couldn't read Spotify.").slice(0, 140) }); return; }
+      const d = pick(r.data), it = d.item || null, dev = d.device || {};
+      music = { at: Date.now(), error: "", playing: !!d.is_playing, title: it ? String(it.name || "").slice(0, 90) : "",
+        artist: it ? String(((it.artists || [])[0] || {}).name || (it.show && it.show.name) || "").slice(0, 80) : "",
+        device: String(dev.name || "").slice(0, 60), vol: Number.isFinite(dev.volume_percent) ? dev.volume_percent : null,
+        pos: Number(d.progress_ms) || 0, dur: it ? Number(it.duration_ms) || 0 : 0 };
+    }, (e) => { music = Object.assign({}, music, { at: Date.now(), error: String(e && e.message || e).slice(0, 140) }); }).then(() => { musicBusy = false; });
+  }
+  function musicView(watch) {
+    if (!o.run || !o.musicOn || !o.musicOn()) return { on: false };
+    if (watch) refreshMusic();
+    return Object.assign({ on: true }, music);
+  }
+  const MUSIC = { play: "SPOTIFY_START_RESUME_PLAYBACK", pause: "SPOTIFY_PAUSE_PLAYBACK", next: "SPOTIFY_SKIP_TO_NEXT", prev: "SPOTIFY_SKIP_TO_PREVIOUS", vup: "SPOTIFY_SET_PLAYBACK_VOLUME", vdn: "SPOTIFY_SET_PLAYBACK_VOLUME" };
+  async function musicCmd(b) {
+    const H = o.settings() || {}, cmd = String((b && b.cmd) || "");
+    if (H.allowControls === false) return { code: 403, error: "Controls from the glasses are turned off (hud.allowControls)." };
+    if (!Object.prototype.hasOwnProperty.call(MUSIC, cmd)) return { code: 400, error: "Unknown control." };
+    if (!o.run || !o.musicOn || !o.musicOn()) return { code: 409, error: "Spotify isn't connected." };
+    let args = {};
+    if (cmd === "vup" || cmd === "vdn") { const v = Number.isFinite(music.vol) ? music.vol : 50; args = { volume_percent: Math.max(0, Math.min(100, v + (cmd === "vup" ? 10 : -10))) }; }
+    const r = await o.run(MUSIC[cmd], args, { maxTier: "yellow", source: "user" });
+    if (!r || !r.ok) return { code: 502, error: String((r && r.error) || "Spotify didn't answer.").slice(0, 160) };
+    o.log("music", "Spotify " + { play: "play", pause: "pause", next: "next track", prev: "previous track", vup: "volume up", vdn: "volume down" }[cmd] + " from the glasses web app.");
+    if (args.volume_percent != null) music.vol = args.volume_percent;
+    await new Promise((ok) => setTimeout(ok, o.musicSettleMs == null ? 600 : o.musicSettleMs)); // Spotify takes a moment to change
+    await refreshMusic(true);
+    return { code: 200, ok: true, music: musicView(false) };
+  }
+
+  function feed(opts) {
     const f = o.feed(), pings = o.pings() || [];
     f.notes = (f.notes || []).map((n) => {
       if (!n.ping) return n;
       const p = pings.find((x) => x.id === n.ping && x.status === "open");
-      return p ? Object.assign({}, n, { ask: { options: (p.options || []).slice(0, 4), confirm: needsConfirm(p) } }) : Object.assign({}, n, { ping: null });
+      return p ? Object.assign({}, n, { ask: { options: (p.options || []).slice(0, 4), confirm: needsConfirm(p), detail: String(p.detail || p.text || "").slice(0, 400) } }) : Object.assign({}, n, { ping: null });
     });
+    f.glasses = { core: core(f), today: today(f), conn: conn(), home: homeView(), music: musicView(!!(opts && opts.music)) };
     return f;
   }
   function answer(b, who) {
@@ -114,8 +241,8 @@ module.exports = function createGlassesApp(o) {
     if (req.method !== "GET" && req.method !== "HEAD") { req.resume(); return json(res, 405, { error: "Use GET." }); }
     if (p === "/glasses-app") { res.writeHead(301, Object.assign({ Location: "/glasses-app/" }, SAFE)); return res.end(); }
     let rel; try { rel = decodeURIComponent(p.slice("/glasses-app/".length)) || "index.html"; } catch (e) { return json(res, 400, { error: "Bad address." }); }
-    const root = path.resolve(o.dir), f = path.resolve(root, rel);
-    if (!f.startsWith(root + path.sep) || !TYPES[path.extname(f).toLowerCase()] || rel.split(/[\\/]/).some((s) => s.startsWith("."))) return json(res, 404, { error: "Not found" });
+    const root = path.resolve(o.dir), shared = o.shared && Object.prototype.hasOwnProperty.call(o.shared, rel) ? path.resolve(o.shared[rel]) : null, f = shared || path.resolve(root, rel);
+    if (!shared && !f.startsWith(root + path.sep) || !TYPES[path.extname(f).toLowerCase()] || rel.split(/[\\/]/).some((s) => s.startsWith("."))) return json(res, 404, { error: "Not found" });
     fs.readFile(f, (err, buf) => {
       if (err) return json(res, 404, { error: "Not found" });
       res.writeHead(200, Object.assign({ "Content-Type": TYPES[path.extname(f).toLowerCase()], "Cache-Control": "no-cache", "Content-Security-Policy": CSP }, SAFE));
@@ -131,7 +258,7 @@ module.exports = function createGlassesApp(o) {
     const c = check(req);
     if (c !== 200) { req.resume(); return json(res, c, { error: c === 429 ? "Too many wrong keys. Wait a few minutes." : "Not paired.", pair: true }); }
     used();
-    if (req.method === "GET" && p === "/glasses-app/api/feed") return json(res, 200, feed());
+    if (req.method === "GET" && p === "/glasses-app/api/feed") return json(res, 200, feed({ music: /[?&]music=1(&|$)/.test(req.url || "") }));
     if (req.method === "GET" && p === "/glasses-app/api/events") {
       res.writeHead(200, Object.assign({ "Content-Type": "text/event-stream", "Cache-Control": "no-store, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" }, SAFE));
       res.write("retry: 3000\nevent: hud\ndata: " + JSON.stringify({ v: o.feed().v }) + "\n\n");
@@ -139,6 +266,9 @@ module.exports = function createGlassesApp(o) {
       return;
     }
     if (req.method === "POST" && p === "/glasses-app/api/answer") return body(req, res, (b) => { const r = answer(b); const code = r.code; delete r.code; json(res, code, r); });
+    const later = (fn) => body(req, res, (b) => fn(b).then((r) => { const code = r.code; delete r.code; json(res, code, r); }, (e) => json(res, 500, { error: String(e && e.message || e).slice(0, 160) })));
+    if (req.method === "POST" && p === "/glasses-app/api/home") return later(homeTap);
+    if (req.method === "POST" && p === "/glasses-app/api/music") return later(musicCmd);
     req.resume(); return json(res, 404, { error: "Not found" });
   }
 

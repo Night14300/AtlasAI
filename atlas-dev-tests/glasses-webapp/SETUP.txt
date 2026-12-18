@@ -1,0 +1,31 @@
+ATLAS ON THE GLASSES AS A WEB APP: THE TEST (made-up data only)
+
+What it answers:
+  1. Is it smooth? The ring has a live sweep and glow; swipes should change the screen with no wait.
+  2. What input arrives? Arrow keys for swipes, Enter for a tap (logged on the diagnostics screen).
+  3. Can the glasses reach Atlas over Tailscale (private), or only the public internet?
+     This decides how the real version gets live data.
+
+Files: build.js (draws the Core HUD from made-up data with the real hud-render.js), template.html (the page),
+site/ (what gets served: index.html, boot.html, fonts/ with the OFL licence), serve.js (serves only site/).
+
+Steps (with Claude, at the PC):
+  1. node build.js                       (rebuilds site/index.html)
+  2. node serve.js                       (leave it running)
+  3. Share it publicly next to the existing Twilio path (needs Quinn's OK; it is only this test page):
+       tailscale funnel --bg --https=8443 --set-path=/glasses-test http://127.0.0.1:3011/glasses-test
+  4. On the phone, Meta AI app: App Settings > Apps > Web Apps > Connect Web App, then enter:
+       https://<your-pc>.ts.net:8443/glasses-test/?atlas=<your-pc>.ts.net
+     Save, then pin it. It shows at the bottom of the glasses' app grid. Open it from the glasses.
+  5. On the glasses:
+     - Watch the boot animation.
+     - Swipe up and down through the notifications, and left and right for Health.
+     - Tap to open the diagnostics screen. Read out the frames/s, the "Reach Atlas" line, and what the log shows
+       for each swipe.
+  6. Afterwards, switch the public path off:
+       tailscale funnel --https=8443 --set-path=/glasses-test off
+
+Options in the address:
+  ?boot=0    skip the boot animation
+  ?drag=1    ask for raw pinch-and-drag instead of arrow keys
+  ?atlas=    the Atlas address for the reach test. Only a no-key file is touched: /hud/boot.mp4.

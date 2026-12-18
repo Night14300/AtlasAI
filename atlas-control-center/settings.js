@@ -161,11 +161,44 @@ const DEFAULTS = {
     on: true,                     // false: every /hud address refuses
     design: "core",               // core, frame, arc or glance
     allowAnswers: true,           // approvals and questions can be answered on the glasses (Approve / Decline)
+    allowControls: true,          // the glasses web app's Home tiles and music controls work (README 93)
+    homeDevices: [],              // Home page tiles: Home Assistant entity ids (up to 8); empty = the first 6 lights, switches, locks...
     briefingMinutes: 10,          // after the facts change, Atlas rewrites the briefing at most this often (code writes it meanwhile)
     briefingMaxAgeMinutes: 60,    // an unchanged briefing is rewritten after this long
     briefingChars: 150,           // longest briefing
     maxNotes: 8,                  // notifications sent to the glasses (the rest are counted)
     watchMinutes: 10              // the HUD counts as watched this long after the app last asked; only then are feeds refreshed
+  },
+  // Atlas speaking on a Cast speaker at home (speaker.js + cast.js, README 85). Pick the speaker in the Home panel.
+  speaker: {
+    on: true,                     // false: Atlas never speaks on the speaker
+    device: "",                   // the speaker's name as it shows in Google Home (chosen in the Home panel)
+    host: "",                     // optional fixed address of the speaker, if it isn't found by name
+    volume: 0,                    // 1-100: volume for Atlas's announcements (put back afterwards); 0 = leave it as it is
+    announce: { leaveBy: true, morning: true, reminders: true }, // what Atlas says out loud on its own
+    quietStart: "22:00",          // nothing is said on its own between these times (asking in chat still works)
+    quietEnd: "07:00",
+    interruptMusic: false,        // false: if the speaker is playing something else, Atlas stays quiet there (the phone still gets it)
+    clipPort: 3009,               // the home-network port the speaker fetches Atlas's voice from
+    lanHost: ""                   // optional: this PC's home network address, if the automatic pick is wrong
+  },
+  // Leave-by alerts (leaveby.js, README 85): drive time with traffic to calendar events that have a place.
+  leaveBy: {
+    on: true,                     // needs Google Calendar and Google Maps connected in Connections
+    home: "",                     // where you leave from (an address); empty = the weather place
+    bufferMinutes: 5,             // extra time added to the drive (parking, walking in)
+    leadMinutes: 10,              // the heads-up comes this long before you need to leave
+    lookaheadHours: 4,            // events this far ahead are watched
+    checkMinutes: 15,             // how often the calendar is read again
+    maxRoutesPerDay: 40           // most drive-time lookups in a day
+  },
+  // Home Assistant (homeassistant.js, README 85). The address and token go in config.json (homeAssistantUrl,
+  // homeAssistantToken). These kinds of devices are just switched; everything else (locks, alarms, garage doors)
+  // needs your approval first.
+  homeAssistant: {
+    on: true,
+    easy: ["light", "switch", "fan", "media_player", "scene", "script", "input_boolean", "vacuum"],
+    hookToken: ""                 // set from the Home panel: lets Home Assistant ask Atlas for a briefing ("Hey Google" routines)
   },
   // Atlas's brain (brain.js, README 83): memories Atlas writes itself and the links it makes. It grows after the same
   // experiences the journal reflects on, recalls by spreading activation, and fades what isn't used (never deletes).
@@ -223,6 +256,8 @@ const DEFAULTS = {
     sensitive: ["ACL", "PERMISSION", "PERMISSIONS", "SHARED", "SHARING", "COLLABORATOR", "COLLABORATORS", "FORWARDING", "FILTER", "FILTERS", "VACATION", "IMAP", "POP", "SMIME", "CSE", "DELEGATE", "DELEGATES", "WORKSPACE", "WORKSPACES", "WEBHOOK"],
     othersArgs: "attendees?|invitees?|guests?|share_?with|collaborators?|assignees?|add_attendees", // argument names that pull other people in
     redArgValues: "TRASH|SPAM",
+    // Per service: words that are a harmless change there even if they are red elsewhere (playing music is not a transfer of money).
+    toolkitYellow: { spotify: ["START", "RESUME", "PAUSE", "SKIP", "SEEK", "SET", "TOGGLE", "TRANSFER", "ADD", "PLAY", "QUEUE", "SHUFFLE", "REPEAT", "VOLUME"] },
     untrustedRaisesYellow: true,  // a change made after reading email, invitations or the web needs approval
     trustedToolkits: ["todoist"], // reading these never counts as reading other people's content
     maxChangesPerReply: 5,        // most yellow changes in one reply

@@ -428,7 +428,7 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
       <div class="chathead">
         <select id="model" aria-label="Model"><option value="">No model</option></select>
         <div class="tgroup" role="group" aria-label="Atlas"><span class="tglabel" aria-hidden="true">Atlas</span><button class="ghost" id="persBtn" type="button" aria-expanded="false">Personality</button><button class="ghost" id="jrBtn" type="button" aria-expanded="false">Journal</button><button class="ghost" id="statesBtn" type="button" aria-expanded="false">States</button><button class="ghost" id="auBtn" type="button" aria-expanded="false">Autonomy</button><button class="ghost" id="workBtn" type="button" aria-expanded="false">Work</button></div>
-        <div class="tgroup" role="group" aria-label="Services"><span class="tglabel" aria-hidden="true">Services</span><button class="ghost" id="emailBtn" type="button" aria-expanded="false">Email</button><button class="ghost" id="connBtn" type="button" aria-expanded="false">Connections</button><button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button><button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button></div>
+        <div class="tgroup" role="group" aria-label="Services"><span class="tglabel" aria-hidden="true">Services</span><button class="ghost" id="emailBtn" type="button" aria-expanded="false">Email</button><button class="ghost" id="connBtn" type="button" aria-expanded="false">Connections</button><button class="ghost" id="weatherBtn" type="button" aria-expanded="false">Weather</button><button class="ghost" id="homeBtn" type="button" aria-expanded="false">Home</button><button class="ghost" id="morningBtn" type="button" aria-expanded="false">Morning</button></div>
         <div class="tgroup" role="group" aria-label="Setup"><span class="tglabel" aria-hidden="true">Setup</span><button class="ghost" id="modelsBtn" type="button" aria-expanded="false">Models</button><button class="ghost" id="voiceBtn" type="button" aria-expanded="false">Voice</button><button class="ghost" id="phoneBtn" type="button" aria-expanded="false">Phone</button><button class="ghost" id="notesBtn" type="button" aria-expanded="false">Notes</button><button class="ghost" id="hlBtn" type="button" aria-expanded="false">Health</button></div>
         <button class="ghost" id="clear" type="button">Clear</button>
       </div>
@@ -572,6 +572,31 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <p class="note" id="wxStatus" role="status"></p>
         </div>
         <div class="group stack"><h2>Right now</h2><pre class="persBox" id="wxText" style="max-height:none"></pre></div>
+      </div>
+
+      <div class="states" id="homePanel" hidden>
+        <div class="group stack">
+          <h2>Speaker</h2>
+          <p class="note">Atlas can talk on a speaker at home that you can cast to (Chromecast built in or Google Assistant), over your Wi-Fi. Pick it here, then try it.</p>
+          <div class="row"><label class="check" for="hmDevice">Speaker <select id="hmDevice"><option value="">None</option></select></label><button class="ghost" id="hmFind" type="button">Find speakers</button><button class="btn" id="hmTest" type="button">Test</button></div>
+          <div class="row"><label class="check" for="hmVol">Announcement volume <input id="hmVol" type="number" min="0" max="100" step="5" style="width:70px"></label><span class="note">0 keeps the speaker's own volume</span></div>
+          <div class="row"><span class="note">Say on its own:</span><label class="check"><input type="checkbox" id="hmLeave"> Leave-by alerts</label><label class="check"><input type="checkbox" id="hmMorning"> Morning summary</label><label class="check"><input type="checkbox" id="hmRem"> Reminders</label></div>
+          <div class="row"><label class="check" for="hmQs">Quiet from <input id="hmQs" type="time" style="width:120px;height:auto"></label><label class="check" for="hmQe">to <input id="hmQe" type="time" style="width:120px;height:auto"></label><label class="check"><input type="checkbox" id="hmInt"> Talk over music</label></div>
+          <p class="note" id="hmSpStatus" role="status"></p>
+        </div>
+        <div class="group stack">
+          <h2>Leave-by alerts</h2>
+          <p class="note">For calendar events with a place, Atlas checks the drive time with traffic and tells you when to leave: a heads-up first, then "time to leave", on your phone, the glasses and the speaker. Needs Google Calendar and Google Maps in Connections.</p>
+          <div class="row"><label class="check"><input type="checkbox" id="lbOn"> On</label><label class="check" for="lbHome">Leave from <input id="lbHome" type="text" placeholder="Home address (blank: weather place)" style="width:260px" maxlength="200"></label><button class="btn" id="lbSave" type="button">Save</button></div>
+          <div class="row"><label class="check" for="lbBuf">Extra minutes <input id="lbBuf" type="number" min="0" max="60" style="width:60px"></label><label class="check" for="lbLead">Heads-up minutes before <input id="lbLead" type="number" min="0" max="60" style="width:60px"></label><button class="ghost" id="lbCheck" type="button">Check now</button></div>
+          <p class="note" id="lbStatus" role="status"></p>
+          <div class="connList" id="lbList"></div>
+        </div>
+        <div class="group stack">
+          <h2>Music and home</h2>
+          <p class="note" id="hmSpotify"></p>
+          <p class="note" id="hmHa"></p>
+        </div>
       </div>
 
       <div class="states" id="morningPanel" hidden>

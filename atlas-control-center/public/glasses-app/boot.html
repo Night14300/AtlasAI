@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Atlas HUD boot animations</title>
+<style>
+html, body { margin: 0; background: #000; }
+body.sheet { background: #161616; display: flex; flex-wrap: wrap; gap: 28px; padding: 24px; font-family: 'Segoe UI', sans-serif; color: #8a8a8a; }
+.cell { display: flex; flex-direction: column; gap: 8px; font-size: 14px; cursor: pointer; }
+.cell b { color: #cfcfcf; font-weight: 600; }
+svg { display: block; background: #000; }
+</style></head>
+<body>
+<script type="text/plain" id="dash"><defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><text x="284" y="40" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#FFFFFF" text-anchor="end" letter-spacing="2.5" opacity="1">DASHBOARD</text><text x="316" y="40" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="16" font-weight="400" fill="#FF781E" text-anchor="start" letter-spacing="2.5" opacity="0.65">HEALTH</text><circle cx="300" cy="34" r="2.5" fill="#FF781E"/><path d="M155.4 87.2 A86 86 0 1 1 96.6 87.2" fill="none" stroke="#FF781E" stroke-width="2.5" stroke-linecap="round" filter="url(#g)"/><path d="M93.2 258.2 A96 96 0 0 1 42.9 120.0" fill="none" stroke="#FF781E" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/><line x1="126.0" y1="88.0" x2="126.0" y2="96.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="134.4" y1="88.4" x2="133.5" y2="96.4" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="142.6" y1="89.7" x2="141.0" y2="97.6" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="150.7" y1="91.9" x2="148.2" y2="99.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="158.5" y1="94.9" x2="155.3" y2="102.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="166.0" y1="98.7" x2="162.0" y2="105.6" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="173.0" y1="103.3" x2="168.3" y2="109.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="179.5" y1="108.5" x2="174.2" y2="114.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="185.5" y1="114.5" x2="179.5" y2="119.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="190.7" y1="121.0" x2="184.2" y2="125.7" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="195.3" y1="128.0" x2="188.4" y2="132.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="199.1" y1="135.5" x2="191.8" y2="138.7" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="202.1" y1="143.3" x2="194.5" y2="145.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="204.3" y1="151.4" x2="196.4" y2="153.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="205.6" y1="159.6" x2="197.6" y2="160.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="206.0" y1="168.0" x2="198.0" y2="168.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="205.6" y1="176.4" x2="197.6" y2="175.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="204.3" y1="184.6" x2="196.4" y2="183.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="202.1" y1="192.7" x2="194.5" y2="190.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="199.1" y1="200.5" x2="191.8" y2="197.3" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="195.3" y1="208.0" x2="188.4" y2="204.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="190.7" y1="215.0" x2="184.2" y2="210.3" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="185.5" y1="221.5" x2="179.5" y2="216.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="179.5" y1="227.5" x2="174.2" y2="221.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="173.0" y1="232.7" x2="168.3" y2="226.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="166.0" y1="237.3" x2="162.0" y2="230.4" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="158.5" y1="241.1" x2="155.3" y2="233.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="150.7" y1="244.1" x2="148.2" y2="236.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="142.6" y1="246.3" x2="141.0" y2="238.4" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="134.4" y1="247.6" x2="133.5" y2="239.6" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="126.0" y1="248.0" x2="126.0" y2="240.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="117.6" y1="247.6" x2="118.5" y2="239.6" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="109.4" y1="246.3" x2="111.0" y2="238.4" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="101.3" y1="244.1" x2="103.8" y2="236.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="93.5" y1="241.1" x2="96.7" y2="233.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="86.0" y1="237.3" x2="90.0" y2="230.4" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="79.0" y1="232.7" x2="83.7" y2="226.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="72.5" y1="227.5" x2="77.8" y2="221.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="66.5" y1="221.5" x2="72.5" y2="216.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="61.3" y1="215.0" x2="67.8" y2="210.3" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="56.7" y1="208.0" x2="63.6" y2="204.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="52.9" y1="200.5" x2="60.2" y2="197.3" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="49.9" y1="192.7" x2="57.5" y2="190.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="47.7" y1="184.6" x2="55.6" y2="183.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="46.4" y1="176.4" x2="54.4" y2="175.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="46.0" y1="168.0" x2="54.0" y2="168.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="46.4" y1="159.6" x2="54.4" y2="160.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="47.7" y1="151.4" x2="55.6" y2="153.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="49.9" y1="143.3" x2="57.5" y2="145.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="52.9" y1="135.5" x2="60.2" y2="138.7" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="56.7" y1="128.0" x2="63.6" y2="132.0" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="61.3" y1="121.0" x2="67.8" y2="125.7" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="66.5" y1="114.5" x2="72.5" y2="119.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="72.5" y1="108.5" x2="77.8" y2="114.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="79.0" y1="103.3" x2="83.7" y2="109.8" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="86.0" y1="98.7" x2="90.0" y2="105.6" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="93.5" y1="94.9" x2="96.7" y2="102.2" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="101.3" y1="91.9" x2="103.8" y2="99.5" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="109.4" y1="89.7" x2="111.0" y2="97.6" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><line x1="117.6" y1="88.4" x2="118.5" y2="96.4" stroke="#FF781E" stroke-width="1.5" opacity="0.45"/><g transform="translate(114 114) scale(1.2)"><g stroke="#FFB45A" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="6" r="5"/><path d="M10.0 -2.0 L10.0 -5.0"/><path d="M15.7 0.3 L17.8 -1.8"/><path d="M18.0 6.0 L21.0 6.0"/><path d="M15.7 11.7 L17.8 13.8"/><path d="M10.0 14.0 L10.0 17.0"/><path d="M4.3 11.7 L2.2 13.8"/><path d="M2.0 6.0 L-1.0 6.0"/><path d="M4.3 0.3 L2.2 -1.8"/></g><path stroke="#FFFFFF" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" d="M10 21 H23 A4.5 4.5 0 0 0 22 12 A6 6 0 0 0 11 13 A4 4 0 0 0 10 21 Z"/></g><text x="131" y="198" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="50" font-weight="300" fill="#FFFFFF" text-anchor="middle">48°</text><text x="250" y="140" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="64" font-weight="300" fill="#FFFFFF">2:14</text><text x="370" y="140" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="22" font-weight="400" fill="#FFB45A">PM</text><text x="252" y="172" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="18" font-weight="400" fill="#FF781E" letter-spacing="3">MON  DEC 14</text><line x1="252" y1="190" x2="560" y2="190" stroke="#FF781E" stroke-width="1" opacity="0.5" stroke-linecap="round"/><text x="252" y="216" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="17" font-weight="400" fill="#FFB45A" letter-spacing="1">PARTLY CLOUDY</text><text x="252" y="242" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="17" font-weight="400" fill="#D9DEE3" letter-spacing="1">H 52°   L 39°   RAIN 20%</text><text x="40" y="300" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="15" font-weight="400" fill="#FF781E" letter-spacing="3">BRIEFING</text><line x1="126" y1="295" x2="560" y2="295" stroke="#FF781E" stroke-width="1" opacity="0.4" stroke-linecap="round"/><text x="40" y="332" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="22" font-weight="400" fill="#FFFFFF">Next up: Design review at 3:00 PM. 1 to-do, 1</text><text x="40" y="361" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="22" font-weight="400" fill="#FFFFFF">unread email.</text><text x="40" y="446" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="15" font-weight="400" fill="#FF781E" letter-spacing="3">NOTIFICATIONS</text><text x="560" y="446" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="15" font-weight="400" fill="#FF781E" text-anchor="end">+2</text><path d="M32 464 V456 H40 M560 456 H568 V464 M568 484 V492 H560 M40 492 H32 V484" fill="none" stroke="#FF781E" stroke-width="1.5"/><g stroke="#FF781E" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"><rect x="44" y="466" width="20" height="17" rx="1.5"/><path d="M44 471 H64 M49 464 V468 M59 464 V468"/></g><text x="78" y="482" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="20" font-weight="400" fill="#FFFFFF">Design review</text><text x="556" y="482" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="15" font-weight="400" fill="#FFB45A" text-anchor="end" letter-spacing="1">3:00 PM</text><g stroke="#FF781E" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"><rect x="44" y="505" width="20" height="14" rx="1.5"/><path d="M44 506 L54 513 L64 506"/></g><text x="78" y="520" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="20" font-weight="400" fill="#FFFFFF">Dana Ruiz: Saturday plans?</text><text x="556" y="520" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="15" font-weight="400" fill="#FFB45A" text-anchor="end" letter-spacing="1">12 MIN</text><g stroke="#FF781E" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M54 540 L64 550 L54 560 L44 550 Z"/><circle cx="54" cy="550" r="3" fill="#FF781E"/></g><text x="78" y="558" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="20" font-weight="400" fill="#FFFFFF">Found a cheaper flight to Denver</text><text x="556" y="558" font-family="Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif" font-size="15" font-weight="400" fill="#FFB45A" text-anchor="end" letter-spacing="1">1 HR</text></script>
+<script>
+/* Boot animations for the Atlas glasses HUD. Everything drawn is what the 600x600 display shows; black = see-through.
+   ?v=a|b|c plays one; ?v=a&t=1.2 draws one still frame; no query shows all three looping. Click a display to replay. */
+const OR = "#FF781E", OR2 = "#FFB45A", WH = "#FFFFFF", WH2 = "#D9DEE3";
+const F = "Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif";
+const DASH = document.getElementById("dash").textContent;
+// ?live=1 (the glasses web app): no made-up dashboard at the end; the ring lands where the live dashboard ring sits and stays, so the boot fades straight into the real HUD.
+const LIVE = new URLSearchParams(location.search).get("live") === "1";
+const HOME = LIVE ? { cx: 133, cy: 171, r: 100 } : { cx: 126, cy: 168, r: 86 }; // where the ring sits on the dashboard
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const out3 = (x) => 1 - Math.pow(1 - x, 3);
+const inout = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const lerp = (a, b, k) => a + (b - a) * k;
+const f1 = (n) => n.toFixed(1);
+const polar = (cx, cy, r, deg) => { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+function arc(cx, cy, r, a0, a1, o) { o = o || {}; if (a1 - a0 <= 0.05) return "";
+  const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, Math.min(a1, a0 + 359.9)), large = (a1 - a0) > 180 ? 1 : 0;
+  return `<path d="M${f1(x0)} ${f1(y0)} A${r} ${r} 0 ${large} 1 ${f1(x1)} ${f1(y1)}" fill="none" stroke="${o.c || OR}" stroke-width="${o.sw || 2}" stroke-linecap="round" opacity="${o.op == null ? 1 : o.op}"${o.glow ? ' filter="url(#glow)"' : ""}/>`; }
+const T = (x, y, s, o) => { o = o || {};
+  return `<text x="${f1(x)}" y="${f1(y)}" font-family="${F}" font-size="${o.size || 22}" font-weight="${o.w || 400}" fill="${o.fill || WH}"` +
+    (o.anchor ? ` text-anchor="${o.anchor}"` : "") + (o.ls ? ` letter-spacing="${o.ls}"` : "") + ` opacity="${o.op == null ? 1 : o.op}"${o.glow ? ' filter="url(#glow)"' : ""}>${s}</text>`; };
+const L = (x1, y1, x2, y2, o) => { o = o || {}; return `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${o.c || OR}" stroke-width="${o.sw || 2}" stroke-linecap="round" opacity="${o.op == null ? 1 : o.op}"${o.glow ? ' filter="url(#glow)"' : ""}/>`; };
+const poly = (pts, o) => { o = o || {}; return `<polyline points="${pts.map((p) => f1(p[0]) + "," + f1(p[1])).join(" ")}" fill="none" stroke="${o.c || OR}" stroke-width="${o.sw || 2.5}" stroke-linejoin="round" stroke-linecap="round" opacity="${o.op == null ? 1 : o.op}"${o.glow ? ' filter="url(#glow)"' : ""}/>`; };
+
+// The Atlas ring, the same parts as the dashboard's: main arc (gap at the top when settled), outer accent arc, 60 ticks.
+function ring(R, o) { o = o || {}; const k = R.r / 86, gap = 20 * (R.gap || 0), op = o.op == null ? 1 : o.op; let s = "";
+  s += arc(R.cx, R.cy, R.r, gap, gap + (360 - 2 * gap) * (o.sweep == null ? 1 : o.sweep), { sw: 2.5 * Math.max(1, k * 0.9), glow: true, op });
+  if (o.outer) s += arc(R.cx, R.cy, R.r + 10 * k, 200, 200 + 100 * o.outer, { sw: 1.5, op: 0.6 * op });
+  const n = Math.floor(60 * (o.ticks || 0));
+  for (let i = 0; i < n; i++) { const a = i * 6, [x1, y1] = polar(R.cx, R.cy, R.r - 6 * k, a), [x2, y2] = polar(R.cx, R.cy, R.r - 14 * k, a); s += L(x1, y1, x2, y2, { sw: 1.5, op: 0.45 * op }); }
+  return s; }
+// Moving the ring from where the boot drew it to its home on the dashboard, then fading the dashboard in around it.
+function settle(t, t0, from) { const k = inout(seg(t, t0, t0 + 0.6));
+  return { k, R: { cx: lerp(from.cx, HOME.cx, k), cy: lerp(from.cy, HOME.cy, k), r: lerp(from.r, HOME.r, k), gap: k }, dash: seg(t, t0 + 0.45, t0 + 0.95) }; }
+const dashLayer = (op) => op > 0 && !LIVE ? `<g opacity="${op.toFixed(3)}">${DASH}</g>` : "";
+// An ECG-style trace, revealed left to right up to frac.
+function pulsePts(x, y, w, h, frac) { const shape = [[0, 0], [0.30, 0], [0.34, -0.25], [0.38, 0.2], [0.42, -1], [0.46, 0.7], [0.50, 0], [0.62, 0], [0.66, -0.3], [0.70, 0], [1, 0]];
+  const out = []; for (let i = 0; i < shape.length; i++) { const [a, b] = shape[i];
+    if (a <= frac) out.push([x + a * w, y + b * h]); else { const [pa, pb] = shape[i - 1], u = (frac - pa) / (a - pa); out.push([x + frac * w, y + lerp(pb, b, u) * h]); break; } }
+  return out; }
+function hash(n) { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
+
+/* ---------- A: Ignition. A spark, the ring sweeps round, ATLAS spells out, three system checks, then home. ---------- */
+const A = { name: "A · Ignition", end: 2.35, draw(t) { let s = ""; const C = { cx: 300, cy: 240, r: 120 }, st = settle(t, this.end, C), fade = 1 - seg(t, this.end - 0.1, this.end + 0.25);
+  if (t < 1.1) { const d = out3(seg(t, 0, 0.35)); s += `<circle cx="300" cy="${C.cy - C.r}" r="${f1(1 + 6 * d)}" fill="${WH}" filter="url(#glow2)" opacity="${f1(1 - seg(t, 0.8, 1.1))}"/>`; }
+  s += ring(st.R, { sweep: out3(seg(t, 0.25, 1.0)), ticks: seg(t, 0.55, 1.15), outer: out3(seg(t, 0.8, 1.3)), op: 1 - st.dash });
+  if (fade > 0) {
+    const p = seg(t, 0.95, 1.45); if (p > 0) s += poly(pulsePts(C.cx - 80, C.cy, 160, 34, p), { glow: true, op: fade });
+    "ATLAS".split("").forEach((ch, i) => { const a = seg(t, 1.05 + i * 0.07, 1.25 + i * 0.07); if (a > 0) s += T(300 + (i - 2) * 46, 430 - 8 * (1 - a), ch, { size: 46, w: 300, anchor: "middle", op: a * fade }); });
+    const u = out3(seg(t, 1.35, 1.65)); if (u > 0) s += L(300 - 120 * u, 448, 300 + 120 * u, 448, { sw: 1.5, op: 0.7 * fade });
+    [["CORE", "ONLINE"], ["MODEL", "READY"], ["LINK", "SECURE"]].forEach(([k, v], i) => { const t0 = 1.5 + i * 0.16, a = seg(t, t0, t0 + 0.12); if (!a) return; const y = 486 + i * 26;
+      s += T(190, y, k.slice(0, Math.ceil(k.length * a)), { size: 15, fill: OR, ls: 3, op: fade });
+      const dots = seg(t, t0 + 0.05, t0 + 0.2); if (dots) s += L(262, y - 5, 262 + 70 * dots, y - 5, { sw: 1.5, op: 0.5 * fade, c: OR });
+      if (t > t0 + 0.2) s += T(410, y, v, { size: 15, fill: WH, ls: 3, anchor: "end", op: fade }); });
+  }
+  return s + dashLayer(st.dash); } };
+
+/* ---------- B: Scan. A light bar scans down the view and leaves the frame behind; crosshairs fold into the ring; ATLAS decodes. ---------- */
+const B = { name: "B · Scan", end: 2.4, draw(t) { let s = ""; const C = { cx: 300, cy: 250, r: 110 }, st = settle(t, this.end, C), fade = 1 - seg(t, this.end - 0.1, this.end + 0.25);
+  const y = 620 * seg(t, 0, 0.8);
+  if (t < 0.95) s += L(0, y, 600, y, { c: OR2, sw: 2, glow: true, op: 1 - seg(t, 0.75, 0.95) }) + L(0, y - 8, 600, y - 8, { sw: 1, op: 0.35 * (1 - seg(t, 0.75, 0.95)) });
+  if (fade > 0) {
+    const corner = (cx, cy, dx, dy) => `<path d="M${cx} ${cy + 34 * dy} V${cy} H${cx + 34 * dx}" fill="none" stroke="${OR}" stroke-width="2.5" opacity="${fade}"/>`;
+    if (y > 14) s += corner(14, 14, 1, 1) + corner(586, 14, -1, 1);
+    if (y > 586) s += corner(14, 586, 1, -1) + corner(586, 586, -1, -1);
+    for (let ty = 70; ty <= 530; ty += 20) if (y > ty) s += L(14, ty, ty % 100 === 70 ? 26 : 20, ty, { sw: 1.5, op: 0.4 * fade }) + L(586, ty, ty % 100 === 70 ? 574 : 580, ty, { sw: 1.5, op: 0.4 * fade });
+    const grow = out3(seg(t, 0.55, 1.0)), shrink = inout(seg(t, 1.05, 1.45)), len = 150 * grow * (1 - shrink);
+    if (len > 1) s += L(C.cx - len, C.cy, C.cx + len, C.cy, { sw: 1.5, op: 0.8 }) + L(C.cx, C.cy - len, C.cx, C.cy + len, { sw: 1.5, op: 0.8 });
+    const word = "ATLAS", glyphs = "ATLSX0123456789/<>#"; let w = "";
+    if (t > 1.3) for (let i = 0; i < 5; i++) w += t > 1.45 + i * 0.1 ? word[i] : glyphs[Math.floor(hash(Math.floor(t * 24) + i * 13) * glyphs.length)];
+    if (w) s += T(C.cx, 448, w, { size: 46, w: 300, anchor: "middle", ls: 22, op: fade });
+    const n = seg(t, 2.0, 2.15); if (n) s += T(C.cx, 482, "SYSTEMS NOMINAL", { size: 15, fill: OR2, anchor: "middle", ls: 5, op: n * fade });
+  }
+  if (t > 1.05) s += ring(st.R, { sweep: out3(seg(t, 1.05, 1.6)), ticks: seg(t, 1.4, 1.9), outer: out3(seg(t, 1.6, 2.0)), op: 1 - st.dash });
+  return s + dashLayer(st.dash); } };
+
+/* ---------- C: Heartbeat. A flat line takes one beat, then curls into the ring; HEALTHY. ---------- */
+const C_ = { name: "C · Heartbeat", end: 2.45, draw(t) { let s = ""; const C = { cx: 300, cy: 260, r: 110 }, st = settle(t, this.end, C), fade = 1 - seg(t, this.end - 0.1, this.end + 0.25);
+  const N = 160, draw = out3(seg(t, 0, 0.45)), beat = seg(t, 0.4, 1.05), morph = inout(seg(t, 1.05, 1.75));
+  if (morph < 1) { const pts = [];
+    for (let i = 0; i < N; i++) { const u = i / (N - 1); if (u > draw) break; const lx = 40 + 520 * u;
+      const d = (lx - (40 + 520 * beat)) / 34; let ly = C.cy;
+      if (beat > 0 && beat < 1) ly += -46 * Math.exp(-d * d * 6) + 20 * Math.exp(-Math.pow(d - 0.45, 2) * 30) - 9 * Math.exp(-Math.pow(d + 0.9, 2) * 10);
+      const [px, py] = polar(C.cx, C.cy, C.r, 270 + 360 * u);
+      pts.push([lerp(lx, px, morph), lerp(ly, py, morph)]); }
+    s += poly(pts, { glow: true, sw: lerp(2.5, 2.8, morph) });
+  } else s += ring(st.R, { ticks: seg(t, 1.75, 2.2), outer: out3(seg(t, 1.9, 2.3)), op: 1 - st.dash });
+  if (fade > 0) { const a = seg(t, 1.6, 1.9), h = seg(t, 1.85, 2.05);
+    if (a) s += T(C.cx, C.cy + 10, "ATLAS", { size: 34, w: 300, anchor: "middle", ls: 10, op: a * fade });
+    if (h) s += T(C.cx, C.cy + 40, "HEALTHY", { size: 13, fill: OR2, anchor: "middle", ls: 5, op: h * fade }); }
+  return s + dashLayer(st.dash); } };
+
+/* ---------- The Atlas symbol (Quinn's mark): a tall diamond, a crossing rhombus, spines, and a double triangle with a core.
+   Points are in the source image's 1024 px space; sym() maps them into the ring. Each part draws on as a stroke. ---------- */
+const SYM = {
+  outerL: "M512 88 L293 493 L512 930", outerR: "M512 88 L730 493 L512 930",
+  spineT: "M512 88 L512 410", spineB: "M512 930 L512 615",
+  rhoT: "M293 493 L512 410 L730 493", rhoB: "M293 493 L512 615 L730 493",
+  tri: "M512 432 L426 570 L598 570 Z", tri2: "M512 452 L444 560 L580 560 Z", core: "M512 480 L476 544 L548 544 Z" };
+// A stroke revealed from its start to p (0..1), fading up as it draws so no line starts with a hard edge.
+const stroke = (d, p, o) => p <= 0.001 ? "" : `<path d="${d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${(1 - p).toFixed(4)}" fill="none" stroke="${o.c}" stroke-width="${o.sw}" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" opacity="${(0.3 + 0.7 * p).toFixed(3)}"/>`;
+// Where the pen is on a polyline after fraction p of its length.
+function along(pts, p) { const seglen = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seglen.push(l); tot += l; }
+  let d = p * tot; for (let i = 0; i < seglen.length; i++) { if (d <= seglen[i]) { const u = d / seglen[i]; return [lerp(pts[i][0], pts[i + 1][0], u), lerp(pts[i][1], pts[i + 1][1], u)]; } d -= seglen[i]; }
+  return pts[pts.length - 1]; }
+const OUTER_L = [[512, 88], [293, 493], [512, 930]], OUTER_R = [[512, 88], [730, 493], [512, 930]];
+// Timeline of the symbol: long, overlapping, ease-in-out windows, so it reads as one continuous draw.
+const SYM_T = { outer: [0.35, 1.3], spine: [0.85, 1.45], rho: [1.0, 1.6], tri: [1.3, 1.85], tri2: [1.42, 1.92], core: [1.6, 2.1], beat: 2.12, glow: [0.9, 2.15] };
+function sym(cx, cy, size, t, look, op) { if (op <= 0) return ""; const k = size / 842, P = (w) => inout(seg(t, w[0], w[1]));
+  const line = look.line, tri = look.tri, po = P(SYM_T.outer), ps = P(SYM_T.spine), pr = P(SYM_T.rho), pt = P(SYM_T.tri), pt2 = P(SYM_T.tri2);
+  const parts = stroke(SYM.outerL, po, { c: line, sw: 2.4 }) + stroke(SYM.outerR, po, { c: line, sw: 2.4 }) +
+    stroke(SYM.spineT, ps, { c: line, sw: 1.6 }) + stroke(SYM.spineB, ps, { c: line, sw: 1.6 }) +
+    stroke(SYM.rhoT, pr, { c: line, sw: 1.8 }) + stroke(SYM.rhoB, pr, { c: line, sw: 1.8 }) +
+    stroke(SYM.tri, pt, { c: tri, sw: 1.8 }) + stroke(SYM.tri2, pt2, { c: tri, sw: 1.2 });
+  let s = `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${k.toFixed(4)}) translate(-512 -509)" opacity="${op.toFixed(3)}">`;
+  // The glow grows in underneath as the drawing fills out, instead of switching on with each line.
+  const g = inout(seg(t, SYM_T.glow[0], SYM_T.glow[1]));
+  if (g > 0) s += `<g filter="url(#glowB)" opacity="${(0.9 * g).toFixed(3)}">${parts}</g>`;
+  s += parts;
+  // Two soft pen tips lead the outer diamond down its sides.
+  if (po > 0 && po < 1) { const a = Math.sin(Math.PI * po), r = 3.2 / k;
+    for (const pts of [OUTER_L, OUTER_R]) { const [x, y] = along(pts, po); s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${WH}" opacity="${(0.9 * a).toFixed(3)}" filter="url(#glowB)"/><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r * 0.55)}" fill="${WH}" opacity="${a.toFixed(3)}"/>`; } }
+  // The core fades up, then one soft beat.
+  const c = P(SYM_T.core), flash = Math.exp(-Math.pow((t - SYM_T.beat) / 0.2, 2));
+  if (c > 0) { const core = `<path d="${SYM.core}" fill="${look.core}" fill-opacity="${(0.3 * c + 0.4 * flash).toFixed(3)}" stroke="${look.core}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" opacity="${c.toFixed(3)}"/>`;
+    s += `<g filter="url(#glowB)" opacity="${(0.5 * c + 0.5 * flash).toFixed(3)}">${core}</g>` + core; }
+  return s + `</g>`; }
+
+/* ---------- S: the Scan frame without the scan. Brackets and edge ticks draw in, the ring sweeps, the Atlas symbol draws itself
+   inside it and its core beats once, ATLAS decodes, SYSTEMS NOMINAL, then home to the dashboard. ---------- */
+function symbolBoot(name, look) { return { name, end: 3.6, draw(t) { let s = ""; const C = { cx: 300, cy: 240, r: 116 }, st = settle(t, this.end, C), fade = 1 - seg(t, this.end - 0.1, this.end + 0.25);
+  if (fade > 0) {
+    const b = out3(seg(t, 0, 0.4)) * 34;
+    const corner = (x, y, dx, dy) => b > 0.5 ? `<path d="M${x} ${y + b * dy} V${y} H${x + b * dx}" fill="none" stroke="${OR}" stroke-width="2.5" opacity="${fade}"/>` : "";
+    s += corner(14, 14, 1, 1) + corner(586, 14, -1, 1) + corner(14, 586, 1, -1) + corner(586, 586, -1, -1);
+    for (let ty = 70; ty <= 530; ty += 20) { const a = seg(t, 0.15 + (ty - 70) / 460 * 0.35, 0.3 + (ty - 70) / 460 * 0.35); if (a) s += L(14, ty, ty % 100 === 70 ? 26 : 20, ty, { sw: 1.5, op: 0.4 * a * fade }) + L(586, ty, ty % 100 === 70 ? 574 : 580, ty, { sw: 1.5, op: 0.4 * a * fade }); }
+    const word = "ATLAS", glyphs = "ATLSX0123456789/<>#"; let w = "";
+    if (t > 1.75) for (let i = 0; i < 5; i++) w += t > 1.9 + i * 0.08 ? word[i] : glyphs[Math.floor(hash(Math.floor(t * 24) + i * 13) * glyphs.length)];
+    if (w) s += T(C.cx, 446, w, { size: 46, w: 300, anchor: "middle", ls: 22, op: fade * seg(t, 1.75, 1.9) });
+    const n = seg(t, 2.3, 2.5); if (n) s += T(C.cx, 480, "SYSTEMS NOMINAL", { size: 15, fill: OR2, anchor: "middle", ls: 5, op: n * fade });
+  }
+  s += ring(st.R, { sweep: out3(seg(t, 0.2, 0.85)), ticks: seg(t, 0.7, 1.3), outer: out3(seg(t, 1.0, 1.5)), op: LIVE ? 1 : 1 - st.dash });
+  // The symbol rides the ring home, shrinking with it, and fades before the temperature takes its place.
+  s += sym(st.R.cx, st.R.cy, 170 * st.R.r / C.r, t, look, 1 - seg(t, this.end + 0.1, this.end + 0.6));
+  return s + dashLayer(st.dash); } }; }
+const S1 = symbolBoot("S1 · Symbol: orange lines, white triangle", { line: OR, tri: WH, core: WH });
+const S2 = symbolBoot("S2 · Symbol boot (smooth)", { line: WH, tri: OR2, core: OR });
+
+const VARIANTS = { s2: S2 }, HOLD = 1.8;
+const DEFS = `<defs><filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="600" height="600"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>` +
+  `<filter id="glowS" filterUnits="userSpaceOnUse" x="-2000" y="-2000" width="5000" height="5000"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>` +
+  `<filter id="glowB" filterUnits="userSpaceOnUse" x="-2000" y="-2000" width="5000" height="5000"><feGaussianBlur stdDeviation="11"/></filter>` +
+  `<filter id="glow2" x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+function stage(v) { const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  el.setAttribute("width", 600); el.setAttribute("height", 600); el.setAttribute("viewBox", "0 0 600 600");
+  el.paint = (t) => { el.innerHTML = DEFS + `<rect width="600" height="600" fill="#000"/>` + v.draw(t); }; return el; }
+
+const q = new URLSearchParams(location.search), only = VARIANTS[q.get("v")], still = q.get("t");
+const players = [];
+if (only) { const el = stage(only); document.body.appendChild(el); if (still != null) el.paint(+still); else players.push({ v: only, el }); }
+else { document.body.className = "sheet";
+  for (const v of Object.values(VARIANTS)) { const cell = document.createElement("div"); cell.className = "cell"; const el = stage(v);
+    cell.appendChild(el); const cap = document.createElement("div"); cap.innerHTML = `<b>${v.name}</b> &nbsp; ${(v.end + 0.95).toFixed(1)} s to the dashboard &nbsp; (click to replay)`; cell.appendChild(cap);
+    document.body.appendChild(cell); const p = { v, el, start: 0 }; players.push(p); cell.onclick = () => { p.start = performance.now(); }; } }
+if (players.length) { const t0 = performance.now(); players.forEach((p) => { p.start = t0; if (only) p.el.onclick = () => { p.start = performance.now(); }; });
+  let told = false; // tell the page holding this frame when the dashboard should take over (glasses web app test)
+  (function frame(now) { for (const p of players) { const len = p.v.end + 0.95 + HOLD; let t = (now - p.start) / 1000; if (only && !told && t >= p.v.end + 0.95) { told = true; try { parent.postMessage("atlas-boot-done", "*"); } catch (e) { /* not in a frame */ } } if (t > len) { p.start = now; t = 0; } p.el.paint(t); } requestAnimationFrame(frame); })(t0); }
+</script>
+</body></html>

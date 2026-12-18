@@ -1,6 +1,6 @@
 # Atlas on the glasses as a web app: plan
 
-Status: **plan only, nothing built.** Written 2026-12-17 after the web app test. All questions in section 9 are answered. G1 and G2 done. Next: G3 (the page), after Quinn says "next".
+Status: **G1, G2 and G3 done.** Next: G4 (the Funnel path /glasses-app/, needs Quinn's OK), after Quinn says "next".
 
 ## 1. What the test showed (2026-12-17)
 
@@ -101,7 +101,8 @@ The glasses can always say No.
   - the phone's Pair web app screen and README section.
   - Tests in the sandbox cover: no data without a key, lockouts, old keys refused after a new one, red approvals refused from the glasses, nothing secret in logs.
   - **Done 2026-12-17.** glassesapp.js, server routes, phone pairing in Settings > Glasses web app (cache atlas-m-78), README 92. A placeholder page sits at public/glasses-app/index.html until G3. glassesapp_run.sh: all passed (module: page, path checks, pairing, key once, hash only, the second tap, lockouts that never lock out the real key, code expiry, re-pair, restart, unpair, start limits, switches. Server: what outside requests reach, Origin, phone pairing, feed with questions, live stream, an answer reaching Atlas, the activity log, no key in data or output). hub_srv_run passed too. **Not tested:** anything on the real glasses or over the Funnel (that's G3/G4); the second tap with a real Composio approval end to end (covered in the module test with made-up pings).
-- **G3. The page:** hud-render.js running in the browser, the Core design, swipes, live updates, boot, the offline mark. Tested in a headless browser at 600x600.
+- **G3. The page:** the design in section 10 (not hud-render.js: the page draws itself in HTML), swipes, live updates, boot, the offline mark. Tested in a headless browser at 600x600.
+  - **Done 2026-12-17.** public/glasses-app/ (index.html, app.js, boot.html, fonts), README 93. New feed data: Atlas's state (Core), today's and tomorrow's events (Today), Home Assistant tiles, Spotify now playing, connections. New glasses actions: Home taps (only devices on the page; locks, garage doors and alarms need the second tap) and Spotify controls (yellow, through the gateway, read only while the page is open). Quinn chose to commit the home work (README 85) with G3; the Android-app HUD changes (README 86) stay uncommitted. glassespage_run.sh: all passed (29 module checks, 27 on the real server driving the real page in a 600x600 browser: pairing on screen, live updates, answers, the second tap, Home taps reaching a pretend Home Assistant, music reaching a pretend Spotify, OFFLINE, unpairing). glassesapp_run, home_run and hub_srv_run passed too. **Not tested:** on the real glasses (G4), real Home Assistant (not set up yet) and real Spotify (not connected yet), holo.js speed on the glasses, the 428 second-tap path through the page with a real Composio approval (covered by the module tests).
 - **G4. Going live:** add `/glasses-app/` to the Funnel (needs your OK), install it with the phone link, and test on the glasses.
 - **G5. Clean-up:** decide about the Android app (section 9, question 4), then update the docs.
 
@@ -112,3 +113,29 @@ The glasses can always say No.
 3. **Answered 2026-12-17: approvals on the phone AND the glasses** (all of them, including email and other red actions). Section 6 is changed to match: the glasses may approve everything; red ones (outside people, code) need a second confirming tap on the glasses, and the activity log says they came from the glasses. ~~Approvals: OK to keep emails, invites, calls and code phone-only, and allow the rest on the glasses? (Recommended: yes.)~~
 4. **Answered 2026-12-17: retire it.** In G5: keep its source outside the repo, stop work on it, and decide whether the /hud/* routes it used can go. ~~The Android app: retire it, or keep it as a backup like Composio? (Recommended: keep the source outside the repo and stop working on it. The Atlas side for it, /hud/*, stays and costs nothing.)~~
 5. **Voice** ("Hey Atlas" through the glasses mic) is not part of this plan. Whether a web app on the glasses can use the microphone is unknown, so it could become a later test.
+
+## 10. HUD design (reviewed by Quinn on the glasses 2026-12-17: "looks good")
+
+Quinn's picks: pages Core, Dashboard, Today, Questions, Home, Now playing, Health. Swipe left/right for pages. Review on the glasses.
+Mock-up: atlas-dev-tests/glasses-webapp/site/design.html. It uses made-up data, is served by serve.js with ROOT_PAGE=design.html, and holo.js is copied next to it.
+
+**Everywhere**
+- **Top strip:** the page name in the centre, with seven marks under it (the current one long and glowing). Atlas's waiting questions count is top left. The clock is top right, hidden on the Dashboard because it has its own.
+- **Moving (changed by Quinn 2026-12-17):** left/right first move the brackets sideways inside the page (Home tiles, music controls). Only from the outermost item on that side do they switch page, with a small bounce at the first and last page. Single-column pages (Dashboard, Today, Questions, Health) switch straight away. Arriving on a page, the brackets start on the side you came in from, at about the same height (single-column pages keep their place). Up/down move straight up or down to the nearest item (on Home, within the same column; Quinn, 2026-12-17). Now playing is one row, so up/down do nothing there. The skipped row Quinn saw on the Dashboard was the brackets aiming at a list still scrolling; they now aim at where the row ends up. Auto-repeated keys are ignored, so one swipe is one step. Tap opens the item or acts on it.
+- **Open items:** a sheet on solid black. Left/right closes it. Up/down choose and tap acts.
+- **New things** slide in from the top for 3.5 s on any page, with an icon, a label and one line.
+- **Offline:** an "OFFLINE" mark top left, and the last data stays on screen.
+- **Pairing screen:** the 6-digit code inside a countdown ring, with where to type it on the phone.
+- **Boot:** the black pause, then the symbol animation, then Dashboard.
+- **Look:** Atlas orange #FF781E (glow), #FFB45A, white text; Barlow; black is see-through; at least 22 px for anything you read.
+
+**Pages** (in this order; Dashboard is where you start)
+1. **Core:** Atlas's real core (holo.js) in the state's colours, with the state in big letters and what Atlas is doing under it. Tap: nothing in the real version yet (the mock cycles states). Open question: holo.js is heavy (2,400 particles), so measure fps on the glasses.
+2. **Dashboard:** the current Core design, animated. The ring's ticks turn slowly and a glow sweeps round it. It shows the clock, date, weather, briefing and notifications (3 visible, scrolled, "n / total"). Tap on a notification: a question goes to Questions; an event goes to Today at that event; an email shows a short sheet; a task offers "Mark done".
+3. **Today:** a timeline for today, then tomorrow. Past events are dimmed, with a glowing NOW line. Chips: STARTS IN, LEAVE BY (filled), ONLINE (outline). Tap: a sheet with a LEAVE IN countdown ring, drive time and traffic, when Atlas will remind you, and notes.
+4. **Questions:** every open question and approval as cards. Email, calls and code are marked with a diamond and "needs a second tap". Tap opens it with its choices. On those, approving turns the button into "TAP AGAIN TO SEND", which pulses and resets after 4 s. The answer fills the button, then the card goes. When empty: "Nothing waiting".
+5. **Home:** 2x3 tiles. A tile that's on glows from the bottom to its level. Tap toggles it. Locks and the garage need a second tap ("TAP AGAIN TO UNLOCK").
+6. **Now playing:** the cover with a turning disc, the song, the artist, the speaker, a live equaliser, progress, and prev / play-pause / next / volume down / up (up/down picks a control, tap acts).
+7. **Health:** the beat ring, which fills as the next heartbeat nears, with a live pulse line, HEALTHY and the next beat. Below it scroll: current task, autonomy, connections (Atlas Hub n of 5), Composio backup, model, uptime, last action.
+
+**Needs from Atlas for G3** (all added in G3): Atlas's state and what it's doing (Core), events with times and places (Today, from leaveby/calendar rows), Home Assistant devices, Spotify now-playing and controls, and connection status. Home toggles and Spotify controls would be new glasses actions: own-data, one tap, except locks.

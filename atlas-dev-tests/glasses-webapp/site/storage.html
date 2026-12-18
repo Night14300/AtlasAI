@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=600,height=600">
+<title>Atlas storage test</title>
+<style>
+  html, body { margin: 0; background: #000; color: #fff; font: 26px/1.35 system-ui, sans-serif; width: 600px; height: 600px; overflow: hidden; }
+  main { padding: 40px 44px; }
+  h1 { margin: 0 0 18px; font-size: 30px; color: rgb(255,120,30); letter-spacing: 2px; }
+  .row { display: flex; justify-content: space-between; border-bottom: 1px solid #333; padding: 8px 0; }
+  .yes { color: rgb(255,120,30); font-weight: 700; } .no { color: #999; }
+  p { color: #bbb; font-size: 22px; margin: 18px 0 0; }
+</style></head>
+<body><main>
+<h1>STORAGE TEST</h1>
+<div id="rows"></div>
+<p id="say"></p>
+</main>
+<script>
+"use strict";
+// G1 of GLASSES_PLAN.md: does the glasses' browser keep what a page stores after the app is closed and the glasses
+// restart? Stores a random made-up id four ways, and on each open says which ones still had it. Nothing private.
+const KEY = "atlas-storage-test", now = Date.now();
+const fresh = { id: Math.random().toString(36).slice(2, 10), first: now, opens: 0 };
+const results = {};
+function get(kind) {
+  try {
+    if (kind === "localStorage") return JSON.parse(localStorage.getItem(KEY) || "null");
+    if (kind === "cookie") { const m = document.cookie.match(new RegExp(KEY + "=([^;]+)")); return m ? JSON.parse(decodeURIComponent(m[1])) : null; }
+  } catch (e) { return null; }
+  return null;
+}
+function put(kind, v) {
+  try {
+    if (kind === "localStorage") localStorage.setItem(KEY, JSON.stringify(v));
+    if (kind === "cookie") document.cookie = KEY + "=" + encodeURIComponent(JSON.stringify(v)) + "; max-age=31536000; path=/glasses-test; secure; samesite=strict";
+  } catch (e) { /* not allowed */ }
+}
+function idb(v) {
+  return new Promise((res) => {
+    try {
+      const r = indexedDB.open("atlas-storage-test", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onerror = () => res(null);
+      r.onsuccess = () => { const db = r.result, tx = db.transaction("kv", "readwrite"), st = tx.objectStore("kv"), g = st.get(KEY);
+        g.onsuccess = () => { const old = g.result || null; st.put(v, KEY); tx.oncomplete = () => res(old); };
+        g.onerror = () => res(null); };
+    } catch (e) { res(null); }
+  });
+}
+(async () => {
+  const had = { localStorage: get("localStorage"), cookie: get("cookie") };
+  const best = had.localStorage || had.cookie;
+  const rec = best ? Object.assign({}, best, { opens: (best.opens || 0) + 1, last: now }) : Object.assign({}, fresh, { opens: 1 });
+  had.indexedDB = await idb(rec);
+  const rec2 = rec.opens > 1 ? rec : (had.indexedDB ? Object.assign({}, had.indexedDB, { opens: (had.indexedDB.opens || 0) + 1, last: now }) : rec);
+  put("localStorage", rec2); put("cookie", rec2); await idb(rec2);
+  let persisted = "unknown";
+  try { if (navigator.storage && navigator.storage.persist) persisted = (await navigator.storage.persist()) ? "yes" : "no"; } catch (e) { /* ignore */ }
+  const kinds = ["localStorage", "indexedDB", "cookie"];
+  document.getElementById("rows").innerHTML = kinds.map((k) => '<div class="row"><span>' + k + '</span><span class="' + (had[k] ? "yes" : "no") + '">' + (had[k] ? "REMEMBERED" : "empty") + "</span></div>").join("") +
+    '<div class="row"><span>Kept for good</span><span>' + persisted + "</span></div>" +
+    '<div class="row"><span>Times opened</span><span class="yes">' + rec2.opens + "</span></div>";
+  document.getElementById("say").textContent = rec2.opens === 1 ? "First open. Close the app, restart the glasses, then open it again." :
+    (kinds.some((k) => had[k]) ? "It remembered. Pairing will work." : "It forgot.");
+  // Tell the PC what happened (only these yes/no flags, in the address of a request that answers 404).
+  const flag = (k) => (had[k] ? "1" : "0");
+  try { fetch("report/open-" + rec2.opens + "-ls-" + flag("localStorage") + "-idb-" + flag("indexedDB") + "-ck-" + flag("cookie") + "-persist-" + persisted, { cache: "no-store" }); } catch (e) { /* ignore */ }
+})();
+</script>
+</body></html>
