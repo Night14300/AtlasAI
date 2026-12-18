@@ -719,7 +719,9 @@ const glassesApp = require("./glassesapp")({ file: path.join(dataDir, "glasses-w
   lastReply: () => { for (let i = store.history.length - 1; i >= 0; i--) { const m = store.history[i]; if (m.role === "assistant") return { tag: m.tag || "", text: m.text, ts: m.ts }; } return null; },
   seenFeeds: () => heartbeat.seenFeeds(), hub: () => hub.view(),
   // Home and Now playing (README 93): taps go through the same Home Assistant module and the gateway, never anything else
-  home, homeOn: () => settings.get().homeAssistant.on !== false, run: (slug, args, opts) => gateway.execute(slug, args, opts), musicOn: () => connectedTo("spotify") });
+  home, homeOn: () => settings.get().homeAssistant.on !== false, run: (slug, args, opts) => gateway.execute(slug, args, opts), musicOn: () => connectedTo("spotify"),
+  // Ask (README 95): a question dictated on the glasses goes the same way as a Visor question (in chat, marked as from the glasses)
+  ask: (text, waitSeconds) => askFromGlasses({ messages: [{ role: "user", content: text }] }, { waitSeconds }).then((t) => { t = parseTag(String(t || "")).text.trim() || String(t || ""); return { text: t, speech: glasses.forSpeech(t) }; }) });
 // Everything the Autonomy panel shows, in one call: loop status, last ticks, queued approvals, ask-gate stats, connection
 // health, usage against the limits, the ping cap, and the kill switch.
 function autonomyView() {
@@ -3149,7 +3151,7 @@ function hudRoute(req, res, p) {
   }
   return err(404, "Not found");
 }
-async function askFromGlasses(b) {
+async function askFromGlasses(b, opts) {
   const q = glasses.question(b);
   if (!q.text && !q.image) return q.audio ? "I only take words, not recordings. Turn off audio input for this model in Visor." : "I didn't catch a question.";
   if (!atlasOn()) return "I'm switched off right now. Turn me on in the Atlas app's Settings.";
@@ -3181,7 +3183,7 @@ async function askFromGlasses(b) {
       if (!late) return resolve(text || (d.message === "Stopped." ? "Stopped." : "I couldn't come up with an answer to that."));
       if (text && G.lateToPhone !== false) sendPush({ title: "Atlas (your glasses question)", body: glasses.forSpeech(text).slice(0, 300), url: "/m/" });
     };
-    const timer = setTimeout(() => { late = true; resolve("I'm still working on that. I'll send the answer to your phone."); }, Math.max(3, Number(G.answerSeconds) || 14) * 1000);
+    const timer = setTimeout(() => { late = true; resolve("I'm still working on that. I'll send the answer to your phone."); }, Math.max(3, Number(opts && opts.waitSeconds) || Number(G.answerSeconds) || 14) * 1000);
     const giveUp = setTimeout(stop, 15 * 60 * 1000);
     emitTaps.add(tap);
   });

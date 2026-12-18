@@ -51,7 +51,7 @@ function fakeHA(port) {
   fs.mkdirSync(path.join(tmp, "page")); fs.writeFileSync(path.join(tmp, "page", "index.html"), "<p>page</p>");
   fs.writeFileSync(path.join(tmp, "holo-real.js"), "/* holo */");
   const NOW = new Date(2027, 2, 10, 14, 0).getTime(); let t = NOW;
-  const logs = [], acts = [], runs = []; let S = {}, health = { on: true, status: "HEALTHY", task: "Idle", step: "", beat: { running: false } }, reply = null, haOn = true, haConf = true, spOn = true;
+  const logs = [], acts = [], runs = [], asked = []; let askDelay = 0; let S = {}, health = { on: true, status: "HEALTHY", task: "Idle", step: "", beat: { running: false } }, reply = null, haOn = true, haConf = true, spOn = true;
   const day = (d, h, m) => new Date(2027, 2, 10 + d, h, m || 0).getTime();
   const seen = {
     "Calendar, next 24 hours": { toolkit: "googlecalendar", rows: [
@@ -75,6 +75,7 @@ function fakeHA(port) {
     pings: () => [], answer: () => ({ code: 200 }), addClient() {}, dropClient() {}, settings: () => S,
     lastReply: () => reply, seenFeeds: () => seen, hub: () => ({ backup: false, services: [{ name: "Todoist", mode: "hub", state: "active" }, { name: "Gmail", mode: "hub", state: "expired" }, { name: "GitHub", mode: "composio", state: "active" }] }),
     home, homeOn: () => haOn, musicOn: () => spOn, musicSettleMs: 0,
+    ask: (text, wait) => { asked.push({ text, wait }); return new Promise((ok) => setTimeout(() => ok({ text: "**Sure.** It's sunny.", speech: "Sure. It's sunny." }), askDelay)); },
     run: async (slug, args, opts) => { runs.push({ slug, args, opts }); return runRes[slug] || { ok: true, data: slug === "SPOTIFY_GET_PLAYBACK_STATE" ? { is_playing: true, progress_ms: 1000, device: { name: "Desk speaker", volume_percent: 40 }, item: { name: "Midnight Circuit", duration_ms: 238000, artists: [{ name: "The Made-Up Band" }] } } : {} }; } });
   const pg = (await call(app, "POST", "/glasses-app/api/pair/start")).json; app.pair(pg.code, "Test phone");
   const key = (await call(app, "POST", "/glasses-app/api/pair/check", { pair: pg.pair })).json.key, B = { Authorization: "Bearer " + key };
@@ -147,6 +148,23 @@ function fakeHA(port) {
   r = await call(app, "POST", "/glasses-app/api/home", { entity: "light.desk_lamp" });
   const rm = await call(app, "POST", "/glasses-app/api/music", { cmd: "pause" });
   ok("Home and music taps need the key", r.status === 401 && rm.status === 401);
+  // Ask (README 95): dictated words become a question; one at a time; answers come back with a spoken version.
+  r = await call(app, "POST", "/glasses-app/api/ask", { text: "  What's the\u0007 weather?  " });
+  ok("Ask needs the key", r.status === 401 && asked.length === 0);
+  f = await feed();
+  ok("Ask: the feed says asking and speaking are on", f.glasses.ask === true && f.glasses.speak === true);
+  r = await call(app, "POST", "/glasses-app/api/ask", { text: "  What's the\u0007 weather?  " }, B);
+  ok("Ask: the question is cleaned, sent with the wait from the settings, and the answer comes back with a spoken version", r.status === 200 && r.json.text === "**Sure.** It's sunny." && r.json.speech === "Sure. It's sunny." && asked[0].text === "What's the weather?" && asked[0].wait === 60, [r.json, asked]);
+  r = await call(app, "POST", "/glasses-app/api/ask", { text: "   " }, B);
+  const rLong = await call(app, "POST", "/glasses-app/api/ask", { text: "x".repeat(1001) }, B);
+  ok("Ask: nothing heard, or far too long, is refused", r.status === 400 && rLong.status === 413 && asked.length === 1);
+  askDelay = 300; const first = call(app, "POST", "/glasses-app/api/ask", { text: "One" }, B); await sleep(50);
+  r = await call(app, "POST", "/glasses-app/api/ask", { text: "Two" }, B);
+  ok("Ask: a second question while the first is still being answered is refused", r.status === 409 && (await first).status === 200 && asked.length === 2); askDelay = 0;
+  S.speakAnswers = false; r = await call(app, "POST", "/glasses-app/api/ask", { text: "Quietly?" }, B);
+  ok("Ask: with speaking off there's no spoken version", r.status === 200 && r.json.speech === "" && r.json.text); S.speakAnswers = true;
+  S.allowAsk = false; r = await call(app, "POST", "/glasses-app/api/ask", { text: "Hi" }, B); f = await feed();
+  ok("Ask: hud.allowAsk false turns it off", r.status === 403 && f.glasses.ask === false && asked.length === 3); delete S.allowAsk;
 
   /* ---------------- part 2: the real server and the real page ---------------- */
   phase = "page";
@@ -197,6 +215,25 @@ function fakeHA(port) {
 
     await press("ArrowLeft");
     ok("swiping left from the Dashboard opens the Core page", (await st()).page === "CORE" && (await page.textContent("#cstate")).length > 0, await st());
+    // Ask: tap the core, the text field takes focus (on the glasses that opens Meta's dictation), and finishing sends it.
+    await page.evaluate(() => { window.__said = []; window.speechSynthesis.speak = (u) => window.__said.push(u.text); });
+    ok("the Core page says tap to ask", await page.isVisible("#chint"));
+    if (process.env.GW_SHOTS) await page.screenshot({ path: path.join(process.env.GW_SHOTS, "ask-0-core.png") });
+    await press("Enter");
+    ok("a tap on the core opens Ask with the text field focused", await page.evaluate(() => document.activeElement && document.activeElement.id === "askin"));
+    await page.keyboard.press("ArrowLeft"); await sleep(400);
+    ok("swiping sideways closes it without sending anything", await page.evaluate(() => !document.querySelector("#sheet").classList.contains("open")));
+    await press("Enter");
+    if (process.env.GW_SHOTS) await page.screenshot({ path: path.join(process.env.GW_SHOTS, "ask-1-field.png") });
+    await page.keyboard.type("What is on today?"); await page.keyboard.press("Enter");
+    await page.waitForFunction(() => /ATLAS|NOT SENT|OFFLINE/.test((document.querySelector("#askst") || {}).textContent || ""), null, { timeout: 20000 }).catch(() => {});
+    ok("the question is sent and Atlas's answer shows", (await page.textContent("#askq")) === "What is on today?" && (await page.textContent("#askst")) === "ATLAS" && /Hello\./.test(await page.textContent("#askout")), [await page.textContent("#askst"), await page.textContent("#askout")]);
+    if (process.env.GW_SHOTS) await page.screenshot({ path: path.join(process.env.GW_SHOTS, "ask-2-answer.png") });
+    ok("the answer is read out without the emotion tag", await page.evaluate(() => window.__said.length === 1 && !/state:/.test(window.__said[0]) && /Hello/.test(window.__said[0])), await page.evaluate(() => window.__said));
+    const hist = ((await raw("GET", "/api/history")).json || {}).messages || [];
+    ok("the question is in the chat, marked as from the glasses", JSON.stringify(hist).indexOf("What is on today?") >= 0 && /"via":"glasses"/.test(JSON.stringify(hist)), JSON.stringify(hist).slice(0, 300));
+    await press("ArrowRight"); await press("ArrowRight"); await press("ArrowLeft");
+    ok("after closing it, sideways swipes move between pages again", (await st()).page === "CORE", await st());
     await press("ArrowRight", 3);
     ok("Questions shows the question", (await st()).page === "QUESTIONS" && /made-up run/.test(await page.textContent("#ql")), await st());
     await press("Enter");

@@ -11,6 +11,7 @@
 //   POST /glasses-app/api/answer       {ping, choice, confirm}: answer a question or approval from the glasses
 //   POST /glasses-app/api/home         {entity, confirm}: switch one of the Home page's devices (README 93)
 //   POST /glasses-app/api/music        {cmd}: Spotify play/pause/next/prev/vup/vdn from the Now playing page
+//   POST /glasses-app/api/ask          {text}: a question dictated on the glasses (README 95); waits for Atlas's answer
 // The key is long and random, stored only as a hash, and the page keeps it in the glasses' browser storage (never
 // in the address, never in a cookie). Pairing again from the phone replaces it at once. A valid key always works;
 // wrong keys and wrong codes are slowed down. Approvals that reach outside people or code (Composio's red actions,
@@ -30,6 +31,7 @@ module.exports = function createGlassesApp(o) {
   // o.seenFeeds() -> the heartbeat's feed snapshots, o.hub() -> hub.view(),
   // o.home {configured(), states(), act(entity, service), tier(domain, service)} and o.homeOn() (Home Assistant),
   // o.run(slug, args, opts) -> gateway.execute and o.musicOn() -> Spotify is connected
+  // o.ask(text, waitSeconds) -> {text, speech}: a dictated question, asked in chat like a Visor question (README 95)
   const now = () => (o.now ? o.now() : Date.now());
   let st = { key: null };
   try { st = Object.assign(st, JSON.parse(fs.readFileSync(o.file, "utf8"))); } catch (e) { /* not paired yet */ }
@@ -208,6 +210,23 @@ module.exports = function createGlassesApp(o) {
     return { code: 200, ok: true, music: musicView(false) };
   }
 
+  // Ask (README 95): words from Meta's dictation become a chat message; one question at a time from the glasses.
+  let asking = false;
+  async function ask(b) {
+    const H = o.settings() || {};
+    if (H.allowAsk === false || !o.ask) return { code: 403, error: "Asking from the glasses is turned off (hud.allowAsk in atlas-settings.json)." };
+    const text = String((b && b.text) || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!text) return { code: 400, error: "I didn't catch anything." };
+    if (text.length > 1000) return { code: 413, error: "That's too long for one question." };
+    if (asking) return { code: 409, error: "I'm still answering your last question." };
+    asking = true;
+    try {
+      const r = await o.ask(text, Math.min(300, Math.max(5, Number(H.askWaitSeconds) || 60)));
+      return { code: 200, ok: true, text: String(r.text || ""), speech: H.speakAnswers === false ? "" : String(r.speech || "").slice(0, 1200) };
+    } finally { asking = false; }
+  }
+
+  const H0 = () => o.settings() || {};
   function feed(opts) {
     const f = o.feed(), pings = o.pings() || [];
     f.notes = (f.notes || []).map((n) => {
@@ -215,7 +234,7 @@ module.exports = function createGlassesApp(o) {
       const p = pings.find((x) => x.id === n.ping && x.status === "open");
       return p ? Object.assign({}, n, { ask: { options: (p.options || []).slice(0, 4), confirm: needsConfirm(p), detail: String(p.detail || p.text || "").slice(0, 400) } }) : Object.assign({}, n, { ping: null });
     });
-    f.glasses = { core: core(f), today: today(f), conn: conn(), home: homeView(), music: musicView(!!(opts && opts.music)) };
+    f.glasses = { ask: H0().allowAsk !== false && !!o.ask, speak: H0().speakAnswers !== false, core: core(f), today: today(f), conn: conn(), home: homeView(), music: musicView(!!(opts && opts.music)) };
     return f;
   }
   function answer(b, who) {
@@ -269,6 +288,7 @@ module.exports = function createGlassesApp(o) {
     const later = (fn) => body(req, res, (b) => fn(b).then((r) => { const code = r.code; delete r.code; json(res, code, r); }, (e) => json(res, 500, { error: String(e && e.message || e).slice(0, 160) })));
     if (req.method === "POST" && p === "/glasses-app/api/home") return later(homeTap);
     if (req.method === "POST" && p === "/glasses-app/api/music") return later(musicCmd);
+    if (req.method === "POST" && p === "/glasses-app/api/ask") return later(ask);
     req.resume(); return json(res, 404, { error: "Not found" });
   }
 

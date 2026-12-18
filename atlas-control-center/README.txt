@@ -1508,3 +1508,16 @@ play, pause, skip, change the volume, search and queue songs. The glasses' Now p
  - Playing, pausing, skipping and volume need Spotify Premium, and Spotify must be open on some device (phone,
    computer or speaker). Atlas says so plainly when one is missing.
  - Sign out in Connections. To cancel it at Spotify too, remove the app at spotify.com/account/apps.
+
+95. ASK ATLAS FROM THE GLASSES
+-----------------------------
+On the glasses app's Core page, tap to ask Atlas something. A text field opens and Meta's own dictation starts (tap
+again if it doesn't). Say your question. When the dictation finishes, the question goes to Atlas. Atlas's answer shows
+on the glasses and is read out through the glasses speaker. Swipe sideways to close it.
+ - The question and answer appear in the chat like any other, marked as from the glasses. Atlas still asks before
+   anything involving code or other people, and those approvals still need the second tap.
+ - If the answer takes longer than a minute, it goes to your phone instead.
+ - There is no hands-free "Hey Atlas" on the glasses: Meta only lets web apps use the glasses microphone with an
+   ID-verified developer account. Dictation is Meta's own feature, so it works without one.
+ - Settings (atlas-settings.json, hud): allowAsk (false turns asking off), speakAnswers (false: show the answer only),
+   askWaitSeconds (default 60).

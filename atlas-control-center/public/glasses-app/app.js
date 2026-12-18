@@ -1,6 +1,7 @@
 "use strict";
 // The glasses web app's page (README 92-93, design in ../../../GLASSES_PLAN.md section 10).
 // Swipe left/right: move inside a page, and from its outermost item change page. Up/down: move. Tap: open or act.
+// Tap on the Core: ask Atlas (README 95). The text field opens Meta's own dictation; the answer shows and is read out.
 // In an open item, left/right goes back. Everything shown comes from /glasses-app/api/feed with the paired key;
 // the page itself holds no personal data. ?boot=0 skips the boot, ?fps=1 shows frames per second.
 (function () {
@@ -98,12 +99,14 @@ const t12 = (ms) => { const d = new Date(ms); return (d.getHours() % 12 || 12) +
 const ampm = (ms) => (new Date(ms).getHours() < 12 ? "AM" : "PM");
 
 page("CORE", {
-  build(el) { el.innerHTML = '<div id="stage"><canvas id="core"></canvas></div><div id="cstate"></div><div id="cdoing"></div>'; },
+  build(el) { el.innerHTML = '<div id="stage"><canvas id="core"></canvas></div><div id="cstate"></div><div id="cdoing"></div><div id="chint">TAP TO ASK</div>'; },
+  enter() { if (F.glasses && F.glasses.ask) askAtlas(); },
   render() {
     const c = (F.glasses && F.glasses.core) || { state: "calm", doing: "" };
     const col = COLORS[c.state] || OR2;
     if (window.AtlasHolo && coreId !== c.state) { try { AtlasHolo.setState(c.state); coreId = c.state; } catch (e) { /* unknown state */ } }
     $("#cstate").textContent = c.state.toUpperCase(); $("#cstate").style.color = col; $("#cstate").style.textShadow = "0 0 14px " + col; $("#cdoing").textContent = c.doing || "";
+    $("#chint").style.display = F.glasses && F.glasses.ask ? "block" : "none";
   },
 });
 const COLORS = { calm: "#FFA52D", neutral: "#FFB45A", happy: "#FFD646", excited: "#FF8C3C", curious: "#28E6D2", sad: "#6E8CFF", angry: "#FF5A3C", anxious: "#C878FF", thinking: "#4682FF", searching: "#28E6D2", speaking: "#D7EBFF", listening: "#5AC8FF", rest: "#8A7CFF", offline: "#8C8C8C" };
@@ -322,7 +325,7 @@ function place() {
   });
 }
 function openSheet(html, onEnter, onKey) { const s = $("#sheet"); s.innerHTML = html + '<div class="back">SWIPE SIDEWAYS TO GO BACK</div>'; s.classList.add("open"); sheetOn = { onEnter, onKey }; place(); }
-function closeSheet() { $("#sheet").classList.remove("open"); sheetOn = null; place(); }
+function closeSheet() { const i = $("#askin"); sheetOn = null; if (i) i.blur(); hush(); $("#sheet").classList.remove("open"); sheetOn = null; place(); }
 let toastT = 0;
 function toast(k, label, text) { $("#toast svg").outerHTML = ic(k); $("#toastk").textContent = label; $("#toastt").textContent = text; $("#toast").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => $("#toast").classList.remove("show"), 3500); }
 function badge() { const n = qs().length; $("#sbadge").innerHTML = n ? ic("atlas", OR, 18) + n : ""; }
@@ -344,6 +347,33 @@ function askSheet(n) {
     },
     (dir) => { if (armed || busy) return; c = (c + dir + opts.length) % opts.length; $$("#sheet .choice").forEach((e, j) => e.classList.toggle("sel", j === c)); });
   $$("#sheet .choice")[0].classList.add("sel");
+}
+// Ask: tap the core, speak into Meta's dictation (the text field opens it), and the question is sent when it's done.
+let askBusy = false;
+function speak(t) { try { if (!t || !window.speechSynthesis || !(F.glasses && F.glasses.speak)) return; speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } catch (e) { /* no speech on this device */ } }
+function hush() { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* */ } }
+function askAtlas() {
+  if (askBusy) return;
+  hush();
+  openSheet('<div class="lbl">ASK ATLAS</div><input id="askin" type="text" maxlength="1000" autocomplete="off" enterkeyhint="send" placeholder="Speak your question"><p id="askhelp">Speak when the dictation opens. Tap again to open it.</p><div id="askout"></div>',
+    () => { const i = $("#askin"); if (!i || askBusy) return; if (i.value.trim()) send(); else i.focus(); },
+    (dir) => { const o = $("#askout"); if (o) o.scrollTop += dir * 90; });
+  const inp = $("#askin");
+  let sent = false;
+  const send = () => {
+    const text = inp.value.trim(); if (!text || sent || !sheetOn) return; sent = true; askBusy = true; inp.blur();
+    $("#sheet").innerHTML = '<div class="lbl">YOU ASKED</div><h2 id="askq"></h2><div class="lbl thinking" id="askst">THINKING…</div><div id="askout"></div><div class="back">SWIPE SIDEWAYS TO GO BACK</div>';
+    $("#askq").textContent = text;
+    api("ask", { text }).then((r) => {
+      askBusy = false;
+      if (!sheetOn || !$("#askst")) { if (r._status === 200) toast("atlas", "ATLAS", r.text); return; }
+      if (r._status !== 200) { $("#askst").textContent = "NOT SENT"; $("#askout").textContent = r.error || "That didn't work."; return; }
+      $("#askst").textContent = "ATLAS"; $("#askst").classList.remove("thinking"); $("#askout").textContent = r.text; speak(r.speech);
+    }, () => { askBusy = false; if ($("#askst")) { $("#askst").textContent = "OFFLINE"; $("#askout").textContent = "Couldn't reach Atlas. Nothing was sent."; } });
+  };
+  inp.addEventListener("change", send);
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && inp.value.trim()) { e.preventDefault(); e.stopPropagation(); send(); } });
+  inp.focus();
 }
 function swipe(k) {
   if ($("#pair").style.display === "block") return;
@@ -383,7 +413,11 @@ function enterPage(i, dx) {
   let best = 0, d = Infinity; bs.forEach((b, j) => { if (onEdge(j) && Math.abs(b.y - y0) < d) { d = Math.abs(b.y - y0); best = j; } });
   sel[i] = best; place();
 }
-document.addEventListener("keydown", (e) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.key)) { e.preventDefault(); if (!e.repeat) swipe(e.key); } });
+document.addEventListener("keydown", (e) => {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return;
+  if (e.target && e.target.id === "askin" && (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown")) return; // the field and the dictation have these
+  e.preventDefault(); if (!e.repeat) swipe(e.key);
+});
 
 /* ---------------- showing a new feed ---------------- */
 let seenIds = null;

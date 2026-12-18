@@ -162,6 +162,9 @@ const DEFAULTS = {
     design: "core",               // core, frame, arc or glance
     allowAnswers: true,           // approvals and questions can be answered on the glasses (Approve / Decline)
     allowControls: true,          // the glasses web app's Home tiles and music controls work (README 93)
+    allowAsk: true,               // tapping the core on the glasses web app asks Atlas by Meta's dictation (README 95)
+    speakAnswers: true,           // ...and the answer is read out through the glasses speaker
+    askWaitSeconds: 60,           // how long the glasses wait for that answer before it goes to the phone instead
     homeDevices: [],              // Home page tiles: Home Assistant entity ids (up to 8); empty = the first 6 lights, switches, locks...
     briefingMinutes: 10,          // after the facts change, Atlas rewrites the briefing at most this often (code writes it meanwhile)
     briefingMaxAgeMinutes: 60,    // an unchanged briefing is rewritten after this long
