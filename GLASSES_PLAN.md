@@ -1,6 +1,6 @@
 # Atlas on the glasses as a web app: plan
 
-Status: **G1, G2 and G3 done.** Next: G4 (the Funnel path /glasses-app/, needs Quinn's OK), after Quinn says "next".
+Status: **G1-G4 done; the HUD is live on the glasses.** Next: G5 (clean-up), after Quinn says "next".
 
 ## 1. What the test showed (2026-12-17)
 
@@ -104,6 +104,7 @@ The glasses can always say No.
 - **G3. The page:** the design in section 10 (not hud-render.js: the page draws itself in HTML), swipes, live updates, boot, the offline mark. Tested in a headless browser at 600x600.
   - **Done 2026-12-17.** public/glasses-app/ (index.html, app.js, boot.html, fonts), README 93. New feed data: Atlas's state (Core), today's and tomorrow's events (Today), Home Assistant tiles, Spotify now playing, connections. New glasses actions: Home taps (only devices on the page; locks, garage doors and alarms need the second tap) and Spotify controls (yellow, through the gateway, read only while the page is open). Quinn chose to commit the home work (README 85) with G3; the Android-app HUD changes (README 86) stay uncommitted. glassespage_run.sh: all passed (29 module checks, 27 on the real server driving the real page in a 600x600 browser: pairing on screen, live updates, answers, the second tap, Home taps reaching a pretend Home Assistant, music reaching a pretend Spotify, OFFLINE, unpairing). glassesapp_run, home_run and hub_srv_run passed too. **Not tested:** on the real glasses (G4), real Home Assistant (not set up yet) and real Spotify (not connected yet), holo.js speed on the glasses, the 428 second-tap path through the page with a real Composio approval (covered by the module tests).
 - **G4. Going live:** add `/glasses-app/` to the Funnel (needs your OK), install it with the phone link, and test on the glasses.
+  - **Done 2026-12-17.** Quinn approved adding /glasses-app/ to the Funnel for good (port 8443, next to /twilio; nothing else of Atlas is on it). Checked from outside: the page, app.js, holo.js and the fonts load; api/feed without a key is 401; /api/state and /hud/feed are 404; pairing refuses other web pages (403). Quinn installed it with a temporary page (an fb-viewapp:// link built from the page's own address, so no hostname was ever in a file), paired it from the phone and used it on the glasses: "Everything looks good". The temporary install page was then deleted (not committed). To reinstall later, a phone link to `fb-viewapp://web_app_deep_link?appName=Atlas&appUrl=<the Funnel address of /glasses-app/, urlencoded>` does it. **Not reported/tested:** exact frame rate of the Core on the glasses, real Home Assistant (not set up) and real Spotify (Hub connector built in HUB_PLAN section 16, not signed in yet).
 - **G5. Clean-up:** decide about the Android app (section 9, question 4), then update the docs.
 
 ## 9. Questions for Quinn
