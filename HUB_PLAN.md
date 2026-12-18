@@ -440,3 +440,22 @@ All of it is off until Quinn switches a service in Connections. Every service st
 - **Tests:** hub_test [A] covers backup on/off, routing, restart and the kept choices. hub_srv_test covers [backup] (phone, PC, refusals, activity) and [ui]/[phone ui]. All passed.
 - **Not tested:** flipping it live on the real accounts.
 - **Not built (on purpose):** automatic fallback to Composio when a Hub call fails. A failed write might have half-happened, and an automatic switch would hide sign-outs.
+
+## 16. Spotify on the Hub (2026-12-17, Quinn chose "Atlas Hub" over a Composio auth config)
+Composio doesn't manage Spotify sign-in ("no auth config"), so Spotify needs its own developer app either way. Quinn chose
+to put it on the Hub.
+- **Built:** hub/spotify.js (OAuth authorization code with PKCE S256, no client secret; scopes user-read-playback-state,
+  user-modify-playback-state, user-read-currently-playing only; Spotify rotates refresh tokens and each new one is saved
+  to the DPAPI store) and hub/connectors/spotify.js with Composio's slugs and input names: GET_PLAYBACK_STATE,
+  GET_CURRENTLY_PLAYING_TRACK, GET_AVAILABLE_DEVICES, SEARCH_FOR_ITEM (green); START_RESUME_PLAYBACK, PAUSE_PLAYBACK,
+  SKIP_TO_NEXT, SKIP_TO_PREVIOUS, SET_PLAYBACK_VOLUME, ADD_ITEM_TO_PLAYBACK_QUEUE (yellow). Return address
+  http://127.0.0.1:<port>/api/hub/oauth/spotify (PC page, or pasted from the phone like Google). README 94.
+- **Tested:** hub_spotify_run.sh all passed (38: sign-in, refusing stray returns and missing scopes, tiers through the real
+  gateway, input checks, no device / no Premium messages, token rotation, sign-out notice, the phone flow and the
+  glasses' Now playing through the Hub). hub_run, hub_srv_run and glassespage_run passed.
+- **Not tested:** the real Spotify (needs the developer app). If the app is made under another Spotify account, Quinn's
+  Spotify account must be added under the app's User Management. Controls need Spotify Premium.
+- **What Quinn does:** developer.spotify.com > Dashboard > Create app: any name, Redirect URI exactly
+  http://127.0.0.1:3000/api/hub/oauth/spotify, tick Web API, save. Copy the Client ID. On the phone: Settings > Atlas Hub
+  > Spotify: paste the Client ID, Save, Sign in with Spotify, paste the address of the page that didn't load, then
+  Use Atlas Hub.

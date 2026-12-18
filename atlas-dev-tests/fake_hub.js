@@ -1,4 +1,5 @@
-// A fake of the outside services Atlas Hub talks to (Todoist API v1, Gmail, Google Calendar, Google Routes, Google OAuth),
+// A fake of the outside services Atlas Hub talks to (Todoist API v1, Gmail, Google Calendar, Google Routes, Google OAuth,
+// and Spotify: its PKCE sign-in, rotating refresh tokens and a pretend player with made-up songs),
 // for offline tests. Atlas Hub sends every request here when ATLAS_HUB_FAKE=http://127.0.0.1:PORT, as /<host><path>.
 // All data is made up. Every request is recorded (GET /__log); POST /__reset starts over; POST /__state merges test state.
 //   node fake_hub.js 3124        (or require it and call start(port))
@@ -6,6 +7,7 @@ const http = require("http");
 
 const TODOIST_TOKEN = "0123456789abcdef0123456789abcdef01234567";
 const MAPS_KEY = "AIzaFakeMapsKey_0123456789abcdefghij";
+const SPOTIFY_CLIENT = "0123456789abcdef0123456789abcdef";
 const GITHUB_TOKEN = "github_pat_11FAKEFAKE0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456";
 const SCOPES = {
   gmail: "https://www.googleapis.com/auth/gmail.modify",
@@ -17,6 +19,7 @@ const iso = (dayK, h, m) => { const d = new Date(); const x = new Date(d.getFull
 
 function fresh() {
   return {
+    sp: { playing: true, i: 0, vol: 40, premium: true, device: true, refresh: { "rt-sp-1": true }, access: {}, n: 1, scope: null },
     log: [], sent: [], drafts: [], codeScope: null, refreshGood: { "rt-gmail": true, "rt-cal": true }, accessGood: { "at-gmail-1": "gmail", "at-cal-1": "cal" },
     tasks: [
       { id: "6Xq1", content: "Pay the made-up water bill", description: "", due: { date: iso(0, 0).slice(0, 10), string: "today", is_recurring: false }, priority: 3, project_id: "p1", labels: [], checked: false },
@@ -80,6 +83,43 @@ function handle(req, res, body) {
   const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(obj == null ? "" : JSON.stringify(obj)); };
   const err = (code, msg) => send(code, { error: { code, message: msg, status: "ERR" } });
 
+  if (host === "accounts.spotify.com") {
+    const f = new URLSearchParams(body), sp = S.sp;
+    if (p !== "/api/token") return err(404, "no");
+    if (f.get("client_id") !== SPOTIFY_CLIENT) return send(400, { error: "invalid_client", error_description: "Invalid client" });
+    if (f.get("client_secret")) return send(400, { error: "invalid_request", error_description: "PKCE apps send no secret" });
+    if (f.get("grant_type") === "authorization_code") {
+      if (!f.get("code_verifier") || f.get("code_verifier").length < 43) return send(400, { error: "invalid_grant", error_description: "code_verifier was incorrect" });
+      if (!/\/api\/hub\/oauth\/spotify$/.test(f.get("redirect_uri") || "")) return send(400, { error: "invalid_grant", error_description: "Invalid redirect URI" });
+      if (f.get("code") !== "code-spotify") return send(400, { error: "invalid_grant", error_description: "Invalid authorization code" });
+      sp.access["at-sp-1"] = true;
+      return send(200, { access_token: "at-sp-1", token_type: "Bearer", expires_in: 3600, refresh_token: "rt-sp-1", scope: sp.scope || "user-read-playback-state user-modify-playback-state user-read-currently-playing" });
+    }
+    if (f.get("grant_type") === "refresh_token") {
+      const rt = f.get("refresh_token");
+      if (!sp.refresh[rt]) return send(400, { error: "invalid_grant", error_description: "Refresh token revoked" });
+      delete sp.refresh[rt]; const n = ++sp.n; sp.refresh["rt-sp-" + n] = true; sp.access["at-sp-" + n] = true; // Spotify rotates refresh tokens
+      return send(200, { access_token: "at-sp-" + n, token_type: "Bearer", expires_in: 3600, refresh_token: "rt-sp-" + n, scope: "user-read-playback-state user-modify-playback-state user-read-currently-playing" });
+    }
+    return send(400, { error: "unsupported_grant_type" });
+  }
+  if (host === "api.spotify.com") {
+    const sp = S.sp, at = auth.replace(/^Bearer /, "");
+    if (!sp.access[at]) return send(401, { error: { status: 401, message: "The access token expired" } });
+    const SONGS = [["Midnight Circuit", "The Made-Up Band", 238000, "4iV5W9uYEdYUVa79Axb7Rh"], ["Neon Weather", "The Made-Up Band", 201000, "1301WleyT98MSxVHPZCA6M"]];
+    const t = SONGS[sp.i % SONGS.length], dev = { id: "devdesk0001", name: "Desk speaker", type: "Speaker", is_active: true, volume_percent: sp.vol };
+    const ctl = () => { if (!sp.device) { send(404, { error: { status: 404, message: "Player command failed: No active device found", reason: "NO_ACTIVE_DEVICE" } }); return false; } if (!sp.premium) { send(403, { error: { status: 403, message: "Player command failed: Premium required", reason: "PREMIUM_REQUIRED" } }); return false; } return true; };
+    if (req.method === "GET" && (p === "/v1/me/player" || p === "/v1/me/player/currently-playing")) { if (!sp.device) { res.writeHead(204); return res.end(); } return send(200, { device: dev, is_playing: sp.playing, progress_ms: 42000, item: { name: t[0], uri: "spotify:track:" + t[3], id: t[3], type: "track", duration_ms: t[2], artists: [{ name: t[1] }], album: { name: "Made-Up Album" }, available_markets: ["US", "CA"] } }); }
+    if (req.method === "GET" && p === "/v1/me/player/devices") return send(200, { devices: sp.device ? [dev] : [] });
+    if (req.method === "GET" && p === "/v1/search") { const lim = Number(u.searchParams.get("limit")); if (lim > 10) return err(400, "Invalid limit"); return send(200, { tracks: { total: 2, items: SONGS.map((x) => ({ name: x[0], uri: "spotify:track:" + x[3], id: x[3], type: "track", artists: [{ name: x[1] }], album: { name: "Made-Up Album" }, duration_ms: x[2], available_markets: ["US"] })) } }); }
+    if (req.method === "PUT" && p === "/v1/me/player/play") { if (!ctl()) return; sp.playing = true; if (json && json.uris) sp.played = json.uris; res.writeHead(204); return res.end(); }
+    if (req.method === "PUT" && p === "/v1/me/player/pause") { if (!ctl()) return; sp.playing = false; res.writeHead(204); return res.end(); }
+    if (req.method === "POST" && p === "/v1/me/player/next") { if (!ctl()) return; sp.i++; res.writeHead(204); return res.end(); }
+    if (req.method === "POST" && p === "/v1/me/player/previous") { if (!ctl()) return; sp.i = Math.max(0, sp.i - 1); res.writeHead(204); return res.end(); }
+    if (req.method === "PUT" && p === "/v1/me/player/volume") { if (!ctl()) return; sp.vol = Number(u.searchParams.get("volume_percent")); res.writeHead(204); return res.end(); }
+    if (req.method === "POST" && p === "/v1/me/player/queue") { if (!ctl()) return; sp.queued = u.searchParams.get("uri"); res.writeHead(204); return res.end(); }
+    return err(404, "Service not found");
+  }
   if (host === "oauth2.googleapis.com") {
     const f = new URLSearchParams(body);
     if (p === "/revoke") { delete S.refreshGood[f.get("token")]; return send(200, {}); }
@@ -201,5 +241,5 @@ function start(port) {
   });
   return new Promise((r) => srv.listen(port, "127.0.0.1", () => r(srv)));
 }
-module.exports = { start, state: () => S, reset: () => { S = fresh(); }, TODOIST_TOKEN, MAPS_KEY, GITHUB_TOKEN, SCOPES };
+module.exports = { start, state: () => S, reset: () => { S = fresh(); }, TODOIST_TOKEN, MAPS_KEY, GITHUB_TOKEN, SPOTIFY_CLIENT, SCOPES };
 if (require.main === module) start(Number(process.argv[2]) || 3124).then(() => console.log("fake hub services on " + (process.argv[2] || 3124)));

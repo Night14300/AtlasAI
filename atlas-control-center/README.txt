@@ -1492,3 +1492,19 @@ animation, then opens on the Dashboard. New glasses show a pairing code first (s
    only while this page is open, at most every 10 seconds, so it doesn't use up the call limits.
  - Every tap on Home and Now playing is written to the Autonomy tab's activity list.
  - Settings: hud.allowControls false turns Home and music taps off on the glasses.
+
+94. SPOTIFY ON ATLAS HUB
+------------------------
+Spotify now connects through Atlas Hub (Composio can't sign in to Spotify by itself). Atlas can see what's playing and
+play, pause, skip, change the volume, search and queue songs. The glasses' Now playing page uses it.
+ - Setup, once: make a free app at developer.spotify.com (Dashboard > Create app, tick Web API) with the Redirect URI
+   exactly http://127.0.0.1:3000/api/hub/oauth/spotify. If someone else owns the app, add your Spotify account under
+   its User Management.
+ - Then, on the phone: Settings > Atlas Hub > Spotify. Paste the Client ID and tap Save. Tap Sign in with Spotify, log
+   in and tap Agree. The last page won't load: copy its address, paste it and tap Finish. Then tap Use Atlas Hub.
+   (On the PC: Connections > Atlas Hub > Spotify does the same, and the last page loads by itself.)
+ - Only the Client ID is needed: no secret. Atlas asks only to read what's playing and control playback; it can't see
+   your library, playlists or account.
+ - Playing, pausing, skipping and volume need Spotify Premium, and Spotify must be open on some device (phone,
+   computer or speaker). Atlas says so plainly when one is missing.
+ - Sign out in Connections. To cancel it at Spotify too, remove the app at spotify.com/account/apps.

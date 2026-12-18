@@ -32,7 +32,7 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
   ok("the server starts with the Hub", up, out.slice(-600));
   try {
     let r = await req("GET", "/api/hub");
-    ok("the control center on the PC gets the Hub view", r.status === 200 && r.json.services.length === 5 && r.json.services.every((s) => s.mode === "composio"), r.text);
+    ok("the control center on the PC gets the Hub view", r.status === 200 && r.json.services.length === 6 && r.json.services.every((s) => s.mode === "composio"), r.text);
     r = await req("GET", "/api/hub", null, { Host: "atlas-pc.example.ts.net", "X-Forwarded-For": "100.101.102.103" });
     ok("a phone or anything else over the network can't open it", r.status !== 200 && !/services/.test(r.text), r.status + " " + r.text);
     r = await req("POST", "/api/hub/secret", { name: "todoist_token", value: FAKE.TODOIST_TOKEN }, { Origin: "https://evil.example" });
@@ -77,7 +77,7 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
     ok("[phone] a test phone pairs", r.status === 200 && /^atlas_session=/.test(cookie), r.status + " " + r.text);
     const PH = Object.assign({ Cookie: cookie }, TS);
     r = await raw("GET", "/api/hub/phone", null, PH);
-    ok("[phone] the paired phone sees the five services and whether a Google client is saved, with no secrets or setup details", r.status === 200 && r.json.services.length === 5 && typeof r.json.googleClient === "boolean" && !/secretsDir|pqGroup|requirePQ|GOCSPX|rt-gmail/i.test(r.text), r.text);
+    ok("[phone] the paired phone sees the six services and whether a Google client is saved, with no secrets or setup details", r.status === 200 && r.json.services.length === 6 && typeof r.json.googleClient === "boolean" && !/secretsDir|pqGroup|requirePQ|GOCSPX|rt-gmail/i.test(r.text), r.text);
     r = await raw("GET", "/api/hub", null, PH);
     ok("[phone] the full Hub page stays PC-only, even for the paired phone", r.status === 403, r.status);
     r = await raw("POST", "/api/hub/phone/secret", { toolkit: "github", value: FAKE.GITHUB_TOKEN }, Object.assign({ Origin: "https://evil.example" }, PH));
@@ -149,7 +149,7 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
       await pg.goto("http://localhost:" + PORT + "/m/"); await sleep(1500);
       await pg.click("#gear").catch(() => {}); await pg.waitForSelector("#hubPhone .hubPhoneRow", { timeout: 8000 }).catch(() => {});
       const rows = await pg.$$eval("#hubPhone .hubPhoneRow", (els) => els.map((e) => ({ t: e.innerText, pw: !!e.querySelector("input[type=password]") })));
-      ok("[phone ui] Settings shows the backup switch, the Google client and the five services; keys in password boxes", rows.length === 7 && /Composio backup[\s\S]*Switch all to Composio/i.test(rows[0].t) && /Google client/.test(rows[1].t) && rows.filter((x) => x.pw).length === 4 && /GitHub[\s\S]*Atlas Hub/.test(rows.map((x) => x.t).join("|")), rows);
+      ok("[phone ui] Settings shows the backup switch, the Google client and the six services; keys in password boxes", rows.length === 8 && /Composio backup[\s\S]*Switch all to Composio/i.test(rows[0].t) && /Google client/.test(rows[1].t) && rows.filter((x) => x.pw).length === 4 && /GitHub[\s\S]*Atlas Hub/.test(rows.map((x) => x.t).join("|")), rows);
       const gm = await pg.$('#hubPhone [data-toolkit="gmail"] button');
       if (gm) { await gm.click(); await pg.waitForSelector('#hubPhone [data-toolkit="gmail"] .hubStep a', { timeout: 5000 }).catch(() => {}); }
       const href = await pg.$eval('#hubPhone [data-toolkit="gmail"] .hubStep a', (x) => x.href).catch(() => "");
@@ -170,7 +170,7 @@ function chromium0() { try { return require("playwright").chromium; } catch (e) 
       await p.click("#connBtn"); await p.waitForSelector("#connPanel:not([hidden])");
       await p.waitForFunction(() => document.querySelectorAll("#hubBox .connList .connRow").length === 5, null, { timeout: 10000 }).catch(() => {});
       const rows = await p.$$eval("#hubBox .connList .connRow", (rs) => rs.map((x) => x.querySelector("strong").textContent + "=" + x.querySelector(".connPill").textContent + "/" + Array.from(x.querySelectorAll("button")).map((bb) => bb.textContent).join("+")));
-      ok("[ui] the Atlas Hub section lists the five services with their sign-in state and switch", rows.length === 5 && rows.some((x) => /^Todoist=Signed in\/.*Use Composio/.test(x)) && rows.some((x) => /^Gmail=Not signed in\/Sign in with Google\+Use Composio/.test(x)), rows.join(" | "));
+      ok("[ui] the Atlas Hub section lists the six services with their sign-in state and switch", rows.length === 6 && rows.some((x) => /^Spotify=Not signed in\/Save\+Use Atlas Hub/.test(x)) && rows.some((x) => /^Todoist=Signed in\/.*Use Composio/.test(x)) && rows.some((x) => /^Gmail=Not signed in\/Sign in with Google\+Use Composio/.test(x)), rows.join(" | "));
       ok("[ui] a token box is offered for Google Maps as a password field; none for GitHub, already connected from the phone", await p.$eval("#hubBox", (h) => !Array.from(h.querySelectorAll("input")).some((i) => i.placeholder.indexOf("GitHub") >= 0) && ["Maps"].every((n) => Array.from(h.querySelectorAll("input")).some((i) => i.type === "password" && i.placeholder.indexOf(n) >= 0))));
       const rowCal = (await p.$$("#hubBox .connList .connRow"))[2];
       await (await rowCal.$("button:has-text('Use Atlas Hub')")).click();

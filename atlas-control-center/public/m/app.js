@@ -365,7 +365,8 @@
     todoist: "Todoist website (app.todoist.com, Desktop site on): Settings > Integrations > Developer > Copy API token",
     github: "GitHub: Settings > Developer settings > Personal access tokens > Fine-grained (see README 87 for permissions)",
     google_maps: "Google Cloud: APIs & Services > Credentials > your API key (restricted to the Routes API)",
-    google: "Google Cloud: Google Auth Platform > Clients > your Desktop app client"
+    google: "Google Cloud: Google Auth Platform > Clients > your Desktop app client",
+    spotify: "developer.spotify.com > Dashboard > your app > Settings > Client ID"
   };
   var HUB_STATE = { active: "Connected", expired: "Signed out; sign in again", "not connected": "Not connected" };
   function hubEl(tag, text, css) { var e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
@@ -412,15 +413,24 @@
       var row = hubCard(s.name, (HUB_STATE[s.state] || s.state) + " · runs through " + (s.mode === "hub" ? "Atlas Hub" : "Composio") + (v.backup && s.own === "hub" ? " for now (backup)" : ""));
       row.dataset.toolkit = s.toolkit;
       var btns;
-      if (s.auth === "google") {
+      if (s.auth === "google" || s.auth === "spotify") {
+        var sp = s.auth === "spotify", hasClient = sp ? v.spotifyClient : v.googleClient;
+        if (sp) { // README 94: the Spotify app's client ID (no secret: Spotify sign-in uses PKCE)
+          var cid = hubInput(v.spotifyClient ? "Paste a new client ID to replace it" : "Spotify client ID", false); row.appendChild(cid);
+          row.appendChild(hubEl("small", HUB_HELP.spotify + ". The app's Redirect URI must be exactly " + (v.spotifyRedirect || ""), "font-size:12px;color:var(--dim);overflow-wrap:anywhere"));
+        }
         btns = hubButtons(row);
-        var signIn = hubBtn(s.state === "active" ? "Sign in again" : "Sign in with Google", false, function (b) {
+        if (sp) btns.appendChild(hubBtn("Save client ID", true, function (b) {
+          if (!cid.value.trim()) { hubNote("Paste the Spotify client ID first."); return; }
+          hubCall("/api/hub/phone/secret", { toolkit: "spotify", value: cid.value }, function () { cid.value = ""; hubNote("Spotify client ID saved on the PC (encrypted). Now tap Sign in with Spotify."); }, b);
+        }));
+        var signIn = hubBtn(s.state === "active" ? "Sign in again" : sp ? "Sign in with Spotify" : "Sign in with Google", false, function (b) {
           hubCall("/api/hub/phone/connect", { toolkit: s.toolkit }, function (r) {
             b.disabled = false; if (!r || !r.url) return;
             var step = hubEl("div", "", "display:grid;gap:8px");
-            var link = document.createElement("a"); link.href = r.url; link.target = "_blank"; link.rel = "noopener"; link.className = "btn"; link.textContent = "1. Open Google sign-in"; link.style.cssText = "display:flex;align-items:center;justify-content:center;text-decoration:none";
+            var link = document.createElement("a"); link.href = r.url; link.target = "_blank"; link.rel = "noopener"; link.className = "btn"; link.textContent = sp ? "1. Open Spotify sign-in" : "1. Open Google sign-in"; link.style.cssText = "display:flex;align-items:center;justify-content:center;text-decoration:none";
             step.appendChild(link);
-            step.appendChild(hubEl("small", "2. Pick your account, tap Continue on \"Google hasn't verified this app\", and tick every box. The last page won't load: that's expected. Copy that page's whole address (starts with http://127.0.0.1) and paste it below within 10 minutes.", "font-size:12px;color:var(--dim)"));
+            step.appendChild(hubEl("small", sp ? "2. Log in to Spotify and tap Agree. The last page won't load: that's expected. Copy that page's whole address (starts with http://127.0.0.1) and paste it below within 10 minutes." : "2. Pick your account, tap Continue on \"Google hasn't verified this app\", and tick every box. The last page won't load: that's expected. Copy that page's whole address (starts with http://127.0.0.1) and paste it below within 10 minutes.", "font-size:12px;color:var(--dim)"));
             var back = hubInput("Paste the address of the page that didn't load", false); step.appendChild(back);
             var said = hubEl("small", "", "font-size:13px;overflow-wrap:anywhere");
             step.appendChild(hubBtn("3. Finish sign-in", false, function (b2) {
@@ -432,8 +442,8 @@
             step.className = "hubStep"; row.insertBefore(step, btns);
           }, b);
         });
-        signIn.disabled = !v.googleClient; btns.appendChild(signIn);
-        if (!v.googleClient) row.insertBefore(hubEl("small", "Save the Google client above first.", "font-size:12px;color:var(--dim)"), btns);
+        signIn.disabled = !hasClient; btns.appendChild(signIn);
+        if (!hasClient) row.insertBefore(hubEl("small", sp ? "Save the client ID first." : "Save the Google client above first.", "font-size:12px;color:var(--dim)"), btns);
       } else {
         var key = s.toolkit === "google_maps" ? "API key" : "token";
         var inp = hubInput(s.state === "active" ? "Paste a new " + key + " to replace it" : "Paste the " + key, true); row.appendChild(inp);

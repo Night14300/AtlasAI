@@ -3,7 +3,7 @@
   Atlas Hub: Atlas's own connectors, replacing Composio one service at a time. Tailscale is kept for the phone.
 
   One connector interface (hub/connectors/<toolkit>.js):
-    { toolkit, name, description, auth: "token" | "google" | "key", secret?, authHeaders?(secret),
+    { toolkit, name, description, auth: "token" | "google" | "spotify" | "key", secret?, authHeaders?(secret),
       actions: { SLUG: { name, description, tier: green|yellow|red, inputs (JSON schema properties), required, run(args, ctx) } } }
   Sign in, list actions, run, approval needed (the declared tier) and errors (HubError codes) all go through here.
 
@@ -19,6 +19,7 @@ const path = require("path");
 const createSecrets = require("./secrets");
 const createNet = require("./net");
 const createGoogle = require("./google");
+const createSpotify = require("./spotify");
 const { HubError } = require("./kit");
 
 // Every file in hub/connectors is a connector (see hub/CONNECTORS.md); no list to keep in step.
@@ -43,6 +44,11 @@ module.exports = function createHub(o) {
   const net = createNet({ secrets, settings: S });
   const changed = () => { if (o.onChange) o.onChange(); };
   const google = createGoogle({ secrets, net, redirectUri: () => "http://127.0.0.1:" + o.port() + "/api/hub/oauth/google", onChange: changed });
+  const spotify = createSpotify({ secrets, net, redirectUri: () => "http://127.0.0.1:" + o.port() + "/api/hub/oauth/spotify", onChange: changed });
+  // Services that sign in through a browser (OAuth with PKCE) rather than a pasted token: their own helper keeps the tokens.
+  const OAUTH = { google: { state: (tk) => google.state(tk), token: (tk) => google.token(tk), forget: (tk) => google.forget(tk), start: (tk) => google.start(tk), disconnect: (tk) => google.disconnect(tk) },
+    spotify: { state: () => spotify.state(), token: () => spotify.token(), forget: () => spotify.forget(), start: () => spotify.start(), disconnect: () => spotify.disconnect() } };
+  const oauth = (c) => OAUTH[c.auth] || null;
   const expired = new Set(); // token and key services whose secret was refused
 
   // The backup switch (README 91) sends every service through Composio without forgetting each one's own choice:
@@ -54,17 +60,17 @@ module.exports = function createHub(o) {
   const handles = (slug) => { const c = connectorOf(slug); return !!(c && owns(c.toolkit)); };
 
   function authState(c) {
-    if (c.auth === "google") return google.state(c.toolkit);
+    if (oauth(c)) return oauth(c).state(c.toolkit);
     if (!secrets.has(c.secret)) return "not connected";
     return expired.has(c.toolkit) ? "expired" : "active";
   }
   function ctxFor(c) {
     return {
       name: c.name, net, scrub: net.scrub,
-      markExpired: () => { if (c.auth !== "google") { expired.add(c.toolkit); changed(); } },
-      reauth: c.auth === "google" ? () => google.forget(c.toolkit) : null,
+      markExpired: () => { if (!oauth(c)) { expired.add(c.toolkit); changed(); } },
+      reauth: oauth(c) ? () => oauth(c).forget(c.toolkit) : null,
       authHeaders: async () => {
-        if (c.auth === "google") return { Authorization: "Bearer " + await google.token(c.toolkit) };
+        if (oauth(c)) return { Authorization: "Bearer " + await oauth(c).token(c.toolkit) };
         const v = await secrets.get(c.secret);
         if (!v) throw new HubError("not connected", "no_connection");
         return c.authHeaders(v);
@@ -107,12 +113,12 @@ module.exports = function createHub(o) {
     if (st0 === "not connected") return fail(c.name + " isn't connected for Atlas yet. Connect it in the Connections panel.", false, "no_connection");
     try {
       const data = await c.actions[slug].run(args || {}, ctxFor(c));
-      if (c.auth !== "google" && expired.delete(c.toolkit)) changed();
+      if (!oauth(c) && expired.delete(c.toolkit)) changed();
       if (st.told && st.told[c.toolkit]) { delete st.told[c.toolkit]; save(); } // signed in again and working
       return ok(data == null ? {} : data);
     } catch (e) {
       // Sign-in problems come from the Google helper as plain errors with a code; they mean the same as a HubError's.
-      if (!(e instanceof HubError) && e && e.code === "network") return fail("Couldn't reach Google's sign-in service. Try again in a minute.", true, "network");
+      if (!(e instanceof HubError) && e && e.code === "network") return fail("Couldn't reach " + (c.auth === "spotify" ? "Spotify" : "Google") + "'s sign-in service. Try again in a minute.", true, "network");
       if (e instanceof HubError || (e && (e.code === "auth_expired" || e.code === "no_connection"))) {
         if (e.code === "auth_expired") { signedOut(c); return fail("The sign-in for " + c.name + " has expired or was refused. Reconnect it in the Connections panel.", false, "auth_expired"); }
         if (e.code === "no_connection") return fail(c.name + " isn't connected for Atlas yet. Connect it in the Connections panel.", false, "no_connection");
@@ -144,7 +150,7 @@ module.exports = function createHub(o) {
   /* ---- the Connections page (control center on the PC only; the routes check that) ---- */
   function view() {
     return {
-      backup: !!st.backup, requirePQ: !!S().requirePQ, pq: net.pq(), pqGroup: net.PQ_GROUP, googleClient: google.hasClient(), secretsDir: "%LOCALAPPDATA%\\AtlasHub\\secrets",
+      backup: !!st.backup, requirePQ: !!S().requirePQ, pq: net.pq(), pqGroup: net.PQ_GROUP, googleClient: google.hasClient(), spotifyClient: spotify.hasClient(), spotifyRedirect: "http://127.0.0.1:" + o.port() + "/api/hub/oauth/spotify", secretsDir: "%LOCALAPPDATA%\\AtlasHub\\secrets",
       services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, secret: c.secret || null, mode: mode(c.toolkit), own: own(c.toolkit), state: authState(c),
         actions: Object.keys(c.actions).map((s) => ({ slug: s, name: c.actions[s].name, tier: c.actions[s].tier })) }))
     };
@@ -156,7 +162,7 @@ module.exports = function createHub(o) {
   }
   function setBackup(on) { st.backup = !!on; save(); changed(); }
   // Paste-in secrets. Only these names, never read back out.
-  const SETTABLE = { todoist_token: /^[A-Za-z0-9]{20,100}$/, github_token: /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/, google_client_id: /^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/, google_client_secret: /^[A-Za-z0-9._-]{8,200}$/, google_maps_key: /^[A-Za-z0-9_-]{20,100}$/ };
+  const SETTABLE = { todoist_token: /^[A-Za-z0-9]{20,100}$/, github_token: /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/, google_client_id: /^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/, google_client_secret: /^[A-Za-z0-9._-]{8,200}$/, google_maps_key: /^[A-Za-z0-9_-]{20,100}$/, spotify_client_id: /^[a-f0-9]{32}$/ };
   async function setSecret(name, value) {
     const re = SETTABLE[name]; if (!re) throw new Error("Unknown setting.");
     const v = String(value || "").trim();
@@ -167,15 +173,15 @@ module.exports = function createHub(o) {
   }
   async function disconnect(tk) {
     const c = BY_TOOLKIT.get(tk); if (!c) throw new Error("Unknown service.");
-    if (c.auth === "google") await google.disconnect(tk); else { secrets.remove(c.secret); expired.delete(tk); changed(); }
+    if (oauth(c)) await oauth(c).disconnect(tk); else { secrets.remove(c.secret); expired.delete(tk); changed(); }
   }
   // Start a sign-in. Google: a link to open. Token or key services: say what to paste.
   async function connect(tk) {
     const c = BY_TOOLKIT.get(tk); if (!c) throw new Error("Unknown service.");
-    if (c.auth === "google") return { url: await google.start(tk) };
+    if (oauth(c)) return { url: await oauth(c).start(tk) };
     return { paste: c.secret };
   }
 
   return { owns, mode, handles, connectorOf, rawTool, validate, run, search, connections, info, listTools, anyActive, view, setMode, setBackup, backup: () => !!st.backup, setSecret, disconnect, connect,
-    finishGoogle: (q) => google.finish(q), toolkits: () => CONNECTORS.map((c) => c.toolkit), pq: net.pq, scrub: net.scrub, secrets };
+    finishGoogle: (q) => google.finish(q), finishSpotify: (q) => spotify.finish(q), toolkits: () => CONNECTORS.map((c) => c.toolkit), pq: net.pq, scrub: net.scrub, secrets };
 };

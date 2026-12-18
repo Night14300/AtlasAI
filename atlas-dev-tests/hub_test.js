@@ -42,7 +42,7 @@ async function signIn(tk, code) {
   /* ================= Phase A: the connector framework ================= */
   phase = "A";
   let v = hub.view();
-  ok("five services, all on Composio until switched", v.services.length === 5 && v.services.every((s) => s.mode === "composio"), v.services.map((s) => s.toolkit + ":" + s.mode));
+  ok("six services (Spotify since README 94), all on Composio until switched", v.services.length === 6 && v.services.every((s) => s.mode === "composio"), v.services.map((s) => s.toolkit + ":" + s.mode));
   ok("with everything on Composio, Todoist still runs through Composio", (await gw.execute("TODOIST_FILTER_TASKS", { query: "today" })).ok && composioExecs().some((e) => e.exec === "TODOIST_FILTER_TASKS") && fakeHits(/todoist/) === 0);
   let threw = null; try { await hub.setSecret("todoist_token", "not a token!"); } catch (e) { threw = e.message; }
   ok("a pasted value that doesn't look like a token is refused", !!threw && !hub.secrets.has("todoist_token"), threw);

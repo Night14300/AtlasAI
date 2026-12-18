@@ -48,19 +48,23 @@
         s.actions.forEach(function (a) { det.appendChild(el("small", null, a.name + ": " + (TIER[a.tier] || a.tier))); });
         info.appendChild(det);
         if ((s.auth === "token" || s.auth === "key") && s.secret && s.state !== "active") info.appendChild(secretRow(s.secret, PASTE[s.secret] || s.name + " token"));
+        if (s.auth === "spotify") { // README 94: a Spotify developer app's client ID (PKCE, no secret)
+          info.appendChild(el("small", null, (v.spotifyClient ? "Client ID saved. " : "First make an app at developer.spotify.com (Dashboard > Create app, Web API) with this Redirect URI: ") + v.spotifyRedirect + (v.spotifyClient ? "" : " Then paste its Client ID here:")));
+          if (s.state !== "active") info.appendChild(secretRow("spotify_client_id", v.spotifyClient ? "Paste a new Spotify client ID to replace it" : "Spotify client ID (32 letters and numbers)"));
+        }
         var st = STATE[s.state] || [s.state, ""];
         right.appendChild(el("span", "connPill " + st[1], st[0]));
-        if (s.auth === "google" && s.state !== "active") right.appendChild(btn("Sign in with Google", function (b) {
+        if ((s.auth === "google" || (s.auth === "spotify" && v.spotifyClient)) && s.state !== "active") right.appendChild(btn(s.auth === "spotify" ? "Sign in with Spotify" : "Sign in with Google", function (b) {
           var w = null; try { w = window.open("", "_blank"); } catch (e) { w = null; }
           b.disabled = true;
           A.api("/api/hub/connect", { body: { toolkit: s.toolkit } }).then(function (r) {
             b.disabled = false;
             if (w && !w.closed) { try { w.opener = null; w.location.href = r.url; } catch (e) { w = null; } }
             if (!w) window.location.assign(r.url);
-            status.textContent = "Finish signing in on Google's page, then press Check again here.";
+            status.textContent = "Finish signing in on " + (s.auth === "spotify" ? "Spotify" : "Google") + "'s page, then press Check again here.";
           }).catch(function (e) { b.disabled = false; if (w) try { w.close(); } catch (x) { /* ignore */ } status.textContent = e.message; });
         }));
-        if (s.state !== "not connected") right.appendChild(btn("Sign out", function () { if (window.confirm("Sign " + s.name + " out of Atlas Hub? Atlas forgets its sign-in" + (s.auth === "google" ? " and asks Google to cancel it." : "."))) post("/api/hub/disconnect", { toolkit: s.toolkit }, "Signing out..."); }));
+        if (s.state !== "not connected") right.appendChild(btn("Sign out", function () { if (window.confirm("Sign " + s.name + " out of Atlas Hub? Atlas forgets its sign-in" + (s.auth === "google" ? " and asks Google to cancel it." : s.auth === "spotify" ? ". To cancel it at Spotify too, remove the app at spotify.com/account/apps." : "."))) post("/api/hub/disconnect", { toolkit: s.toolkit }, "Signing out..."); }));
         var sw = btn(s.own === "hub" ? "Use Composio" : "Use Atlas Hub", function () { post("/api/hub/mode", { toolkit: s.toolkit, mode: s.own === "hub" ? "composio" : "hub" }, "Switching..."); });
         sw.disabled = !!v.backup; if (v.backup) sw.title = "Turn the Composio backup off first."; right.appendChild(sw);
         row.appendChild(info); row.appendChild(right); list.appendChild(row);

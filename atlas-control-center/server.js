@@ -3930,8 +3930,8 @@ const server = http.createServer((req, res) => {
   // useless without the PKCE verifier that never leaves the PC). Disconnecting and the full /api/hub stay PC-only.
   if (p === "/api/hub/phone" || p.startsWith("/api/hub/phone/")) {
     if (!authed) return json(res, 401, { error: "Not paired" });
-    const KEYS = { todoist: ["todoist_token"], github: ["github_token"], google_maps: ["google_maps_key"], google: ["google_client_id", "google_client_secret"] };
-    const phoneView = () => { const v = hub.view(); return { googleClient: v.googleClient, backup: v.backup, services: v.services.map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, auth: s.auth, mode: s.mode, own: s.own, state: s.state })) }; };
+    const KEYS = { todoist: ["todoist_token"], github: ["github_token"], google_maps: ["google_maps_key"], google: ["google_client_id", "google_client_secret"], spotify: ["spotify_client_id"] };
+    const phoneView = () => { const v = hub.view(); return { googleClient: v.googleClient, spotifyClient: v.spotifyClient, spotifyRedirect: v.spotifyRedirect, backup: v.backup, services: v.services.map((s) => ({ toolkit: s.toolkit, name: s.name, about: s.about, auth: s.auth, mode: s.mode, own: s.own, state: s.state })) }; };
     if (req.method === "GET" && p === "/api/hub/phone") return json(res, 200, phoneView());
     if (req.method === "POST" && ["/api/hub/phone/secret", "/api/hub/phone/mode", "/api/hub/phone/backup", "/api/hub/phone/connect", "/api/hub/phone/finish"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
       try {
@@ -3942,21 +3942,23 @@ const server = http.createServer((req, res) => {
           const vals = list.map((n) => String((b.values || {})[n] || (list.length === 1 ? b.value : "") || "").trim());
           if (vals.some((v) => !v)) throw new Error("Paste " + (list.length > 1 ? "both values" : "the key") + " first.");
           for (let i = 0; i < list.length; i++) await hub.setSecret(list[i], vals[i]);
-          activity.log("hub", "A new " + name + " " + (tk === "google" ? "ID and secret were" : tk === "google_maps" ? "key was" : "token was") + " saved from " + who + ".");
+          activity.log("hub", "A new " + name + " " + (tk === "google" ? "ID and secret were" : tk === "spotify" ? "client ID was" : tk === "google_maps" ? "key was" : "token was") + " saved from " + who + ".");
         } else if (p === "/api/hub/phone/backup") {
           hubBackup(b.on, who);
         } else if (p === "/api/hub/phone/mode") {
           hub.setMode(tk, String(b.mode || ""));
           activity.log("hub", name + " now runs through " + (b.mode === "hub" ? "Atlas Hub" : "Composio") + " (switched from " + who + ").");
         } else if (p === "/api/hub/phone/connect") {
-          if (!hub.info(tk) || hub.view().services.find((s) => s.toolkit === tk).auth !== "google") throw new Error("Only Gmail and Calendar sign in with Google.");
+          const au = hub.info(tk) ? hub.view().services.find((s) => s.toolkit === tk).auth : "";
+          if (au !== "google" && au !== "spotify") throw new Error("Only Gmail, Calendar and Spotify sign in through a web page.");
           return json(res, 200, Object.assign({ ok: true }, await hub.connect(tk)));
         } else {
           let raw = String(b.url || "").trim(); if (/^(?:127\.0\.0\.1|localhost)[:/]/i.test(raw)) raw = "http://" + raw; // some browsers copy it without http://
           let u; try { u = new URL(raw); } catch (e) { throw new Error("That isn't the page address. Copy the whole address of the page that didn't load."); }
-          if (u.pathname !== "/api/hub/oauth/google" || !u.searchParams.get("state")) throw new Error("That isn't the address Google sent you to. It starts with http://127.0.0.1 and has /api/hub/oauth/google in it.");
-          const done = await hub.finishGoogle(Object.fromEntries(u.searchParams));
-          activity.log("hub", (hub.info(done) || {}).name + " was signed in to Google from " + who + ".");
+          const isSp = u.pathname === "/api/hub/oauth/spotify";
+          if ((u.pathname !== "/api/hub/oauth/google" && !isSp) || !u.searchParams.get("state")) throw new Error("That isn't the address Google or Spotify sent you to. It starts with http://127.0.0.1 and has /api/hub/oauth/ in it.");
+          const done = await (isSp ? hub.finishSpotify : hub.finishGoogle)(Object.fromEntries(u.searchParams));
+          activity.log("hub", (hub.info(done) || {}).name + " was signed in" + (isSp ? "" : " to Google") + " from " + who + ".");
         }
         json(res, 200, Object.assign({ ok: true }, phoneView()));
       } catch (e) { json(res, 400, { error: hub.scrub(e.message) }); }
@@ -3967,10 +3969,10 @@ const server = http.createServer((req, res) => {
   // sends the browser back to 127.0.0.1 after sign-in.
   if (p === "/api/hub" || p.startsWith("/api/hub/")) {
     if (!local) return json(res, 403, { error: "Atlas Hub can only be set up from the control center on the PC." });
-    if (req.method === "GET" && p === "/api/hub/oauth/google") {
+    if (req.method === "GET" && (p === "/api/hub/oauth/google" || p === "/api/hub/oauth/spotify")) {
       const q = Object.fromEntries(new URL(req.url, "http://x").searchParams);
       const page = (title, text) => send(res, 200, "<!doctype html><meta charset=utf-8><title>Atlas Hub</title><body style=\"font:16px system-ui;background:#0b0b0d;color:#eee;padding:40px\"><h2>" + title + "</h2><p>" + String(text).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;" }[c])) + "</p><p>You can close this tab and go back to Connections.</p>", "text/html; charset=utf-8");
-      return hub.finishGoogle(q).then((tk) => page("Signed in", (hub.info(tk) || {}).name + " is connected to Atlas Hub."), (e) => page("Not signed in", e.message));
+      return (p.endsWith("/spotify") ? hub.finishSpotify : hub.finishGoogle)(q).then((tk) => page("Signed in", (hub.info(tk) || {}).name + " is connected to Atlas Hub."), (e) => page("Not signed in", e.message));
     }
     if (req.method === "GET" && p === "/api/hub") return json(res, 200, hub.view());
     if (req.method === "POST" && ["/api/hub/mode", "/api/hub/backup", "/api/hub/secret", "/api/hub/connect", "/api/hub/disconnect"].indexOf(p) >= 0) return readBody(req, res, async (b) => {
