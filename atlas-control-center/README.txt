@@ -1521,3 +1521,14 @@ on the glasses and is read out through the glasses speaker. Swipe sideways to cl
    ID-verified developer account. Dictation is Meta's own feature, so it works without one.
  - Settings (atlas-settings.json, hud): allowAsk (false turns asking off), speakAnswers (false: show the answer only),
    askWaitSeconds (default 60).
+
+96. ATLAS'S OWN VOICE ON THE GLASSES
+------------------------------------
+Answers you ask for on the glasses (section 95) are now read in Atlas's own voice, the same one the phone uses
+(ElevenLabs if it's set up, otherwise the voice on your PC), instead of the glasses' built-in voice.
+ - The answer is spoken a sentence or two at a time, so it starts quickly.
+ - If Atlas's voice isn't available (for example the voice on the PC isn't running), the glasses' own voice reads the
+   answer instead, so you always hear it.
+ - Only the last answer can be spoken this way: the glasses can't be used to make Atlas's voice say anything else.
+ - ElevenLabs counts these characters like any other speech.
+ - Settings (atlas-settings.json, hud): atlasVoice false goes back to the glasses' voice; speakAnswers false is silent.

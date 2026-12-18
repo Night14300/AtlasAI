@@ -12,6 +12,7 @@
 //   POST /glasses-app/api/home         {entity, confirm}: switch one of the Home page's devices (README 93)
 //   POST /glasses-app/api/music        {cmd}: Spotify play/pause/next/prev/vup/vdn from the Now playing page
 //   POST /glasses-app/api/ask          {text}: a question dictated on the glasses (README 95); waits for Atlas's answer
+//   POST /glasses-app/api/voice        {text}: one piece of that answer as a WAV in Atlas's voice (README 96)
 // The key is long and random, stored only as a hash, and the page keeps it in the glasses' browser storage (never
 // in the address, never in a cookie). Pairing again from the phone replaces it at once. A valid key always works;
 // wrong keys and wrong codes are slowed down. Approvals that reach outside people or code (Composio's red actions,
@@ -21,7 +22,7 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 const PAIR_MS = 5 * 60 * 1000, WINDOW = 5 * 60 * 1000, MAX_BAD = 10, MAX_PENDING = 5, MAX_STARTS = 30;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ttf": "font/ttf", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8" };
-const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 const SAFE = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "SAMEORIGIN" };
 
 module.exports = function createGlassesApp(o) {
@@ -32,6 +33,7 @@ module.exports = function createGlassesApp(o) {
   // o.home {configured(), states(), act(entity, service), tier(domain, service)} and o.homeOn() (Home Assistant),
   // o.run(slug, args, opts) -> gateway.execute and o.musicOn() -> Spotify is connected
   // o.ask(text, waitSeconds) -> {text, speech}: a dictated question, asked in chat like a Visor question (README 95)
+  // o.voice(text) -> {wav}: Atlas's voice for a piece of that answer (README 96)
   const now = () => (o.now ? o.now() : Date.now());
   let st = { key: null };
   try { st = Object.assign(st, JSON.parse(fs.readFileSync(o.file, "utf8"))); } catch (e) { /* not paired yet */ }
@@ -211,7 +213,7 @@ module.exports = function createGlassesApp(o) {
   }
 
   // Ask (README 95): words from Meta's dictation become a chat message; one question at a time from the glasses.
-  let asking = false;
+  let asking = false, lastSpeech = "", lastSpeechAt = 0;
   async function ask(b) {
     const H = o.settings() || {};
     if (H.allowAsk === false || !o.ask) return { code: 403, error: "Asking from the glasses is turned off (hud.allowAsk in atlas-settings.json)." };
@@ -222,10 +224,22 @@ module.exports = function createGlassesApp(o) {
     asking = true;
     try {
       const r = await o.ask(text, Math.min(300, Math.max(5, Number(H.askWaitSeconds) || 60)));
-      return { code: 200, ok: true, text: String(r.text || ""), speech: H.speakAnswers === false ? "" : String(r.speech || "").slice(0, 1200) };
+      const speech = H.speakAnswers === false ? "" : String(r.speech || "").slice(0, 1200);
+      lastSpeech = speech; lastSpeechAt = now();
+      return { code: 200, ok: true, text: String(r.text || ""), speech };
     } finally { asking = false; }
   }
 
+  // Atlas's voice only reads the last answer, so the key can't be used to make it say anything else.
+  async function voiceClip(b) {
+    const H = o.settings() || {};
+    if (H.atlasVoice === false || H.speakAnswers === false || !o.voice) return { code: 403, error: "Atlas's voice is off for the glasses." };
+    const text = String((b && b.text) || "").replace(/\s+/g, " ").trim();
+    const norm = (x) => x.replace(/\s+/g, " ").trim();
+    if (!text || text.length > 600 || !lastSpeech || now() - lastSpeechAt > 10 * 60 * 1000 || norm(lastSpeech).indexOf(text) < 0) return { code: 400, error: "That isn't part of the last answer." };
+    try { const r = await o.voice(text); return { code: 200, wav: r.wav }; }
+    catch (e) { return { code: e && e.code === 429 ? 429 : 503, error: "Atlas's voice isn't available." }; }
+  }
   const H0 = () => o.settings() || {};
   function feed(opts) {
     const f = o.feed(), pings = o.pings() || [];
@@ -234,7 +248,7 @@ module.exports = function createGlassesApp(o) {
       const p = pings.find((x) => x.id === n.ping && x.status === "open");
       return p ? Object.assign({}, n, { ask: { options: (p.options || []).slice(0, 4), confirm: needsConfirm(p), detail: String(p.detail || p.text || "").slice(0, 400) } }) : Object.assign({}, n, { ping: null });
     });
-    f.glasses = { ask: H0().allowAsk !== false && !!o.ask, speak: H0().speakAnswers !== false, core: core(f), today: today(f), conn: conn(), home: homeView(), music: musicView(!!(opts && opts.music)) };
+    f.glasses = { ask: H0().allowAsk !== false && !!o.ask, speak: H0().speakAnswers !== false, voice: H0().atlasVoice !== false && !!o.voice, core: core(f), today: today(f), conn: conn(), home: homeView(), music: musicView(!!(opts && opts.music)) };
     return f;
   }
   function answer(b, who) {
@@ -289,6 +303,10 @@ module.exports = function createGlassesApp(o) {
     if (req.method === "POST" && p === "/glasses-app/api/home") return later(homeTap);
     if (req.method === "POST" && p === "/glasses-app/api/music") return later(musicCmd);
     if (req.method === "POST" && p === "/glasses-app/api/ask") return later(ask);
+    if (req.method === "POST" && p === "/glasses-app/api/voice") return body(req, res, (b) => voiceClip(b).then((r) => {
+      if (r.code !== 200) return json(res, r.code, { error: r.error });
+      res.writeHead(200, Object.assign({ "Content-Type": "audio/wav", "Content-Length": r.wav.length, "Cache-Control": "no-store" }, SAFE)); res.end(r.wav);
+    }));
     req.resume(); return json(res, 404, { error: "Not found" });
   }
 

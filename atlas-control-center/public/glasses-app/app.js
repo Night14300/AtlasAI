@@ -1,7 +1,8 @@
 "use strict";
 // The glasses web app's page (README 92-93, design in ../../../GLASSES_PLAN.md section 10).
 // Swipe left/right: move inside a page, and from its outermost item change page. Up/down: move. Tap: open or act.
-// Tap on the Core: ask Atlas (README 95). The text field opens Meta's own dictation; the answer shows and is read out.
+// Tap on the Core: ask Atlas (README 95). The text field opens Meta's own dictation; the answer shows and is read out
+// in Atlas's own voice (README 96), or the glasses' voice if that can't play.
 // In an open item, left/right goes back. Everything shown comes from /glasses-app/api/feed with the paired key;
 // the page itself holds no personal data. ?boot=0 skips the boot, ?fps=1 shows frames per second.
 (function () {
@@ -350,8 +351,42 @@ function askSheet(n) {
 }
 // Ask: tap the core, speak into Meta's dictation (the text field opens it), and the question is sent when it's done.
 let askBusy = false;
-function speak(t) { try { if (!t || !window.speechSynthesis || !(F.glasses && F.glasses.speak)) return; speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } catch (e) { /* no speech on this device */ } }
-function hush() { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* */ } }
+// The answer is read in Atlas's own voice (README 96): a piece at a time, the next one fetched while one plays.
+// If Atlas's voice can't be had or the glasses won't play it, the rest is read in the glasses' own voice.
+let sayGen = 0, sayAudio = null;
+function glassesVoice(t) { try { if (!t || !window.speechSynthesis) return; speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } catch (e) { /* no speech on this device */ } }
+function pieces(text) {
+  const parts = String(text || "").replace(/\s+/g, " ").trim().match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [];
+  const out = []; let cur = "";
+  parts.forEach((p) => { cur = (cur + " " + p.trim()).trim(); if (cur.length >= 60) { out.push(cur); cur = ""; } });
+  if (cur) { if (out.length && cur.length < 20) out[out.length - 1] += " " + cur; else out.push(cur); }
+  return out.map((x) => x.slice(0, 600));
+}
+function clip(t) {
+  return fetch("api/voice", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ text: t }), cache: "no-store" })
+    .then((r) => { if (!r.ok) throw new Error("voice " + r.status); return r.blob(); }).then((b) => URL.createObjectURL(b));
+}
+function speak(t) {
+  if (!t || !(F.glasses && F.glasses.speak)) return;
+  const gen = ++sayGen;
+  if (!F.glasses.voice) return glassesVoice(t);
+  const list = pieces(t); let i = 0, next = clip(list[0]);
+  let fell = false;
+  const fallback = () => { if (gen !== sayGen || fell) return; fell = true; glassesVoice(list.slice(i).join(" ")); };
+  const step = () => {
+    if (gen !== sayGen || i >= list.length) return;
+    const cur = next; next = i + 1 < list.length ? clip(list[i + 1]) : null; if (next) next.catch(() => {});
+    cur.then((url) => {
+      if (gen !== sayGen) return URL.revokeObjectURL(url);
+      const a = sayAudio = new Audio(url);
+      a.onended = () => { URL.revokeObjectURL(url); i++; step(); };
+      a.onerror = () => { URL.revokeObjectURL(url); fallback(); };
+      return a.play();
+    }).catch(fallback);
+  };
+  step();
+}
+function hush() { sayGen++; try { if (sayAudio) sayAudio.pause(); } catch (e) { /* */ } sayAudio = null; try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* */ } }
 function askAtlas() {
   if (askBusy) return;
   hush();

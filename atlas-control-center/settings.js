@@ -164,6 +164,7 @@ const DEFAULTS = {
     allowControls: true,          // the glasses web app's Home tiles and music controls work (README 93)
     allowAsk: true,               // tapping the core on the glasses web app asks Atlas by Meta's dictation (README 95)
     speakAnswers: true,           // ...and the answer is read out through the glasses speaker
+    atlasVoice: true,             // ...in Atlas's own voice (Kokoro or ElevenLabs, as on the phone); false = the glasses' voice
     askWaitSeconds: 60,           // how long the glasses wait for that answer before it goes to the phone instead
     homeDevices: [],              // Home page tiles: Home Assistant entity ids (up to 8); empty = the first 6 lights, switches, locks...
     briefingMinutes: 10,          // after the facts change, Atlas rewrites the briefing at most this often (code writes it meanwhile)

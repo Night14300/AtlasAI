@@ -721,6 +721,8 @@ const glassesApp = require("./glassesapp")({ file: path.join(dataDir, "glasses-w
   // Home and Now playing (README 93): taps go through the same Home Assistant module and the gateway, never anything else
   home, homeOn: () => settings.get().homeAssistant.on !== false, run: (slug, args, opts) => gateway.execute(slug, args, opts), musicOn: () => connectedTo("spotify"),
   // Ask (README 95): a question dictated on the glasses goes the same way as a Visor question (in chat, marked as from the glasses)
+  // ...and its answer read in Atlas's own voice (README 96): the same voice and speed as the phone
+  voice: (text) => voice.say(voice.clean(text), store.settings.voice || cfg.voice, store.settings.voiceSpeed || cfg.voiceSpeed || 1, null, null),
   ask: (text, waitSeconds) => askFromGlasses({ messages: [{ role: "user", content: text }] }, { waitSeconds }).then((t) => { t = parseTag(String(t || "")).text.trim() || String(t || ""); return { text: t, speech: glasses.forSpeech(t) }; }) });
 // Everything the Autonomy panel shows, in one call: loop status, last ticks, queued approvals, ask-gate stats, connection
 // health, usage against the limits, the ping cap, and the kill switch.

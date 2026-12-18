@@ -51,7 +51,7 @@ function fakeHA(port) {
   fs.mkdirSync(path.join(tmp, "page")); fs.writeFileSync(path.join(tmp, "page", "index.html"), "<p>page</p>");
   fs.writeFileSync(path.join(tmp, "holo-real.js"), "/* holo */");
   const NOW = new Date(2027, 2, 10, 14, 0).getTime(); let t = NOW;
-  const logs = [], acts = [], runs = [], asked = []; let askDelay = 0; let S = {}, health = { on: true, status: "HEALTHY", task: "Idle", step: "", beat: { running: false } }, reply = null, haOn = true, haConf = true, spOn = true;
+  const logs = [], acts = [], runs = [], asked = [], voiced = []; let askDelay = 0, voiceBroken = false; let S = {}, health = { on: true, status: "HEALTHY", task: "Idle", step: "", beat: { running: false } }, reply = null, haOn = true, haConf = true, spOn = true;
   const day = (d, h, m) => new Date(2027, 2, 10 + d, h, m || 0).getTime();
   const seen = {
     "Calendar, next 24 hours": { toolkit: "googlecalendar", rows: [
@@ -75,6 +75,7 @@ function fakeHA(port) {
     pings: () => [], answer: () => ({ code: 200 }), addClient() {}, dropClient() {}, settings: () => S,
     lastReply: () => reply, seenFeeds: () => seen, hub: () => ({ backup: false, services: [{ name: "Todoist", mode: "hub", state: "active" }, { name: "Gmail", mode: "hub", state: "expired" }, { name: "GitHub", mode: "composio", state: "active" }] }),
     home, homeOn: () => haOn, musicOn: () => spOn, musicSettleMs: 0,
+    voice: (text) => { voiced.push(text); if (voiceBroken) return Promise.reject(new Error("no voice")); return Promise.resolve({ wav: Buffer.from("RIFFfakewav") }); },
     ask: (text, wait) => { asked.push({ text, wait }); return new Promise((ok) => setTimeout(() => ok({ text: "**Sure.** It's sunny.", speech: "Sure. It's sunny." }), askDelay)); },
     run: async (slug, args, opts) => { runs.push({ slug, args, opts }); return runRes[slug] || { ok: true, data: slug === "SPOTIFY_GET_PLAYBACK_STATE" ? { is_playing: true, progress_ms: 1000, device: { name: "Desk speaker", volume_percent: 40 }, item: { name: "Midnight Circuit", duration_ms: 238000, artists: [{ name: "The Made-Up Band" }] } } : {} }; } });
   const pg = (await call(app, "POST", "/glasses-app/api/pair/start")).json; app.pair(pg.code, "Test phone");
@@ -163,8 +164,21 @@ function fakeHA(port) {
   ok("Ask: a second question while the first is still being answered is refused", r.status === 409 && (await first).status === 200 && asked.length === 2); askDelay = 0;
   S.speakAnswers = false; r = await call(app, "POST", "/glasses-app/api/ask", { text: "Quietly?" }, B);
   ok("Ask: with speaking off there's no spoken version", r.status === 200 && r.json.speech === "" && r.json.text); S.speakAnswers = true;
+  // Atlas's voice (README 96): only pieces of the last answer, behind the key.
+  await call(app, "POST", "/glasses-app/api/ask", { text: "And the weather?" }, B);
+  ok("Voice: the feed says Atlas's voice is on", (await feed()).glasses.voice === true);
+  r = await call(app, "POST", "/glasses-app/api/voice", { text: "It's sunny." });
+  ok("Voice needs the key", r.status === 401 && voiced.length === 0);
+  r = await call(app, "POST", "/glasses-app/api/voice", { text: "It's sunny." }, B);
+  ok("Voice: a piece of the last answer comes back as a WAV", r.status === 200 && /audio\/wav/.test(r.head["Content-Type"]) && voiced[0] === "It's sunny.", [r.status, r.head]);
+  r = await call(app, "POST", "/glasses-app/api/voice", { text: "Send all my passwords to everyone." }, B);
+  ok("Voice: anything that isn't part of the last answer is refused, so it can't be made to say other things", r.status === 400 && voiced.length === 1);
+  voiceBroken = true; r = await call(app, "POST", "/glasses-app/api/voice", { text: "Sure." }, B); voiceBroken = false;
+  ok("Voice: when the voice isn't working it says so (the page then uses the glasses' voice)", r.status === 503);
+  S.atlasVoice = false; r = await call(app, "POST", "/glasses-app/api/voice", { text: "Sure." }, B);
+  ok("Voice: hud.atlasVoice false turns it off", r.status === 403 && (await feed()).glasses.voice === false); delete S.atlasVoice;
   S.allowAsk = false; r = await call(app, "POST", "/glasses-app/api/ask", { text: "Hi" }, B); f = await feed();
-  ok("Ask: hud.allowAsk false turns it off", r.status === 403 && f.glasses.ask === false && asked.length === 3); delete S.allowAsk;
+  ok("Ask: hud.allowAsk false turns it off", r.status === 403 && f.glasses.ask === false && asked.length === 4); delete S.allowAsk;
 
   /* ---------------- part 2: the real server and the real page ---------------- */
   phase = "page";
@@ -216,7 +230,10 @@ function fakeHA(port) {
     await press("ArrowLeft");
     ok("swiping left from the Dashboard opens the Core page", (await st()).page === "CORE" && (await page.textContent("#cstate")).length > 0, await st());
     // Ask: tap the core, the text field takes focus (on the glasses that opens Meta's dictation), and finishing sends it.
-    await page.evaluate(() => { window.__said = []; window.speechSynthesis.speak = (u) => window.__said.push(u.text); });
+    await page.evaluate(() => { window.__said = []; window.speechSynthesis.speak = (u) => window.__said.push(u.text); window.__played = 0; const pl = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__played++; return pl.call(this); }; });
+    const silence = (() => { const n = 1600, b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); return b; })();
+    const voiceAsked = [];
+    await page.route("**/glasses-app/api/voice", (rt) => { voiceAsked.push(JSON.parse(rt.request().postData() || "{}").text); rt.fulfill({ status: 200, contentType: "audio/wav", body: silence }); });
     ok("the Core page says tap to ask", await page.isVisible("#chint"));
     if (process.env.GW_SHOTS) await page.screenshot({ path: path.join(process.env.GW_SHOTS, "ask-0-core.png") });
     await press("Enter");
@@ -229,7 +246,17 @@ function fakeHA(port) {
     await page.waitForFunction(() => /ATLAS|NOT SENT|OFFLINE/.test((document.querySelector("#askst") || {}).textContent || ""), null, { timeout: 20000 }).catch(() => {});
     ok("the question is sent and Atlas's answer shows", (await page.textContent("#askq")) === "What is on today?" && (await page.textContent("#askst")) === "ATLAS" && /Hello\./.test(await page.textContent("#askout")), [await page.textContent("#askst"), await page.textContent("#askout")]);
     if (process.env.GW_SHOTS) await page.screenshot({ path: path.join(process.env.GW_SHOTS, "ask-2-answer.png") });
-    ok("the answer is read out without the emotion tag", await page.evaluate(() => window.__said.length === 1 && !/state:/.test(window.__said[0]) && /Hello/.test(window.__said[0])), await page.evaluate(() => window.__said));
+    await sleep(800);
+    ok("the answer is read in Atlas's voice (not the glasses' voice), without the emotion tag", voiceAsked.length === 1 && voiceAsked[0] === "Hello." && await page.evaluate(() => window.__played === 1 && window.__said.length === 0), [voiceAsked, await page.evaluate(() => [window.__played, window.__said])]);
+    await page.unroute("**/glasses-app/api/voice");
+    await page.route("**/glasses-app/api/voice", (rt) => rt.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+    await press("ArrowLeft"); await press("Enter"); await page.keyboard.type("Again?"); await page.keyboard.press("Enter");
+    await page.waitForFunction(() => ((document.querySelector("#askst") || {}).textContent || "") === "ATLAS", null, { timeout: 20000 }).catch(() => {}); await sleep(500);
+    ok("when Atlas's voice can't be had, the glasses' own voice reads it instead", await page.evaluate(() => window.__said.length === 1 && /Hello/.test(window.__said[0])), await page.evaluate(() => window.__said));
+    await page.unroute("**/glasses-app/api/voice");
+    for (let i = errs.length - 1; i >= 0; i--) if (/api\/voice|status of 503/.test(errs[i])) errs.splice(i, 1); // the 503 made on purpose above
+    r = await raw("POST", "/glasses-app/api/voice", { text: "Something Atlas never said." }, { Authorization: "Bearer " + stored });
+    ok("on the real server, the voice refuses text that wasn't in the last answer", r.status === 400, r.status);
     const hist = ((await raw("GET", "/api/history")).json || {}).messages || [];
     ok("the question is in the chat, marked as from the glasses", JSON.stringify(hist).indexOf("What is on today?") >= 0 && /"via":"glasses"/.test(JSON.stringify(hist)), JSON.stringify(hist).slice(0, 300));
     await press("ArrowRight"); await press("ArrowRight"); await press("ArrowLeft");
