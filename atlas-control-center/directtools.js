@@ -112,7 +112,9 @@ function evEnd(e) { const s = e.end || {}; return s.dateTime ? new Date(s.dateTi
 const allDayEv = (e) => !!(e.start && e.start.date && !e.start.dateTime);
 function eventLine(e, i) {
   const st = evStart(e), en = evEnd(e);
-  const time = allDayEv(e) ? say(st, { weekday: "long", month: "long" }) + ", all day" : say(st, { weekday: "long", month: "long" }) + ", " + clock(st) + (en && !isNaN(en) ? " to " + clock(en) : "");
+  // An all-day event's end date is the day after its last day; one lasting several days shows its whole span.
+  const lastDay = allDayEv(e) && en && !isNaN(en) ? addDays(en, -1) : null;
+  const time = allDayEv(e) ? (lastDay && lastDay > st ? say(st, { weekday: "long", month: "long" }) + " to " + say(lastDay, { weekday: "long", month: "long" }) + ", all day" : say(st, { weekday: "long", month: "long" }) + ", all day") : say(st, { weekday: "long", month: "long" }) + ", " + clock(st) + (en && !isNaN(en) ? " to " + clock(en) : "");
   return (i + 1) + ". " + time + ": " + short(e.summary || "(no title)", 120) + (e.location ? " (at " + short(e.location, 80) + ")" : "") + " [id " + e.id + "]";
 }
 
