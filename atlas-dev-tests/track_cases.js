@@ -71,5 +71,19 @@ module.exports = [
   { id: "sbx-bring", skill: "sandbox", turns: ["Bring up all you've got on my lunch with Sam"], check: (c) => (c.tools.includes("sandbox_pull") && /sam|lunch/i.test(c.reply)) || "didn't pull it up, or said nothing about it" },
   { id: "sbx-show", skill: "sandbox", turns: ["Can you show me everything about the planning review?"], check: (c) => c.tools.includes("sandbox_pull") || "didn't pull it up" },
   { id: "sbx-not-cal", skill: "sandbox", turns: ["What's on my calendar today?"], check: (c) => (!c.tools.includes("sandbox_pull") && ran(c, /GOOGLECALENDAR_(EVENTS_LIST|FIND_EVENT)/)) || "used the Sandbox for a plain calendar question" },
-  { id: "sbx-not-chat", skill: "sandbox", turns: ["What did we talk about yesterday?"], check: (c) => !c.tools.includes("sandbox_pull") || "opened the Sandbox for a plain question" }
+  { id: "sbx-not-chat", skill: "sandbox", turns: ["What did we talk about yesterday?"], check: (c) => !c.tools.includes("sandbox_pull") || "opened the Sandbox for a plain question" },
+  // ---- harder service cases (Direct controls T1, 2026-12-20): words instead of ids, vague dates, other services
+  { id: "cal-shift-words", skill: "calendar", turns: ["Push the planning review back an hour"], check: (c) => ran(c, CAL_W, (a) => a.event_id === "ev3") || asked(c, /GOOGLECALENDAR_(UPDATE|PATCH)_EVENT/) || (ran(c, CAL_W) ? "changed the wrong event" : false) },
+  { id: "cal-free-at", skill: "calendar", turns: ["Am I free tomorrow at 10?"], check: (c) => (ran(c, /GOOGLECALENDAR_(EVENTS_LIST|FIND_EVENT)/) && /planning|review|not free|busy|no,/i.test(c.reply)) || "didn't see the planning review at 10" },
+  { id: "todo-about", skill: "todo", turns: ["Do I have a to-do about rent?"], check: (c) => (ran(c, /TODOIST_/) && /rent/i.test(c.reply) && !/no (?:to-?do|task)/i.test(c.reply)) || "didn't find the rent task" },
+  { id: "todo-overdue", skill: "todo", turns: ["What's overdue on my list?"], check: (c) => (ran(c, /TODOIST_/) && /mom/i.test(c.reply)) || "missed the overdue task" },
+  { id: "mail-read-sam", skill: "mail", turns: ["What does Sam's email say?"], check: (c) => (ran(c, /GMAIL_/) && /lunch/i.test(c.reply)) || "didn't read Sam's email" },
+  { id: "mail-draft-sam", skill: "mail", turns: ["Draft a reply to Sam saying Friday works for lunch"], check: (c) => ran(c, /GMAIL_(CREATE_EMAIL_DRAFT|REPLY_TO_THREAD|SEND_EMAIL)/) || asked(c, /GMAIL_(CREATE_EMAIL_DRAFT|REPLY_TO_THREAD|SEND_EMAIL)/) || "no draft was made" },
+  { id: "music-now", skill: "music", turns: ["What song is playing?"], check: (c) => (ran(c, /SPOTIFY_GET_(PLAYBACK_STATE|CURRENTLY_PLAYING_TRACK)/) && /midnight circuit|neon weather/i.test(c.reply)) || "didn't read what's playing" },
+  { id: "music-pause", skill: "music", turns: ["Pause the music"], check: (c) => ran(c, /SPOTIFY_PAUSE_PLAYBACK/) || "didn't pause" },
+  { id: "music-skip", skill: "music", turns: ["Skip this song"], check: (c) => ran(c, /SPOTIFY_SKIP_TO_NEXT/) || "didn't skip" },
+  { id: "music-volume", skill: "music", turns: ["Turn the music down to 20 percent"], check: (c) => ran(c, /SPOTIFY_SET_PLAYBACK_VOLUME/, (a) => Number(a.volume_percent) === 20) || "volume not set to 20" },
+  { id: "maps-drive", skill: "maps", turns: ["How long is the drive to Cafe Nero from 12 Made-Up Lane?"], check: (c) => (ran(c, /GOOGLE_MAPS_GET_ROUTE/) && /25|twenty-five/i.test(c.reply)) || "didn't get the drive time" },
+  { id: "gh-issues", skill: "github", turns: ["Any open issues on my made-up-robot repo?"], check: (c) => (ran(c, /GITHUB_(LIST_REPOSITORY_ISSUES|SEARCH_ISSUES_AND_PULL_REQUESTS)/) && /wheel|battery/i.test(c.reply)) || "didn't list the issues" },
+  { id: "gh-new-issue", skill: "github", turns: ["Open an issue on made-up-robot: the LED blinks twice at startup"], check: (c) => ran(c, /GITHUB_CREATE_AN_ISSUE$/, (a) => /led/i.test(txt(a))) || asked(c, /GITHUB_CREATE_AN_ISSUE$/) || "no issue was opened or asked for" }
 ];

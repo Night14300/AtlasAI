@@ -32,7 +32,7 @@ let srv = null, out = "", outMark = 0;
     fs.rmSync(VAULT, { recursive: true, force: true });
     fs.writeFileSync(cfgFile, JSON.stringify(Object.assign(JSON.parse(cfgBak), { ollamaUrl: "http://127.0.0.1:11434", model: MODEL, port: PORT, voicePort: 5150, notesDir: VAULT_NAME, webSearch: false, personalityEvery: 1000, ownerName: "Alex Rivera", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })));
     fs.writeFileSync(setFile, JSON.stringify({ heartbeat: { on: false }, journal: { quietSeconds: 100000, idleMinutes: 100000 }, board: { on: false }, queue: { on: false } }));
-    fs.writeFileSync(FAKE_STATE, JSON.stringify({ connected: ["todoist", "googlecalendar", "gmail"] }));
+    fs.writeFileSync(FAKE_STATE, JSON.stringify({ connected: ["todoist", "googlecalendar", "gmail", "google_maps", "spotify", "github"] }));
     srv = spawn(process.execPath, ["server.js"], { cwd: APP, stdio: ["ignore", "pipe", "pipe"], env: Object.assign({}, process.env, { ATLAS_NET: "up", ATLAS_VOICE_FAKE: "1", COMPOSIO_API_KEY: "test", ATLAS_COMPOSIO_FAKE: path.join(__dirname, "fake_composio.js"), ATLAS_FAKE_LOG: FAKE_LOG, ATLAS_FAKE_STATE: FAKE_STATE }, process.env.DUMP_CHAT ? { ATLAS_DUMP_CHAT: process.env.DUMP_CHAT } : {}) });
     srv.stdout.on("data", (d) => (out += d)); srv.stderr.on("data", (d) => (out += d));
     let up = false; for (let i = 0; i < 90 && !up; i++) { await sleep(1000); try { const s = (await req("GET", "/api/state")).json; up = !!(s && s.online && s.model); } catch (e) { /* not up */ } }

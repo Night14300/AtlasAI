@@ -377,11 +377,29 @@ function bpmLabel(bpm) {
 }
 // Skills and trust (Phase 4). A skill's reliability = clean tool uses / (clean uses + misses) over the last 14 days.
 const SKILL_OF_TOOLKIT = { googlecalendar: "calendar", todoist: "todo", gmail: "mail" };
+// Which outside service a tool call used, from a run_tool slug or a pinned slug ("GOOGLECALENDAR_FIND_EVENT") or a direct
+// control's name ("calendar_find", Direct controls, ../TOOLS_PLAN.md). "" for anything else. Every check that asks "did
+// this reply really use the calendar / to-dos / email" goes through this, so new tool names can't slip past them.
+const DIRECT_PREFIX = [[/^calendar_/, "googlecalendar"], [/^todo_/, "todoist"], [/^email_/, "gmail"], [/^music_/, "spotify"], [/^travel_/, "google_maps"], [/^github_/, "github"]];
+function toolkitOfSlug(slug) {
+  const s = String(slug || "").toUpperCase();
+  if (!s) return "";
+  if (/^GOOGLE_MAPS_/.test(s)) return "google_maps";
+  return s.split("_")[0].toLowerCase();
+}
+function serviceOf(t) {
+  if (!t) return "";
+  const name = String(t.name || "");
+  const hit = DIRECT_PREFIX.find(([re]) => re.test(name));
+  if (hit) return hit[1];
+  let a = t.args; if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = {}; } }
+  if (name === "run_tool") return toolkitOfSlug(a && a.slug);
+  return /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(name) ? toolkitOfSlug(name) : ""; // a pinned tool, called by its slug
+}
 function skillOfTrace(trace, user) {
   for (const t of trace || []) {
     if (/^(remember|forget|update_memory)$/.test(t.name)) return "memory";
-    const slug = String((t.args && t.args.slug) || "").toUpperCase();
-    if (/^GOOGLECALENDAR/.test(slug)) return "calendar"; if (/^TODOIST/.test(slug)) return "todo"; if (/^GMAIL/.test(slug)) return "mail";
+    const k = SKILL_OF_TOOLKIT[serviceOf(t)]; if (k) return k;
   }
   const u = String(user || "");
   return /remember|memory|forget/i.test(u) ? "memory" : /calendar|meeting|event|schedule|appointment/i.test(u) ? "calendar" : /to-?do|task|todoist/i.test(u) ? "todo" : /e-?mail|inbox|gmail/i.test(u) ? "mail" : null;
@@ -2888,7 +2906,7 @@ function startChat(sessionMode) {
     return /\b(add|put|schedule|create|set up|make|book|remind|move|reschedule|change|update|cancel|delete|remove|check off|complete|mark|send|reply|forward|draft|email|archive|pencil|block|get rid|push|bump|shift|drop|clear|stick|jot|tick off|rename)\b/i.test(u) && (CALTD.test(u) || MAILW.test(u));
   }
   // This reply really used the calendar or to-dos (so a "done" in it is about them, whatever words the person used).
-  function touchedCalTodo(r) { return toolTrace(r).some((t) => /^(GOOGLECALENDAR|TODOIST)/i.test(String((t.args && t.args.slug) || ""))); }
+  function touchedCalTodo(r) { return toolTrace(r).some((t) => /^(googlecalendar|todoist)$/.test(serviceOf(t))); }
   // Does the reply CLAIM a change was made? Only real completed-change wording counts: "I've added", "Added.", "Done.", "has been
   // moved". Questions, offers ("want me to add it?"), conflict warnings and plain results of a lookup are not claims, so a reply that
   // honestly reports what the calendar showed is never sent back for "double-checking".
@@ -2937,7 +2955,7 @@ function startChat(sessionMode) {
   // 2026-12-20): the reply claims lookups that never happened. A sentence counts only when it says, in the past tense, that
   // Atlas itself checked/searched/looked ("I haven't checked" never matches); each service it names must have a real call in this reply
   // (its run_tool slug, or sandbox_pull, which reads all three). Returns the names of the services claimed but not read.
-  const LOOK_SERVICES = [["calendar", /\bcalendars?\b/i, /^GOOGLECALENDAR/i], ["Todoist", /\b(?:todoist|to-?dos?|to-?do list|your tasks?)\b/i, /^TODOIST/i], ["email", /\b(?:e-?mails?|inbox|gmail|mail)\b/i, /^GMAIL/i]];
+  const LOOK_SERVICES = [["calendar", /\bcalendars?\b/i, "googlecalendar"], ["Todoist", /\b(?:todoist|to-?dos?|to-?do list|your tasks?)\b/i, "todoist"], ["email", /\b(?:e-?mails?|inbox|gmail|mail)\b/i, "gmail"]];
   const LOOK_CLAIM = /\b(?:i(?:['’]ve| have| also| just| already)?(?: also| just| already)?)\s+(?:checked|searched|looked (?:at|through|in|into|over)|went through|gone through|scanned|reviewed|combed through|dug through)\b/i;
   // "I'll check your calendar and notes for it." and then nothing (seen 2026-12-20 on the track): a promise to look that
   // ends the reply is the same as a claim; it is held to the same rule. ("I can check" is an offer, so it doesn't count.)
@@ -2946,12 +2964,12 @@ function startChat(sessionMode) {
   const LOOK_NOTFOUND = /\b(?:i (?:couldn['\u2019]t|could not|didn['\u2019]t|did not|can['\u2019]t|cannot|was unable to|wasn['\u2019]t able to) find|i found (?:no|nothing)|there(?:['\u2019]s| is) (?:nothing|no (?:mention|sign|record))\b[^.!?]{0,60}\b(?:in|on) your)\b/i;
   function claimedLookups(text, r) {
     const calls = [];
-    (r.extra || []).forEach((m) => { if (m.role === "assistant" && Array.isArray(m.tool_calls)) m.tool_calls.forEach((tc) => { const f = tc.function || {}; let a = f.arguments; if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = {}; } } calls.push({ name: f.name, slug: String((a && a.slug) || "") }); }); });
+    (r.extra || []).forEach((m) => { if (m.role === "assistant" && Array.isArray(m.tool_calls)) m.tool_calls.forEach((tc) => { const f = tc.function || {}; let a = f.arguments; if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = {}; } } calls.push({ name: f.name, service: serviceOf({ name: f.name, args: a }) }); }); });
     if (calls.some((c) => c.name === "sandbox_pull")) return [];
     const out = [];
     String(text || "").split(/(?<=[.!?\n])\s+/).forEach((s) => {
       if (!(LOOK_CLAIM.test(s) || LOOK_PROMISE.test(s) || LOOK_NOTFOUND.test(s)) || /\?\s*$/.test(s.trim())) return;
-      LOOK_SERVICES.forEach(([name, words, slug]) => { if (words.test(s) && !calls.some((c) => slug.test(c.slug)) && out.indexOf(name) < 0) out.push(name); });
+      LOOK_SERVICES.forEach(([name, words, svc]) => { if (words.test(s) && !calls.some((c) => c.service === svc) && out.indexOf(name) < 0) out.push(name); });
     });
     return out;
   }

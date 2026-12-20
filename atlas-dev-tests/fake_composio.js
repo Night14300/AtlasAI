@@ -77,7 +77,16 @@ const TOOLS = {
   SPOTIFY_SKIP_TO_NEXT: P(["device_id"], [], [], "Skip to next"),
   SPOTIFY_SKIP_TO_PREVIOUS: P(["device_id"], [], [], "Skip to previous"),
   SPOTIFY_SET_PLAYBACK_VOLUME: P(["volume_percent", "device_id"], ["volume_percent"], [], "Set playback volume"),
-  GMAIL_REPLY_TO_THREAD: P(["thread_id", "recipient_email", "message_body", "is_html", "include_signature", "timezone", "cc"], ["thread_id"], [], "Reply to thread")
+  GMAIL_REPLY_TO_THREAD: P(["thread_id", "recipient_email", "message_body", "is_html", "include_signature", "timezone", "cc"], ["thread_id"], [], "Reply to thread"),
+  GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID: P(["message_id", "format"], ["message_id"], RO, "Fetch message by id"),
+  SPOTIFY_SEARCH_FOR_ITEM: P(["q", "type", "limit"], ["q", "type"], RO, "Search for item"),
+  SPOTIFY_GET_CURRENTLY_PLAYING_TRACK: P(["market"], [], RO, "Get currently playing track"),
+  // a pretend GitHub account (made up): one repo with two open issues
+  GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER: P(["per_page", "sort"], [], RO, "List repositories for the authenticated user"),
+  GITHUB_LIST_REPOSITORY_ISSUES: P(["owner", "repo", "state", "per_page"], ["owner", "repo"], RO, "List repository issues"),
+  GITHUB_GET_AN_ISSUE: P(["owner", "repo", "issue_number"], ["owner", "repo", "issue_number"], RO, "Get an issue"),
+  GITHUB_CREATE_AN_ISSUE: P(["owner", "repo", "title", "body"], ["owner", "repo", "title"], [], "Create an issue"),
+  GITHUB_CREATE_AN_ISSUE_COMMENT: P(["owner", "repo", "issue_number", "body"], ["owner", "repo", "issue_number", "body"], [], "Create an issue comment")
 };
 const toolkitOf = (slug) => (/^GOOGLE_MAPS_/.test(slug) ? "google_maps" : slug.split("_")[0].toLowerCase());
 
@@ -130,6 +139,13 @@ function run(slug, a) {
     case "SPOTIFY_SKIP_TO_NEXT": player.i++; return { data: {} };
     case "SPOTIFY_SKIP_TO_PREVIOUS": player.i = Math.max(0, player.i - 1); return { data: {} };
     case "SPOTIFY_SET_PLAYBACK_VOLUME": player.vol = Number(a.volume_percent); return { data: {} };
+    case "SPOTIFY_GET_CURRENTLY_PLAYING_TRACK": { const t = SONGS[player.i % SONGS.length]; return { data: { is_playing: player.playing, item: { name: t[0], duration_ms: t[2], artists: [{ name: t[1] }] } } }; }
+    case "SPOTIFY_SEARCH_FOR_ITEM": return { data: { tracks: { items: [{ name: "Paper Comets", uri: "spotify:track:madeup1", artists: [{ name: "The Made-Up Band" }] }] } } };
+    case "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID": { const m = unreadNow().find((x) => x.messageId === a.message_id) || unreadNow()[0]; return m ? { data: Object.assign({}, m, { messageText: m.messageText || "Hi! Want to get lunch on Friday at noon? -Sam" }) } : { data: {} }; }
+    case "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER": return { data: [{ name: "made-up-robot", full_name: "test-user/made-up-robot", owner: { login: "test-user" }, open_issues_count: 2 }] };
+    case "GITHUB_LIST_REPOSITORY_ISSUES": return { data: [{ number: 3, title: "Wheel motor stalls on carpet", state: "open" }, { number: 5, title: "Add a battery meter", state: "open" }] };
+    case "GITHUB_GET_AN_ISSUE": return { data: { number: Number(a.issue_number), title: "Wheel motor stalls on carpet", body: "Stalls after ten seconds on thick carpet.", state: "open" } };
+    case "GITHUB_CREATE_AN_ISSUE": return { data: { number: 6, title: a.title, html_url: "https://example.com/test-user/made-up-robot/issues/6" } };
     default: return { data: { ok: true } };
   }
 }
@@ -137,7 +153,7 @@ function run(slug, a) {
 function session(id) {
   return {
     sessionId: id,
-    async toolkits(o) { const list = connected().map((slug) => ({ slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail" }[slug] || slug, isNoAuth: false, connection: { isActive: (state().expired || []).indexOf(slug) < 0, connectedAccount: { status: (state().expired || []).indexOf(slug) < 0 ? "ACTIVE" : "EXPIRED", id: "ca_" + slug } } })); return { items: o && o.isConnected ? list.filter((x) => x.connection.isActive) : list, cursor: undefined, totalPages: 1 }; },
+    async toolkits(o) { const list = connected().map((slug) => ({ slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail", google_maps: "Google Maps", spotify: "Spotify", github: "GitHub" }[slug] || slug, isNoAuth: false, connection: { isActive: (state().expired || []).indexOf(slug) < 0, connectedAccount: { status: (state().expired || []).indexOf(slug) < 0 ? "ACTIVE" : "EXPIRED", id: "ca_" + slug } } })); return { items: o && o.isConnected ? list.filter((x) => x.connection.isActive) : list, cursor: undefined, totalPages: 1 }; },
     async search(p) {
       // Ranked roughly like Composio's search: the action word counts most (with a few synonyms), then the other words.
       const want = String(p.query).toLowerCase(), words = want.split(/\s+/).filter((w) => w.length > 3).map((w) => w.replace(/s$/, ""));
@@ -154,7 +170,7 @@ function session(id) {
 
 class Composio {
   constructor(o) { if (!o || !o.apiKey) throw new Error("no key"); this.tools = { async getRawComposioToolBySlug(slug) { const t = TOOLS[slug]; if (!t) { const e = new Error("Tool " + slug + " not found"); e.name = "ComposioToolNotFoundError"; throw e; } return { slug, name: t.name, description: t.name, inputParameters: { properties: t.properties, required: t.required }, tags: t.tags, toolkit: { slug: toolkitOf(slug) } }; }, async getRawComposioTools(q) { return Object.keys(TOOLS).filter((s) => !q.toolkits || q.toolkits.indexOf(toolkitOf(s)) >= 0).map((s) => ({ slug: s, name: TOOLS[s].name, tags: TOOLS[s].tags })); } };
-    this.toolkits = { async get(slug) { return { slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail" }[slug] || slug, meta: { description: slug + " test service." } }; } };
+    this.toolkits = { async get(slug) { return { slug, name: { todoist: "Todoist", googlecalendar: "Google Calendar", gmail: "Gmail", google_maps: "Google Maps", spotify: "Spotify", github: "GitHub" }[slug] || slug, meta: { description: slug + " test service." } }; } };
     this.connectedAccounts = { async list() { const ex = state().expired || []; return { items: connected().map((slug) => ({ id: "ca_" + slug, toolkit: { slug }, status: ex.indexOf(slug) >= 0 ? "EXPIRED" : "ACTIVE" })) }; } };
     this.sessions = { async use(id) { return session(id); } };
   }

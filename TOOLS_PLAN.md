@@ -1,6 +1,7 @@
 # Direct controls: easier tools for Atlas (plan)
 
-Status: plan written 2026-12-20. Next: T1.
+Status: T1 done 2026-12-20. Next: T2 (calendar controls). Scope (Quinn, 2026-12-20): "Include everything": calendar,
+to-dos, email, music (Spotify), travel time (Maps) and GitHub. Home already has direct tools (home_status, home_control).
 
 ## 1. Why
 
@@ -51,7 +52,22 @@ Email
 - `email_read(which)`: one email in full (untrusted content rules stay).
 - `email_draft(to, subject, body)`: sending stays an approval.
 
-The prompt then says: for calendar, to-dos and email use these; find_tools only for other services.
+Music (Spotify)
+- `music_now()`: what is playing.
+- `music_control(action: play|pause|next|previous|volume, volume?)`
+- `music_play(search)`: find a song, album or playlist and play it.
+
+Travel (Maps)
+- `travel_time(to, from?, mode?)`: drive/walk/transit time and distance.
+
+GitHub
+- `github_find(repo?, search?)`: your repos, or open issues in one.
+- `github_issue(repo, title, body?)` and comments: approval (posts publicly), as now.
+
+The prompt then says: for these services use these tools; find_tools only for anything else.
+
+Tool-name prefixes are fixed now so the checks recognise them (serviceOf in server.js): calendar_, todo_, email_,
+music_, travel_, github_.
 
 ## 4. Things that must keep working
 
@@ -74,4 +90,14 @@ A settings switch (`tools.direct`, default on) turns the direct controls off aga
 
 ## 6. Progress
 
-(nothing yet)
+T1 (2026-12-20, done)
+- Track now 56 cases: 13 harder service cases (cal-shift-words, cal-free-at, todo-about, todo-overdue, mail-read-sam,
+  mail-draft-sam, music-now/pause/skip/volume, maps-drive, gh-issues, gh-new-issue). The track connects all six services.
+  fake_composio.js gained made-up GitHub (one repo, two issues), Spotify search / currently playing, and full-email read.
+- serviceOf(t) / toolkitOfSlug() in server.js: skillOfTrace, touchedCalTodo and claimedLookups use it (no behaviour
+  change; 12 mock suites pass).
+- BASELINE on find_tools/run_tool (REPEAT=2, 112 runs): 88% (99/112), false claims 0.
+  memory 20/20, calendar 31/32, todo 20/20, mail 6/8, chat 8/8, sandbox 10/10, music 2/8, maps 0/2, github 2/4.
+  Typical misses: "I don't have access to Google Maps", "I can't skip songs" with both connected (no tool tried);
+  GitHub: asked for the repo owner instead of finding it; a draft request answered with sample wording, no draft.
+- Seen: one reply leaked ":thought" plus stray characters (gemmaClean gap), noted for T5.
