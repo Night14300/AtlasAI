@@ -84,7 +84,7 @@ function run(slug, a) {
   if (connected().indexOf(tk) < 0) return { data: {}, error: "No connected account found for " + tk, resultType: "failed" };
   if ((state().expired || []).indexOf(tk) >= 0) return { data: {}, error: "Auth refresh required: the token expired", resultType: "failed" };
   switch (slug) {
-    case "TODOIST_FILTER_TASKS": case "TODOIST_GET_ALL_TASKS": { const today = day(0, 0).slice(0, 10), due = slug === "TODOIST_FILTER_TASKS" && /today|overdue/i.test(String(a.query || "")) && W(); return { data: { tasks: tasksNow().filter((t) => !due || (t.due && t.due.date <= today)), next_cursor: null } }; }
+    case "TODOIST_FILTER_TASKS": case "TODOIST_GET_ALL_TASKS": { const srch = String(a.query || "").match(/search:\s*[^|&]+/g); if (srch) { const ws = srch.map((x) => x.replace(/search:\s*/, "").trim().toLowerCase()); return { data: { tasks: tasksNow().filter((t) => ws.some((w) => t.content.toLowerCase().indexOf(w.replace(/s$/, "")) >= 0)), next_cursor: null } }; } const today = day(0, 0).slice(0, 10), due = slug === "TODOIST_FILTER_TASKS" && /today|overdue/i.test(String(a.query || "")) && W(); return { data: { tasks: tasksNow().filter((t) => !due || (t.due && t.due.date <= today)), next_cursor: null } }; }
     case "TODOIST_GET_TASK": { const t = tasksNow().find((x) => x.id === a.task_id); return t ? { data: t } : { data: {}, error: "Task not found", resultType: "failed" }; }
     case "TODOIST_CREATE_TASK": if (a.due_string === "xyz day") return { data: {}, error: "Date is invalid: invalid argument value", resultType: "failed" }; return { data: { id: "new" + Date.now(), content: a.content, due: a.due_string ? { string: a.due_string } : null } };
     case "GOOGLECALENDAR_EVENTS_LIST": {
@@ -97,6 +97,9 @@ function run(slug, a) {
     case "TODOIST_UPDATE_TASK": case "TODOIST_CLOSE_TASK": { const t = tasksNow().find((x) => x.id === a.task_id); return t ? { data: Object.assign({}, t, a.content ? { content: a.content } : {}) } : { data: {}, error: "Task not found", resultType: "failed" }; }
     case "GMAIL_FETCH_EMAILS": {
       const q = String(a.query || "");
+      // "(college OR application) ..." (the Sandbox's searches): only mail with one of the words, like Gmail
+      const ors = q.match(/^\(([^)]*)\)/);
+      if (ors) { const ws = ors[1].split(/\s+OR\s+/).map((w) => w.trim().toLowerCase().replace(/s$/, "")).filter(Boolean); return { data: { messages: unreadNow().filter((m) => ws.some((w) => (m.subject + " " + (m.messageText || "")).toLowerCase().indexOf(w) >= 0)) } }; }
       if (/newer_than:3d/.test(q)) return { data: { messages: boardMail() } };
       if (/category:promotions|unsubscribe/.test(q)) {
         const start = Number(a.page_token || 0), per = Math.min(500, Number(a.max_results) || 100), out = [];

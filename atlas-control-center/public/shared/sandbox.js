@@ -152,7 +152,7 @@
     };
     var wall = Wall(wallEl, ctx);
     function showErr(e) { err.textContent = e ? e.message : ""; if (e) setTimeout(function () { if (err.textContent === e.message) err.textContent = ""; }, 8000); }
-    function send(body, b) { if (b) b.disabled = true; showErr(null); return api("/api/sandbox", { body: body }).then(function (v) { if (b) b.disabled = false; render(v); return v; }, function (e) { if (b) b.disabled = false; showErr(e); throw e; }).catch(function () {}); }
+    function send(body, b) { if (b) b.disabled = true; showErr(null); return api("/api/sandbox", { body: body }).then(function (v) { if (b) b.disabled = false; if (v && v.board && (body.action === "pull" || body.action === "open")) cur = v.board.id; render(v); return v; }, function (e) { if (b) b.disabled = false; showErr(e); throw e; }).catch(function () {}); }
     form.addEventListener("submit", function (e) { e.preventDefault(); var t = q.value.trim(); if (t.length < 2) { q.focus(); return; } go.disabled = true; send({ action: "pull", topic: t }).then(function () { go.disabled = false; q.value = ""; }); });
     pick.addEventListener("change", function () { if (pick.value) { cur = pick.value; send({ action: "open", id: cur }); } });
     function load() { return api("/api/sandbox" + (cur ? "?id=" + encodeURIComponent(cur) : "")).then(render).catch(showErr); }
@@ -187,6 +187,7 @@
     // live: a "sandbox" event says which board changed; the open one is fetched again (a few times a second at most)
     A.on("sandbox", function (e) {
       if (!e) return;
+      if (e.error && e.board === cur && !pane.hidden) showErr(new Error(e.error));
       if (e.open) { cur = e.open; board = null; if (opts.onOpen) opts.onOpen(e.open); if (!pane.hidden) load(); return; }
       if (pane.hidden) return;
       if (e.list || (e.board && e.board === cur)) { clearTimeout(timer); timer = setTimeout(load, 150); }

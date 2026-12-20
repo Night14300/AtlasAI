@@ -481,7 +481,7 @@
   }
 
   /* ---------------- tabs ---------------- */
-  var TABS = [["core", "Core"], ["mission", "Mission"], ["memory", "Memory"], ["board", "Board"]];
+  var TABS = [["core", "Core"], ["mission", "Mission"], ["memory", "Memory"], ["board", "Board"], ["sandbox", "Sandbox"]];
   function mount(o) {
     var panes = {}, ctl = {}, btns = {}, cur = "core";
     o.tabs.classList.add("av-tabs"); o.tabs.setAttribute("role", "tablist"); o.tabs.setAttribute("aria-label", "Views");
@@ -496,6 +496,10 @@
       o.host.appendChild(p); panes[t[0]] = p;
     });
     ctl.mission = Mission(panes.mission); ctl.memory = Memory(panes.memory); ctl.board = Board(panes.board);
+    // The Sandbox tab (public/shared/sandbox.js): when you ask Atlas to pull something up, the server tells only your
+    // device to open it (a "sandbox" {open} event), and this switches to the tab.
+    if (window.AtlasSandbox) ctl.sandbox = window.AtlasSandbox(panes.sandbox, { onOpen: function () { go("sandbox"); } });
+    else { btns.sandbox.hidden = true; }
     o.tabs.addEventListener("keydown", function (e) {
       var i = TABS.findIndex(function (t) { return t[0] === cur; });
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); var n = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0]; go(n); btns[n].focus(); }

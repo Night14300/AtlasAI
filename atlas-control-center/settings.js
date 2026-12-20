@@ -237,8 +237,22 @@ const DEFAULTS = {
     reply: { slug: "GMAIL_REPLY_TO_THREAD", threadArg: "thread_id", toArg: "recipient_email", bodyArg: "message_body", timezoneArg: "timezone", args: { is_html: false, include_signature: false } },
     done: { slug: "TODOIST_CLOSE_TASK", idArg: "task_id", args: {} }
   },
+  // The Sandbox tab (sandbox.js, README 98): boards of boxes Atlas fills when you ask it to pull something up. Searches are
+  // green reads only. {words} = the topic's words joined by OR (Gmail), {todoist} = "search: a | search: b".
+  sandbox: {
+    on: true,
+    switchScreen: true,           // asking from a device opens the Sandbox there
+    buildPages: true,             // Atlas may build a page for a board when it would help
+    codeBoxes: true,              // code runs show up as live boxes
+    perSource: 6,                 // most boxes from one source
+    maxBoards: 40,
+    maxBoxes: 60,
+    mail: { slug: "GMAIL_FETCH_EMAILS", args: { query: "({words}) newer_than:1y -category:promotions -category:social", max_results: 8, include_payload: true, verbose: true } },
+    todos: { slug: "TODOIST_FILTER_TASKS", args: { query: "{todoist}", limit: 20 } },
+    events: { slug: "GOOGLECALENDAR_FIND_EVENT", args: { query: "{word}", timeMin: "{daysAgo90}", timeMax: "{daysAhead365}" } }
+  },
   chat: {
-    maxSteps: 8              // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8             // tool steps per reply when outside services go through Composio (find + run doubles the steps)
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.

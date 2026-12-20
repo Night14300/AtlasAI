@@ -76,6 +76,7 @@ module.exports = function createCoder(o) {
       } catch (e) { result = "That didn't work: " + e.message; if (/Docker|sandbox/i.test(e.message)) end = { ok: false, status: "unavailable", summary: e.message }; }
       steps.push({ action: a, path: st.path || undefined, command: st.command || undefined, thinking: short(st.thinking, 300), result: short(result, 400) });
       if (o.onStep) try { o.onStep(steps[steps.length - 1], steps.length); } catch (e) { /* ignore */ }
+      if (opts.onStep) try { opts.onStep(steps[steps.length - 1], steps.length, a === "run" ? runs[runs.length - 1] : null); } catch (e) { /* a display problem never stops the work */ }
       if (!end) { msgs.push({ role: "assistant", content: JSON.stringify(st) }); msgs.push({ role: "user", content: short(result, 7000) + "\n\nNext step?" }); }
     }
     if (!end) end = { ok: false, status: "out of steps", summary: "Used all " + maxSteps + " steps without finishing." };

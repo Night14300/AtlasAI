@@ -54,6 +54,12 @@ module.exports = function createPages(o) {
       if (i >= KEEP || Date.now() - m.ts > KEEP_DAYS * 86400000) { try { fs.unlinkSync(path.join(dir, m.id + ".html")); fs.unlinkSync(path.join(dir, m.id + ".json")); } catch (e) { /* gone already */ } }
     });
   }
+  // Every saved page's details, newest first (the Sandbox looks for past pages on a topic, README 98).
+  function list() {
+    let out = [];
+    try { out = fs.readdirSync(dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch (e) { return null; } }).filter(Boolean); } catch (e) { return []; }
+    return out.sort((a, b) => b.ts - a.ts);
+  }
   const fileName = (title) => cleanTitle(title).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60).toLowerCase() || "page";
-  return { save, get, normalize, fileName, CSP };
+  return { save, get, list, normalize, fileName, CSP };
 };
