@@ -13,7 +13,7 @@ const evId = (v) => { const s = str(v).trim(); if (!/^[A-Za-z0-9_-]{3,1024}$/.te
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return "UTC"; } };
 function when(dt, date, zone, field) {
-  if (dt) { const d = new Date(str(dt)); if (isNaN(d)) throw new HubError(field + " isn't a date-time (use ISO, like 2026-12-20T15:00:00-08:00).", "bad_args", false); return /[zZ]|[+-]\d\d:?\d\d$/.test(str(dt)) ? { dateTime: str(dt) } : { dateTime: str(dt), timeZone: zone || tz() }; }
+  if (dt) { const d = new Date(str(dt)); if (isNaN(d)) throw new HubError(field + " isn't a date-time (use ISO, like 2026-12-20T15:00:00-08:00).", "bad_args", false); return { dateTime: str(dt), timeZone: zone || tz() }; } // with an offset too: without a zone name Google labels the event with the calendar's own zone (it was Africa/Abidjan, 2026-12-20)
   if (date) { if (!DATE.test(str(date))) throw new HubError(field + " must be YYYY-MM-DD.", "bad_args", false); return { date: str(date) }; }
   return null;
 }
@@ -26,7 +26,9 @@ function listQuery(a) {
   if (single) q.set("orderBy", a.orderBy === "updated" ? "updated" : "startTime");
   q.set("maxResults", String(int(a.maxResults || a.max_results, 50, 1, 250)));
   if (a.pageToken) q.set("pageToken", str(a.pageToken));
-  if (a.timeZone) q.set("timeZone", str(a.timeZone));
+  // Google answers in the calendar's own zone unless asked; that zone can be wrong (it was Africa/Abidjan, so an evening
+  // event came back dated the next day), so answers are asked for in this PC's zone.
+  q.set("timeZone", str(a.timeZone || tz()));
   return q.toString();
 }
 const listEvents = (ctx, cal, a) => api(ctx, "GET", BASE + "/calendars/" + enc(calId(cal)) + "/events?" + listQuery(a));

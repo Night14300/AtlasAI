@@ -121,6 +121,7 @@ async function boot(seedTraces) {
     m = await say("pencil in coffee this Thursday at 8:30am");
     const cr = execs().slice(e2).filter((x) => x.exec === "GOOGLECALENDAR_CREATE_EVENT");
     ok("a date on the wrong weekday is sent back, and only the Thursday one is created", cr.length === 1 && cr[0].args.start_datetime.indexOf(nextDow(4)) === 0, JSON.stringify(cr));
+    ok("the model left out the time zone (hidden among the optional inputs), so this PC's zone was filled in", cr.length === 1 && cr[0].args.timezone === Intl.DateTimeFormat().resolvedOptions().timeZone, JSON.stringify(cr));
 
     // "I've added it" with no tool call: the repaired claim check makes Atlas really do it
     const e3 = execs().length;

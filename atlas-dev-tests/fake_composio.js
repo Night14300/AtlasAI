@@ -60,7 +60,7 @@ const TOOLS = {
   TODOIST_UPDATE_TASK: P(["task_id", "content", "due_string", "priority"], ["task_id"], [], "Update task"),
   TODOIST_DELETE_TASK: P(["task_id"], ["task_id"], ["destructiveHint"], "Delete task"),
   GOOGLECALENDAR_EVENTS_LIST: P(["calendarId", "timeMin", "timeMax", "singleEvents", "orderBy", "maxResults", "query"], [], RO, "List events"),
-  GOOGLECALENDAR_CREATE_EVENT: P(["summary", "start_datetime", "end_datetime", "start_date", "end_date", "calendar_id", "attendees"], ["summary"], [], "Create event"),
+  GOOGLECALENDAR_CREATE_EVENT: P(["summary", "start_datetime", "end_datetime", "start_date", "end_date", "calendar_id", "attendees", "timezone"], ["summary"], [], "Create event"),
   GOOGLECALENDAR_UPDATE_EVENT: P(["event_id", "summary", "start_datetime", "end_datetime", "calendar_id", "location", "description"], ["event_id"], [], "Update event"),
   GOOGLECALENDAR_PATCH_EVENT: P(["event_id", "summary", "start_time", "end_time", "calendar_id", "location", "description"], ["event_id"], [], "Patch event"),
   GOOGLECALENDAR_FIND_EVENT: P(["query", "timeMin", "timeMax", "calendar_id"], [], RO, "Find event"),

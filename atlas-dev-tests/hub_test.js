@@ -228,6 +228,9 @@ async function signIn(tk, code) {
   r = await gw.execute("GOOGLECALENDAR_CREATE_EVENT", { summary: "Work on poster", start_datetime: new Date(Date.now() + 2 * 864e5).toISOString(), calendar_id: "primary" });
   const made = FAKE.state().events.primary.find((e) => e.summary === "Work on poster");
   ok("adds your own event at once (yellow), one hour long, nobody emailed", r.ok && r.tier === "yellow" && made && made.sendUpdates === "none" && new Date(made.end.dateTime) - new Date(made.start.dateTime) === 3600000, made);
+  const pcZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  ok("a new event with a UTC or offset time still gets this PC's zone name (not the calendar's own zone)", made && made.start.timeZone === pcZone && made.end.timeZone === pcZone, made);
+  ok("calendar reads ask Google to answer in this PC's zone", fakeLog().filter((l) => /calendar\/v3\/calendars\/[^/]+\/events\?/.test(l.host + l.path) && l.method === "GET").every((l) => l.path.indexOf("timeZone=" + encodeURIComponent(pcZone)) >= 0) && fakeHits(/calendar\/v3\/calendars\/[^/]+\/events\?/, "GET") > 0, fakeLog().filter((l) => /events\?/.test(l.path)).map((l) => l.path));
   r = await gw.execute("GOOGLECALENDAR_CREATE_EVENT", { summary: "Day off", start_date: "2026-12-24" });
   ok("an all-day event ends the next day", r.ok && FAKE.state().events.primary.find((e) => e.summary === "Day off").end.date === "2026-12-25");
   r = await gw.execute("GOOGLECALENDAR_CREATE_EVENT", { summary: "Poster meeting", start_datetime: new Date(Date.now() + 864e5).toISOString(), attendees: ["jordan@club.example"] });

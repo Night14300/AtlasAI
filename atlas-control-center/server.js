@@ -648,6 +648,7 @@ async function heartbeatRunTool(slug, args, o) {
   if (!connectedTo(sc.data.toolkit)) return { outcome: "not run: " + sc.data.toolkit + " isn't connected" };
   const missing = (sc.data.required || []).filter((k) => args[k] === undefined || args[k] === null || args[k] === "");
   if (missing.length) return { outcome: "not run: missing inputs " + missing.join(", ") };
+  args = withPcZone(slug, sc, args);
   const svcName = caps.nameOf(sc.data.toolkit), label = actionLabel(svcName, sc.data.name || slug, args);
   const out = await gateway.execute(slug, args, { untrusted: !!o.untrusted, source: "heartbeat", tickId: o.tickId });
   if (out.code === "needs_approval") {
@@ -2034,6 +2035,7 @@ async function runComposioCall(c, r) {
   if (missing.length) return { status: "Missing inputs.", content: "run_tool needs these inputs for " + slug + ": " + missing.map((k) => k + " = " + (sc.data.inputs[k] || "")).join("; ") + ". Call run_tool again with them in arguments." };
   const badDate = badDateArg(args, r.session ? "" : lastUserText());
   if (badDate) return { status: "Fix the date.", content: "Not run: " + badDate + " " + toolDatesLine() + " Call run_tool again with the date fixed." };
+  args = withPcZone(slug, sc, args);
   const svcName = caps.nameOf(sc.data.toolkit), label = actionLabel(svcName, sc.data.name || slug, args);
   // Yellow changes per reply are capped; the gateway decides the tier (the check below only counts).
   // A trusted skill reading its own service doesn't need approval for its own reversible changes (deletes stay red anyway).
@@ -2307,6 +2309,15 @@ function contextMessages() {
 // A date or time argument the model got wrong in a way that silently returns nothing: a raw timestamp (often from the wrong
 // year), a run of digits like 20261214, or a date over ten months in the past (the model's training year). Returns the
 // problem in one sentence, or "" when the dates look fine. Atlas gets it back as the tool result and fixes the call itself.
+// Calendar tools left without a time zone use the calendar's own setting, which can be wrong (it was Africa/Abidjan on
+// 2026-12-20, so events were saved and read in UTC). Fill in this PC's zone when the tool has a zone input (the full
+// input list, allInputs, not just the few shown to the model). Used by run_tool and the heartbeat's tool calls.
+function withPcZone(slug, sc, args) {
+  if (!/^GOOGLECALENDAR_/.test(String(slug)) || !sc || !sc.data) return args;
+  const zk = (sc.data.allInputs || Object.keys(sc.data.inputs || {})).find((k) => /^time_?zone$/i.test(k));
+  return zk && (args[zk] == null || args[zk] === "") ? Object.assign({}, args, { [zk]: pcTimeZone() }) : args;
+}
+function pcTimeZone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (e) { return "UTC"; } }
 function badDateArg(args, userText) {
   const now = Date.now();
   for (const k of Object.keys(args || {})) {
@@ -2931,13 +2942,15 @@ function startChat(sessionMode) {
   // "I'll check your calendar and notes for it." and then nothing (seen 2026-12-20 on the track): a promise to look that
   // ends the reply is the same as a claim; it is held to the same rule. ("I can check" is an offer, so it doesn't count.)
   const LOOK_PROMISE = /\b(?:(?:i['\u2019]ll|i will|let me|i['\u2019]m going to|i am going to)\s+(?:now\s+|just\s+|quickly\s+|also\s+)?(?:check|search|look (?:at|through|in|into|over)|go through|scan|dig through)|i['\u2019]m (?:now |just )?(?:checking|searching|looking (?:at|through|in|into)))\b/i;
+  // "I couldn't find any mention of it in your notes, calendar, or tasks" says a search happened just as much.
+  const LOOK_NOTFOUND = /\b(?:i (?:couldn['\u2019]t|could not|didn['\u2019]t|did not|can['\u2019]t|cannot|was unable to|wasn['\u2019]t able to) find|i found (?:no|nothing)|there(?:['\u2019]s| is) (?:nothing|no (?:mention|sign|record))\b[^.!?]{0,60}\b(?:in|on) your)\b/i;
   function claimedLookups(text, r) {
     const calls = [];
     (r.extra || []).forEach((m) => { if (m.role === "assistant" && Array.isArray(m.tool_calls)) m.tool_calls.forEach((tc) => { const f = tc.function || {}; let a = f.arguments; if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = {}; } } calls.push({ name: f.name, slug: String((a && a.slug) || "") }); }); });
     if (calls.some((c) => c.name === "sandbox_pull")) return [];
     const out = [];
     String(text || "").split(/(?<=[.!?\n])\s+/).forEach((s) => {
-      if (!(LOOK_CLAIM.test(s) || LOOK_PROMISE.test(s)) || /\?\s*$/.test(s.trim())) return;
+      if (!(LOOK_CLAIM.test(s) || LOOK_PROMISE.test(s) || LOOK_NOTFOUND.test(s)) || /\?\s*$/.test(s.trim())) return;
       LOOK_SERVICES.forEach(([name, words, slug]) => { if (words.test(s) && !calls.some((c) => slug.test(c.slug)) && out.indexOf(name) < 0) out.push(name); });
     });
     return out;
