@@ -1,0 +1,77 @@
+# Direct controls: easier tools for Atlas (plan)
+
+Status: plan written 2026-12-20. Next: T1.
+
+## 1. Why
+
+Atlas runs on gemma4:26b, a small model. Since Gmail, Calendar and Todoist moved to the Atlas Hub, every action on them
+is a three-step reach: `find_tools` (search for a tool) -> read a list of slugs and input names -> `run_tool` with an
+exact slug and exact input names. "Pinned tools" (offered directly) only work for services still on Composio, so on the
+Hub there is no short path at all.
+
+What that costs, from Atlas's own recorded replies (data/training, Nov-Dec 2026):
+- 27 replies reached for a service tool. 5 found the tool and never ran it; 5 ran it with wrong arguments
+  (about 1 in 3 stumbled).
+- 10 of the 15 logged misses are "ungrounded": a calendar or to-do answer with no lookup at all.
+- 2026-12-20: "When am I seeing <film>?" -> a web search, then "I checked your calendar" (it hadn't).
+- Todoist refused plain words as a filter; the model can't know Todoist's filter syntax.
+
+## 2. The idea
+
+Give Atlas one plain tool per everyday job, with plain inputs, and let code do the hard parts:
+- dates in words or ISO, resolved and checked in code (the existing weekday/date checks);
+- "which one" given as words ("lunch with Sam"), found by code; if several match, the tool answers with the short list
+  so Atlas can ask or pick;
+- search syntax (Gmail query, Todoist "search:") written by code;
+- results come back as short plain lines with local times and weekdays, not raw JSON.
+
+Every direct tool runs through `gateway.execute` with the same slugs as today, so tiers, approvals (red = Quinn's
+tap), the Hub/Composio backup switch, call limits and the call log all stay exactly as they are. Nothing new can send,
+delete or invite without approval.
+
+`find_tools` / `run_tool` stay for everything else (Maps, GitHub, Spotify, rare actions). Feeds, the Board, the
+heartbeat, leave-by, the HUD and the Sandbox are unchanged (they already call the gateway in code).
+
+## 3. The controls (about 11 tools)
+
+Calendar
+- `calendar_find(when?, search?)`: events for a day or range ("today", "friday", "next week", or dates), or matching words.
+- `calendar_add(title, start, end?|minutes?, all_day?, place?, guests?)`: guests means an invitation, so approval.
+- `calendar_change(which, title?, start?, end?, place?)`: approval, as now.
+- `calendar_delete(which)`: approval, as now.
+
+To-dos
+- `todo_find(search?, show?: today|overdue|upcoming|all)`
+- `todo_add(task, due?, priority?)`
+- `todo_done(which)`
+- `todo_change(which, task?, due?, priority?)`
+
+Email
+- `email_find(search?, from?, unread?)`
+- `email_read(which)`: one email in full (untrusted content rules stay).
+- `email_draft(to, subject, body)`: sending stays an approval.
+
+The prompt then says: for calendar, to-dos and email use these; find_tools only for other services.
+
+## 4. Things that must keep working
+
+The honesty checks look at run_tool slugs today (ungrounded, claimedLookups, touchedCalTodo, claimsUnbackedChange,
+receipts, skills/trust, tool-traces training data, the Sandbox code-box logic). One helper (`serviceOf(trace entry)`)
+will map both run_tool slugs and the new tool names to a service, and every check will use it.
+
+A settings switch (`tools.direct`, default on) turns the direct controls off again if they ever do worse.
+
+## 5. Phases (rules: test each, commit, stop for "next")
+
+- T1 Baseline. Harder track cases for services (find an event by words then change it, vague dates, to-do search,
+  email from someone, follow-ups). Record the score on today's tools. Add `serviceOf()` and move the checks onto it
+  (no behaviour change; all suites must still pass).
+- T2 Calendar controls + tests + track. Keep only if the calendar score holds or rises.
+- T3 To-do controls + tests + track.
+- T4 Email controls + tests + track.
+- T5 Prompt slim-down (shorter service paragraph), the `tools.direct` switch, README section 99, CLAUDE.md, full
+  track and all suites, complete zip.
+
+## 6. Progress
+
+(nothing yet)
