@@ -78,9 +78,14 @@ module.exports = function createCapabilities(o) {
     const use = usable(), old = state.connected.filter((c) => c.mode !== "composio");
     if (!use.length && !state.reconnect.length) return "";
     const L = ["OUTSIDE SERVICES (through Composio). Connected: " + (state.connected.map((c) => c.name).join(", ") || "none") + "."];
-    use.forEach((c) => L.push("- " + c.name + (c.line ? ": " + c.line : "")));
+    // Services with direct controls (TOOLS_PLAN.md) are reached by their own plain tools; only the rest need find_tools.
+    const dir = (c) => (o.direct ? o.direct(c.slug) : []) || [];
+    const direct = use.filter((c) => dir(c).length), viaFind = use.filter((c) => !dir(c).length);
+    direct.forEach((c) => L.push("- " + c.name + ": use " + dir(c).join(", ") + " directly. They are always there for you; never say you can't reach " + c.name + "."));
+    viaFind.forEach((c) => L.push("- " + c.name + (c.line ? ": " + c.line : "")));
     if (old.length) L.push("For " + old.map((c) => c.name).join(", ") + " use your built-in tools, not find_tools.");
-    if (use.length) L.push("To use " + use.map((c) => c.name).join(", ") + ": call find_tools with a few words about the task, pick the best slug from the result, then call run_tool with that slug and arguments using exactly the input names find_tools showed. Never guess a slug. If run_tool reports an error, read it and fix the arguments or try another tool. list_connections shows what is connected." + (state.pinned.length ? " Some tools are also offered directly by their slug." : ""));
+    if (direct.length) L.push("Use find_tools only for something those tools can't do" + (viaFind.length ? ", and for " + viaFind.map((c) => c.name).join(", ") : "") + ".");
+    if (viaFind.length) L.push("To use " + viaFind.map((c) => c.name).join(", ") + ": call find_tools with a few words about the task, pick the best slug from the result, then call run_tool with that slug and arguments using exactly the input names find_tools showed. Never guess a slug. If run_tool reports an error, read it and fix the arguments or try another tool. list_connections shows what is connected." + (state.pinned.length ? " Some tools are also offered directly by their slug." : ""));
     if (use.length) L.push("Every tool has a tier, shown by find_tools. Reading just happens. Changes to the person's own data (adding, updating, completing, drafting) happen, and you must say what you changed. Anything that sends, deletes, involves other people or costs money is RED: it does not happen; the person gets an approval request, so say it is waiting for their OK and never that it was done or sent. When the person asks for a change, actually call run_tool; never say something was changed unless run_tool said so in this reply.");
     if (state.reconnect.length) L.push("Needs reconnecting (tell the person if they ask for it): " + state.reconnect.map((c) => c.name).join(", ") + ".");
     return L.join("\n");

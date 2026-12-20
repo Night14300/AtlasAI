@@ -252,7 +252,8 @@ const DEFAULTS = {
     events: { slug: "GOOGLECALENDAR_FIND_EVENT", args: { query: "{word}", timeMin: "{daysAgo90}", timeMax: "{daysAhead365}" } }
   },
   chat: {
-    maxSteps: 8             // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    maxSteps: 8,            // tool steps per reply when outside services go through Composio (find + run doubles the steps)
+    direct: true            // Direct controls (TOOLS_PLAN.md): plain tools like calendar_find for the everyday services; false = only find_tools/run_tool
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.

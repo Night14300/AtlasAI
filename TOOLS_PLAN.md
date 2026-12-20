@@ -1,6 +1,6 @@
 # Direct controls: easier tools for Atlas (plan)
 
-Status: T1 done 2026-12-20. Next: T2 (calendar controls). Scope (Quinn, 2026-12-20): "Include everything": calendar,
+Status: T2 done 2026-12-20. Next: T3 (to-do controls). Scope (Quinn, 2026-12-20): "Include everything": calendar,
 to-dos, email, music (Spotify), travel time (Maps) and GitHub. Home already has direct tools (home_status, home_control).
 
 ## 1. Why
@@ -101,3 +101,20 @@ T1 (2026-12-20, done)
   Typical misses: "I don't have access to Google Maps", "I can't skip songs" with both connected (no tool tried);
   GitHub: asked for the repo owner instead of finding it; a draft request answered with sample wording, no draft.
 - Seen: one reply leaked ":thought" plus stray characters (gemmaClean gap), noted for T5.
+
+T2 (2026-12-20, done): calendar
+- directtools.js: calendar_find(when?, search?), calendar_add(title, start, end?, minutes?, place?, notes?, guests?),
+  calendar_change(which, start?, end?, shift_minutes?, title?, place?), calendar_delete(which). Dates in words are worked
+  out in code (dayOf/timeOf/moment/when: "friday" = first Friday from today, "next friday" = first after today, like the
+  DATES FOR TOOLS line); "which" is found by words (pickEvent: id, day hint, title words, then each word alone; several
+  matches -> a short list to ask about). Results are plain lines with weekday, local time and [id]. fit() keeps only
+  inputs the service's tool really has (Hub and Composio differ) and says what was left out.
+- server.js: serviceRun(r, slug, args, {direct}) = the core of run_tool, shared by run_tool and the direct tools (tiers,
+  approvals, change limit, untrusted, receipts, time zone). Tools registered as EXTRA_TOOLS, on while chat.direct (new
+  setting, default true) and the service is connected. The OUTSIDE SERVICES prompt names them ("use calendar_find, ...
+  directly; never say you can't reach Google Calendar"); find_tools puts a NOTE pointing at them on calendar results;
+  the "go look" nudges name them (lookTools).
+- Tests: direct_test.js / direct_run.sh (20 checks, suite "direct"); 20 other suites pass.
+- Track (real model): calendar 47/48 over 3 runs (baseline 31/32), avg 2 s (was 5 s); todo 30/30; sandbox 15/15.
+  Full run 48/56: the misses are music/maps/github (not converted yet), mail (T4) and one cal-shift-words where gemma
+  still used find_tools. Mail note for T4: once a reply quoted Sam's email in words that aren't in the fake data.
