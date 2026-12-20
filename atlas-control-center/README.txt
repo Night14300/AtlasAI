@@ -1542,3 +1542,28 @@ keeps working with the glasses key from Settings, Glasses.
  - The glasses Dashboard now lists up to 30 notifications (it scrolls), instead of 8.
  - The "design" choice in atlas-settings.json (hud.design) did nothing for the web app and is gone; an old value there
    is simply ignored.
+
+98. THE SANDBOX TAB
+-------------------
+A new tab next to Core, Mission, Memory and Board, on the PC and the phone. It is a wall of boxes. Atlas fills it when
+you ask it to pull something up, like "Hey Atlas, pull up everything we have on my college applications".
+ - Your screen switches to the Sandbox on the device you asked from (only that one), and boxes appear one by one while
+   Atlas searches: emails, to-dos, calendar events, its memories, past days' chats, your notes and pages it built
+   before, all about that topic.
+ - Then Atlas reads what it found. It removes the boxes that turned out to be about something else, and adds a summary
+   (where things stand, what's next, what seems missing) and one number or date at a glance. If a page would help (a
+   timeline, a checklist, a comparison), it builds one for the board, or puts a page it made before back on it.
+ - Each topic is saved as its own board. Pick a board from the list to reopen it. Refresh searches again (the page
+   built for the board stays). Rename and Delete do what they say, and the x on a box removes that box.
+ - You can also type a topic into "Pull up..." at the top of the tab.
+ - Code Atlas runs (in its locked Docker box, as before) shows up as live boxes: the command, the output and pass or
+   fail. They go on the board you have open, or on a board called "Code runs".
+ - Ask Atlas to make a page and say it's for the board ("add a page with the essay prompts to the board"), and the
+   page goes on the open board too.
+ - Boxes only show things; nothing on a box acts by itself. Atlas only reads your mail, calendar and to-dos for this.
+   Once it has read your email, it can't take actions in that same reply. Pages stay in the same locked box as in chat
+   (no internet, no access to Atlas or your PC). Boards stay on your PC (data/sandbox) and are never on the public
+   address.
+ - Settings (atlas-settings.json, sandbox): on, switchScreen (false: never switch your screen), buildPages, codeBoxes,
+   perSource (most boxes from one place, default 6), maxBoards (40), maxBoxes (60 per board), and the searches used
+   for mail, todos and events.

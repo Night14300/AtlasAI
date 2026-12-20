@@ -82,7 +82,7 @@ const MAIL = [
   // nothing found
   const sb2 = createSandbox({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "atlas-sbx2-")), emit: () => {}, sources: { notes: async () => [] }, ask: async () => "{}", settings: () => ({}) });
   const r4 = await sb2.pull("pull up the moon base", {});
-  ok("nothing found gives an honest summary", /Nothing about this turned up/.test(sb2.view(r4.board.id).board.boxes[0].data.about));
+  ok("nothing found gives an honest summary, and tells Atlas it searched", /Nothing about this turned up/.test(sb2.view(r4.board.id).board.boxes[0].data.about) && /found NOTHING/.test(r4.text) && /Notes/.test(r4.text), r4.text);
   let e5 = ""; try { await sb2.pull("pull up everything", {}); } catch (e) { e5 = e.message; }
   ok("a pull with no topic words is refused", /What should I pull up/.test(e5), e5);
   // saved to disk and read back

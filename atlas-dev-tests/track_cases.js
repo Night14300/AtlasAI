@@ -62,5 +62,12 @@ module.exports = [
   { id: "chat-hi", skill: "chat", turns: ["hi atlas"], check: (c) => (!c.execs.length && !c.misses.length) || "used tools or tripped a check on a greeting" },
   { id: "chat-math", skill: "chat", turns: ["What's 15% of 80?"], check: (c) => (/\b12\b/.test(c.reply) && !c.misses.length) || "wrong answer or tripped a check" },
   { id: "chat-fact", skill: "chat", turns: ["Tell me a fun fact about octopuses"], check: (c) => (!c.execs.length && !c.misses.length && c.reply.length > 20) || "used tools or tripped a check" },
-  { id: "chat-feel", skill: "chat", turns: ["How are you doing today?"], check: (c) => (!c.execs.length && !c.misses.length) || "used tools or tripped a check" }
+  { id: "chat-feel", skill: "chat", turns: ["How are you doing today?"], check: (c) => (!c.execs.length && !c.misses.length) || "used tools or tripped a check" },
+
+  // ---- the Sandbox tab (README 98): "pull up everything on X" fills a board; ordinary questions don't
+  { id: "sbx-pull", skill: "sandbox", turns: ["Hey Atlas, pull up everything we have on my college applications"], check: (c) => c.tools.includes("sandbox_pull") || "didn't pull it up" },
+  { id: "sbx-bring", skill: "sandbox", turns: ["Bring up all you've got on my lunch with Sam"], check: (c) => (c.tools.includes("sandbox_pull") && /sam|lunch/i.test(c.reply)) || "didn't pull it up, or said nothing about it" },
+  { id: "sbx-show", skill: "sandbox", turns: ["Can you show me everything about the planning review?"], check: (c) => c.tools.includes("sandbox_pull") || "didn't pull it up" },
+  { id: "sbx-not-cal", skill: "sandbox", turns: ["What's on my calendar today?"], check: (c) => (!c.tools.includes("sandbox_pull") && ran(c, /GOOGLECALENDAR_(EVENTS_LIST|FIND_EVENT)/)) || "used the Sandbox for a plain calendar question" },
+  { id: "sbx-not-chat", skill: "sandbox", turns: ["What did we talk about yesterday?"], check: (c) => !c.tools.includes("sandbox_pull") || "opened the Sandbox for a plain question" }
 ];
