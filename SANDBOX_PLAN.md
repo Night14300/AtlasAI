@@ -1,6 +1,6 @@
 # The Sandbox: a wall of boxes Atlas fills (plan)
 
-Status: **Plan written 2026-12-19.** Next: S1 (design mock-up with made-up data, for Quinn to review), after Quinn says "next".
+Status: **S1 done (2026-12-20).** Quinn said to build all phases in one go (2026-12-20: "Work on it, tell me when all phases are done"), so each phase is committed without stopping for "next". Next: S2.
 
 Not to be confused with the Docker sandbox where Atlas's code runs (workspace.js) or the test sandbox (atlas-test-sandbox).
 In code, the new module is `sandbox.js` and its tab is "Sandbox"; comments say "Sandbox tab" to keep them apart.
@@ -72,7 +72,11 @@ Each box: `{id, kind, title, at, source, data}`. Kinds:
 - **S5. Code runs:** code_task / code_run show as live boxes on the current board.
 - **S6. Clean-up:** docs, the track test cases for pull-ups (real model), anything left from review.
 
-## 7. Open questions (later)
+## 7. Progress
+
+- **S1 (2026-12-20):** the look is built as the real renderer, public/shared/sandbox.js (AtlasSandbox(pane)) + sandbox.css, so the mock-up and the app can never drift apart. atlas-dev-tests/sandbox_design.js renders a made-up "College applications" board (every kind of box) at PC (1400 px) and phone (390 px) sizes and saves screenshots (`bash sandbox.sh sandbox_design_run.sh`, SHOTS=folder). Choices: boxes on a 250 px auto-fill grid, summary, page and code boxes span two columns (one column under 540 px), corner ticks on each box, numbered mono headers, the source shown on hover, new boxes fade in.
+
+## 8. Open questions (later)
 
 1. Should the glasses get a small Sandbox view (the summary box)? Not in this plan.
 2. Should boxes get actions later (e.g. complete a to-do from its box)? Not in this plan.

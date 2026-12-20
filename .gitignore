@@ -31,3 +31,4 @@ __pycache__/
 
 # Atlas's code workspace (its own files, personal)
 /atlas-workspace/
+/atlas-dev-tests/sandbox-shots/
