@@ -3056,8 +3056,10 @@ function startChat(sessionMode) {
           const w = callsOf(r, text).calls.filter(isInfoCall);
           if (w.length) { doWeb(w).catch((e) => finish("I couldn't look that up. " + e.message)); return; }
         }
-        // The model returned nothing at all (it happens now and then): ask once more instead of going silent.
-        if (!r.session && !r.emptyRetried && !text && !callsOf(r, text).calls.length && r.rounds < maxRounds() - 1) {
+        // The model returned nothing at all (it happens now and then), or only punctuation ("//", seen 2026-12-20 after a
+        // calendar lookup): ask once more instead of going silent or sending a mark with no words.
+        const noWords = !!text && !/[\p{L}\p{N}]/u.test(String(text).replace(/\[state:[a-z]+\]/gi, ""));
+        if (!r.session && !r.emptyRetried && (!text || noWords) && !callsOf(r, text).calls.length && r.rounds < maxRounds() - 1) {
           r.emptyRetried = true; r.rounds++; miss("empty_reply", "");
           emit("working", { id: r.id, text: "Thinking again." });
           r.extra.push({ role: "user", content: "SYSTEM NOTE: your last reply came back empty. Reply to the person now; if their request needs a tool, call it. Do not mention this note." });

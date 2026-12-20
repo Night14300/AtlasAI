@@ -36,6 +36,7 @@ require("./mock_base.js")({
       return c.call("run_tool", { slug: "GOOGLECALENDAR_EVENTS_LIST", arguments: { timeMin: 1734153600000 } });
     }
     if (/say something empty/.test(u)) return note ? c.say("Here I am.") : c.raw("");
+    if (/say only slashes/.test(u)) return note ? c.say("Here it is.") : c.raw("//");
     if (/add ink as text/.test(u)) return lastTool ? c.say("Added it.") : c.raw('luna-run-tool {"slug":"TODOIST_CREATE_TASK","arguments":{"content":"Buy printer ink"}} [state:happy] Added.');
     if (/pencil in coffee/.test(u)) {
       const thu = nextDow(4), fri = nextDow(5);
@@ -110,6 +111,8 @@ async function boot(seedTraces) {
     // empty reply: asked once more
     m = await say("say something empty");
     ok("an empty reply is asked again instead of going silent", m.text === "Here I am.", m.text);
+    m = await say("say only slashes");
+    ok("a reply with no words (just \"//\") is asked again too", m.text === "Here it is.", m.text);
 
     // a tool call written as text still runs
     const e1 = execs().length;

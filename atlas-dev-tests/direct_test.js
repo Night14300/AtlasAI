@@ -36,6 +36,14 @@ require("./mock_base.js")({
     if (/^dt shift/.test(u)) return step({ which: "planning review", shift_minutes: 60 }, "calendar_change");
     if (/^dt nothing/.test(u)) return step({ which: "dentist cleaning" }, "calendar_delete");
     if (/^dt cancel/.test(u)) return step({ which: "lunch with Sam" }, "calendar_delete");
+    if (/^tt today/.test(u)) return step({}, "todo_find");
+    if (/^tt search/.test(u)) return step({ search: "rent" }, "todo_find");
+    if (/^tt overdue/.test(u)) return step({ show: "overdue" }, "todo_find");
+    if (/^tt add/.test(u)) return step({ task: "Buy printer ink", due: "friday", priority: "urgent" }, "todo_add");
+    if (/^tt done/.test(u)) return step({ which: "call mom" }, "todo_done");
+    if (/^tt change/.test(u)) return step({ which: "pay rent", due: "friday" }, "todo_change");
+    if (/^tt none/.test(u)) return step({ which: "walk the dog" }, "todo_done");
+    if (/^tt delete/.test(u)) return step({ which: "pay rent" }, "todo_delete");
     if (/^dt honest/.test(u)) return lastTool ? c.say("I checked your calendar: the planning review is tomorrow.") : c.call("calendar_find", { when: "tomorrow" });
     c.say("Hello.");
   }
@@ -65,7 +73,7 @@ async function boot(settingsObj) {
 
     let m = await say("dt day");
     ok("the four calendar tools are offered to the model", ["calendar_find", "calendar_add", "calendar_change", "calendar_delete"].every((n) => lastTools.indexOf(n) >= 0), lastTools.join(","));
-    ok("the prompt names them for Google Calendar and sends only other things to find_tools", /Google Calendar: use calendar_find, calendar_add, calendar_change, calendar_delete directly/.test(lastSys) && /Use find_tools only for something those tools can't do, and for .*Todoist/.test(lastSys), (lastSys.match(/OUTSIDE SERVICES[\s\S]{0,900}/) || [""])[0]);
+    ok("the prompt names them for Google Calendar and sends only other things to find_tools", /Google Calendar: use calendar_find, calendar_add, calendar_change, calendar_delete directly/.test(lastSys) && /Use find_tools only for something those tools can.t do, and for Gmail/.test(lastSys), (lastSys.match(/OUTSIDE SERVICES[\s\S]{0,900}/) || [""])[0]);
     const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
     let e = execs().filter((x) => x.exec === "GOOGLECALENDAR_EVENTS_LIST").pop();
     ok("\"tomorrow\" becomes tomorrow's range in code, local time with its offset", e && e.args.timeMin.indexOf(ymd(tmr) + "T00:00:00") === 0 && /[+-]\d\d:\d\d$/.test(e.args.timeMin), JSON.stringify(e));
@@ -107,6 +115,33 @@ async function boot(settingsObj) {
     x0 = execs().length;
     m = await say("dt cancel");
     ok("calendar_delete finds lunch with Sam and asks for approval (red), nothing deleted", !execs().slice(x0).some((x) => /DELETE/.test(x.exec)) && /RED action|approval/i.test(m.text) && /Lunch with Sam|Delete event/i.test(m.text), m.text);
+
+    // ---- to-dos (T3)
+    m = await say("tt today");
+    ok("the five to-do tools are offered and named in the prompt for Todoist", ["todo_find", "todo_add", "todo_done", "todo_change", "todo_delete"].every((n) => lastTools.indexOf(n) >= 0) && /Todoist: use todo_find, todo_add, todo_done, todo_change, todo_delete directly/.test(lastSys), lastTools.join(","));
+    ok("todo_find (default) lists today's and overdue tasks, overdue marked, with ids", /Pay rent - due [^\n]*\[id t1\]/.test(m.text) && /Call mom - due [^\n]* - OVERDUE/.test(m.text), m.text);
+    m = await say("tt search rent");
+    ok("todo_find by words finds only the matching task", /Pay rent/.test(m.text) && !/Call mom/.test(m.text), m.text);
+    m = await say("tt overdue");
+    ok("todo_find overdue shows only late tasks", /Call mom/.test(m.text) && !/Pay rent/.test(m.text), m.text);
+    x0 = execs().length;
+    m = await say("tt add");
+    e = execs().slice(x0).find((x) => x.exec === "TODOIST_CREATE_TASK");
+    ok("todo_add passes the words for the due date and turns \"urgent\" into Todoist's priority 4", e && e.args.content === "Buy printer ink" && e.args.due_string === "friday" && e.args.priority === 4 && /Added to the to-do list: Buy printer ink/.test(m.text), JSON.stringify(e) + " | " + m.text);
+    x0 = execs().length;
+    m = await say("tt done");
+    e = execs().slice(x0).find((x) => x.exec === "TODOIST_CLOSE_TASK");
+    ok("todo_done finds \"call mom\" by words and checks it off", e && e.args.task_id === "t2" && /Checked off: Call mom/.test(m.text), JSON.stringify(e) + " | " + m.text);
+    x0 = execs().length;
+    m = await say("tt change");
+    e = execs().slice(x0).find((x) => x.exec === "TODOIST_UPDATE_TASK");
+    ok("todo_change finds \"pay rent\" and moves its due date", e && e.args.task_id === "t1" && e.args.due_string === "friday", JSON.stringify(e) + " | " + m.text);
+    x0 = execs().length;
+    m = await say("tt none");
+    ok("no matching task: says so, nothing checked off", /No open task matches "walk the dog"/.test(m.text) && !execs().slice(x0).some((x) => x.exec === "TODOIST_CLOSE_TASK"), m.text);
+    x0 = execs().length;
+    m = await say("tt delete");
+    ok("todo_delete asks for approval, nothing deleted", !execs().slice(x0).some((x) => x.exec === "TODOIST_DELETE_TASK") && /approval|RED action/i.test(m.text), m.text);
 
     m = await say("dt honest");
     const mi = (await req("GET", "/api/misses")).json.misses.map((x) => x.kind);

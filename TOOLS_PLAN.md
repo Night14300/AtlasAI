@@ -1,6 +1,6 @@
 # Direct controls: easier tools for Atlas (plan)
 
-Status: T2 done 2026-12-20. Next: T3 (to-do controls). Scope (Quinn, 2026-12-20): "Include everything": calendar,
+Status: T3 done 2026-12-20. Next: T4 (email, then music, travel time, GitHub). Scope (Quinn, 2026-12-20): "Include everything": calendar,
 to-dos, email, music (Spotify), travel time (Maps) and GitHub. Home already has direct tools (home_status, home_control).
 
 ## 1. Why
@@ -118,3 +118,15 @@ T2 (2026-12-20, done): calendar
 - Track (real model): calendar 47/48 over 3 runs (baseline 31/32), avg 2 s (was 5 s); todo 30/30; sandbox 15/15.
   Full run 48/56: the misses are music/maps/github (not converted yet), mail (T4) and one cal-shift-words where gemma
   still used find_tools. Mail note for T4: once a reply quoted Sam's email in words that aren't in the fake data.
+
+T3 (2026-12-20, done): to-dos
+- todo_find(show? today|overdue|upcoming|all, search?), todo_add(task, due?, priority?), todo_done(which),
+  todo_change(which, task?, due?, priority?), todo_delete(which) (added for completeness; approval). The list is narrowed
+  again in code by due date / words, so the answer is right whatever the service's filter returns. Priority words
+  (urgent/high/medium/normal, p1-p4) become Todoist's number (4 = urgent). pickTask finds "which" by words or id.
+- A reply with no letters or digits ("//", seen once after calendar_find) is now treated like an empty reply: asked
+  once more (copilot test "say only slashes").
+- Tests: direct_test.js 29 checks; 11 other suites pass.
+- Track (real model): todo 30/30 and calendar 47/48 over 3 runs; full run 51/56 = 91% (baseline 88%): calendar 16/16,
+  todo 10/10, github 2/2; misses are music/maps (not converted yet) and one mail draft (T4).
+- Real Todoist through the Hub (read-only): todo_find works; 4 open tasks, none with a due date.
