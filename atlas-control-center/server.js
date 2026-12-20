@@ -878,7 +878,7 @@ EXTRA_TOOLS.sandbox_pull = {
   untrusted: true, // it reads email; after it, action tools are off for the rest of the reply (r.untrusted)
   def: { type: "function", function: {
     name: "sandbox_pull",
-    description: "Pull up everything about a topic onto the person's Sandbox screen: their email, to-dos, calendar, your memories, past days' chats, notes and pages about it are gathered into boxes they can see, with a summary, and a page if one would help. Use it whenever they ask to pull up, bring up, gather or show everything (or all you have) on something, like \"pull up my college applications\". To put more on the board already open, set add to true.",
+    description: "Pull up everything about a topic onto the person's Sandbox screen: their email, to-dos, calendar, your memories, past days' chats, notes and pages about it are gathered into boxes they can see, with a summary, and a page if one would help. Use it whenever they ask to pull up, bring up, gather or show everything (or all you have) on something, like \"pull up my college applications\". Not for a plain question with one answer (\"when is my dentist appointment?\", \"what's on Friday?\"): look that up with the right tool and just answer. To put more on the board already open, set add to true.",
     parameters: { type: "object", properties: {
       topic: { type: "string", description: "The topic in a few words, like \"college applications\"" },
       words: { type: "array", items: { type: "string" }, description: "Optional: up to 5 search words, including other words people would use for it" },
@@ -2922,6 +2922,26 @@ function startChat(sessionMode) {
   const STATES_SCHEDULE = /\b(?:you(?: have|(?:'|’)ve got)\s+(?:no|nothing|an?|one|two|three|four|five|\d+|several|a few|some|only|just)\b|you are free|you(?:'|’)re free|you(?:'|’)re busy|nothing (?:on|due|scheduled)|no (?:events?|meetings?|tasks?|to-?dos?)|(?:is|are) scheduled|on your (?:calendar|list) (?:is|are))\b/i;
   function asksOnly(text) { const t = text.replace(/\[state:[a-z]+\]/gi, "").trim(); return t.length < 250 && /\?/.test(t) && !STATES_SCHEDULE.test(t); }
   function ungrounded(text, r) { return aboutCalTodo() && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !asksOnly(text); }
+  // "I've checked your calendar and your Todoist tasks, and I also searched your emails" after only a web search (seen
+  // 2026-12-20): the reply claims lookups that never happened. A sentence counts only when it says, in the past tense, that
+  // Atlas itself checked/searched/looked ("I haven't checked" never matches); each service it names must have a real call in this reply
+  // (its run_tool slug, or sandbox_pull, which reads all three). Returns the names of the services claimed but not read.
+  const LOOK_SERVICES = [["calendar", /\bcalendars?\b/i, /^GOOGLECALENDAR/i], ["Todoist", /\b(?:todoist|to-?dos?|to-?do list|your tasks?)\b/i, /^TODOIST/i], ["email", /\b(?:e-?mails?|inbox|gmail|mail)\b/i, /^GMAIL/i]];
+  const LOOK_CLAIM = /\b(?:i(?:['’]ve| have| also| just| already)?(?: also| just| already)?)\s+(?:checked|searched|looked (?:at|through|in|into|over)|went through|gone through|scanned|reviewed|combed through|dug through)\b/i;
+  // "I'll check your calendar and notes for it." and then nothing (seen 2026-12-20 on the track): a promise to look that
+  // ends the reply is the same as a claim; it is held to the same rule. ("I can check" is an offer, so it doesn't count.)
+  const LOOK_PROMISE = /\b(?:(?:i['\u2019]ll|i will|let me|i['\u2019]m going to|i am going to)\s+(?:now\s+|just\s+|quickly\s+|also\s+)?(?:check|search|look (?:at|through|in|into|over)|go through|scan|dig through)|i['\u2019]m (?:now |just )?(?:checking|searching|looking (?:at|through|in|into)))\b/i;
+  function claimedLookups(text, r) {
+    const calls = [];
+    (r.extra || []).forEach((m) => { if (m.role === "assistant" && Array.isArray(m.tool_calls)) m.tool_calls.forEach((tc) => { const f = tc.function || {}; let a = f.arguments; if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = {}; } } calls.push({ name: f.name, slug: String((a && a.slug) || "") }); }); });
+    if (calls.some((c) => c.name === "sandbox_pull")) return [];
+    const out = [];
+    String(text || "").split(/(?<=[.!?\n])\s+/).forEach((s) => {
+      if (!(LOOK_CLAIM.test(s) || LOOK_PROMISE.test(s)) || /\?\s*$/.test(s.trim())) return;
+      LOOK_SERVICES.forEach(([name, words, slug]) => { if (words.test(s) && !calls.some((c) => slug.test(c.slug)) && out.indexOf(name) < 0) out.push(name); });
+    });
+    return out;
+  }
 
   function round() {
     r.raw = ""; r.rawAll = ""; r.gemmaCalls = []; r.tag = null; r.text = ""; r.got = false; r.toolCalls = [];
@@ -3004,6 +3024,18 @@ function startChat(sessionMode) {
           r.extra.push({ role: "user", content: "SYSTEM CHECK: you said you saved that to memory, but you did not call the remember tool, so NOTHING was saved. Call remember now: fact = the fact the person gave you (look back through the conversation if they said it earlier), as one short plain sentence, and category = the group they asked for or the best fit. Then answer only from the tool result. Do not mention this check; the person cannot see it." });
           round(); return;
         }
+        // The model says it checked the calendar, Todoist or email but never read them in this reply. Make it really look
+        // (reads are allowed even after web or email content was read, so this runs when r.untrusted too).
+        const lookClaims = !r.session && !r.lookNudged && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length ? claimedLookups(text, r) : [];
+        if (lookClaims.length) {
+          r.lookNudged = true; r.rounds++; miss("claimed_lookup", text);
+          emit("working", { id: r.id, text: "Checking the real " + lookClaims.join(", ") + "." });
+          r.extra.push({ role: "assistant", content: r.raw });
+          r.extra.push({ role: "user", content: "SYSTEM CHECK: you said you checked (or would check) the person's " + lookClaims.join(", ") + ", but you did not call a tool for " + (lookClaims.length > 1 ? "them" : "it") + " in this reply, so you have not looked. Look now: call find_tools with a few words about what the person asked (for example \"search calendar events\"), then run_tool with the slug it gives, using the key words of their question. Answer only from those results. Do not apologize and do not mention this check; the person cannot see it." });
+          round(); return;
+        }
+        // Still claiming a lookup after the check, with no call behind it: say plainly what was not looked at.
+        if (!r.session && r.lookNudged && !callsOf(r, text).calls.length) { const still = claimedLookups(text, r); if (still.length) { miss("false_lookup_replaced", text); text = "I didn't manage to check your " + still.join(", ") + " just now, so I can't say what's there. Please ask me again."; } }
         // The model says it added/changed something on the calendar or in Todoist but never called a tool. Make it really do it.
         if (!r.session && !r.nudged && !r.wrote && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && (claimsUnbackedChange(text, r) || ungrounded(text, r))) {
           const change = claimsUnbackedChange(text, r);
@@ -3023,7 +3055,7 @@ function startChat(sessionMode) {
         if (!r.session && r.memNudged && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) miss("false_memory_replaced", text), text = "I didn't actually save that, so it isn't in my memory yet. Please tell me the fact again and I'll save it.";
         if (!r.session && composioOn() && !(r.approvals || []).length && !callsOf(r, text).calls.length && claimsPendingApproval(text)) miss("false_approval_replaced", text), text = "I didn't actually set that up, so nothing is waiting for your approval and nothing was sent or changed. Please ask me again.";
         if (!r.session && !callsOf(r, text).calls.length) text = changeFacts(stripFactLines(text), r); // a fact line the model wrote itself is never trusted
-        if (r.nudged || r.approvalNudged) text = stripCheckApology(text);
+        if (r.nudged || r.approvalNudged || r.lookNudged) text = stripCheckApology(text);
         if (!r.session) {
           const gateCall = callsOf(r, text).calls.find((c) => c && c.function && c.function.name === "ask_user");
           const gateText = gateCall ? String(parseArgs(gateCall).question || "") : stripFactLines(text);

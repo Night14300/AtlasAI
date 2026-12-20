@@ -115,6 +115,8 @@ async function signIn(tk, code) {
   phase = "B";
   r = await gw.execute("TODOIST_FILTER_TASKS", { query: "today | overdue" });
   ok("reads today's and overdue tasks in the same shape as before ({tasks: [...]})", r.ok && r.tier === "green" && Array.isArray(r.data.tasks) && r.data.tasks.some((t) => /water bill/.test(t.content)), r.data);
+  r = await gw.execute("TODOIST_FILTER_TASKS", { query: "water bill" });
+  ok("plain words, which Todoist refuses as a filter, are searched as \"search: ...\" instead", r.ok && r.data.tasks.length === 1 && /water bill/.test(r.data.tasks[0].content), r);
   r = await gw.execute("TODOIST_CREATE_TASK", { content: "Buy poster board", due_string: "tomorrow", priority: 2 });
   ok("adds a task at once (yellow: done, then told)", r.ok && r.tier === "yellow" && FAKE.state().tasks.some((t) => t.content === "Buy poster board" && t.priority === 2), r);
   const newId = r.data.id;

@@ -7,7 +7,8 @@ const { api, pool, props, int, str, list, addresses, HubError } = require("../ki
 
 const BASE = "https://www.googleapis.com/calendar/v3";
 const enc = encodeURIComponent;
-const calId = (v) => { const s = str(v || "primary").trim(); if (!/^[^\s/?#]{1,200}$/.test(s)) throw new HubError("That isn't a calendar id.", "bad_args", false); return s; };
+// Google's own calendars (holidays, contacts' birthdays) have "#" in their ids; every id is URL-encoded, so "#" is fine.
+const calId = (v) => { const s = str(v || "primary").trim(); if (!/^[^\s/?]{1,200}$/.test(s)) throw new HubError("That isn't a calendar id.", "bad_args", false); return s; };
 const evId = (v) => { const s = str(v).trim(); if (!/^[A-Za-z0-9_-]{3,1024}$/.test(s)) throw new HubError("That isn't an event id.", "bad_args", false); return s; };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return "UTC"; } };

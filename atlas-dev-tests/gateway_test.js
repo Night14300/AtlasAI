@@ -93,6 +93,16 @@ const calls = () => fs.readFileSync(path.join(dir, "calls.jsonl"), "utf8").trim(
   ok("an action the person approved still runs at the daily limit", (await gw.runApproved(ap.approval.id)).ok);
   S.limits.dailyCalls = 1000;
 
+  // ---- calendar times reach the model in local time (2026-12-20: "02:30Z on the 23rd" was read as Wednesday, but it was the evening before in US time zones)
+  {
+    const inst = "2026-12-23T02:30:00Z", d = new Date(inst), pad = (n) => String(n).padStart(2, "0");
+    const t = JSON.parse(caps.compact({ items: [{ summary: "Made-up movie night", start: { dateTime: inst, timeZone: "Africa/Abidjan" }, end: { dateTime: "2026-12-23T05:16:00+00:00" } }, { summary: "All-day thing", start: { date: "2026-12-20" } }] }, 4000));
+    const s = t.items[0].start, wd = d.toLocaleDateString("en-US", { weekday: "long" });
+    ok("a UTC calendar time is rewritten in local time with its offset", s.dateTime.slice(0, 16) === d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()) && /[+-]\d\d:\d\d$/.test(s.dateTime) && new Date(s.dateTime).getTime() === d.getTime(), s);
+    ok("the local weekday and clock time are spelled out, and the event's own zone is dropped", s.localTime.indexOf(wd) === 0 && /\d:\d\d [AP]M/.test(s.localTime) && s.timeZone === undefined && /local time/.test(s.localTime), s);
+    ok("an end time with +00:00 is converted too, and all-day dates are left alone", new Date(t.items[0].end.dateTime).getTime() === new Date("2026-12-23T05:16:00Z").getTime() && t.items[1].start.date === "2026-12-20" && !t.items[1].start.localTime, t);
+  }
+
   // ---- the call log
   const L = calls(), text = fs.readFileSync(path.join(dir, "calls.jsonl"), "utf8");
   ok("every run, search, approval and refusal is logged with tool, tier, outcome and time", ["run", "approval", "refused"].every((k) => L.some((x) => x.kind === k)) && L.filter((x) => x.kind === "run").every((x) => x.slug && x.tier && typeof x.ms === "number"));

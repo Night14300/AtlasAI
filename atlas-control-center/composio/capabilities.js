@@ -98,6 +98,19 @@ module.exports = function createCapabilities(o) {
       const o2 = {}; Object.keys(x).forEach((k) => { if (KEY.test(k)) o2[k] = x[k]; });
       return Object.keys(o2).length ? o2 : x;
     }
+    // Calendar times can come back in UTC ("2026-12-23T02:30:00Z" is the evening of the 22nd in US time zones). A small model
+    // reads the date straight off that string and names the wrong day, so each {dateTime} is rewritten in this PC's own
+    // time with its offset, plus the weekday and clock time in words. The event's own timeZone is dropped: it is only
+    // the zone the event was typed in, and showing it beside a local time misleads.
+    const pad = (n) => String(n).padStart(2, "0");
+    function localTime(s) {
+      if (typeof s !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(s) || !/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(s)) return null;
+      const d = new Date(s); if (isNaN(d)) return null;
+      const off = -d.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", a = Math.abs(off);
+      const iso = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + sign + pad(Math.floor(a / 60)) + ":" + pad(a % 60);
+      const words = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      return { iso, words };
+    }
     // tight: every list longer than 3 items is cut down to identifying fields (used when the full result is too long)
     function walk(v, depth, tight) {
       if (v == null || v === "") return undefined;
@@ -111,7 +124,9 @@ module.exports = function createCapabilities(o) {
         return items.length ? items : undefined;
       }
       const out = {};
-      Object.keys(v).forEach((k) => { if (SKIP.test(k)) return; const w = walk(v[k], depth + 1, tight); if (w !== undefined && !(Array.isArray(w) && !w.length) && !(typeof w === "object" && !Array.isArray(w) && !Object.keys(w).length)) out[k] = w; });
+      const lt = localTime(v.dateTime);
+      if (lt) { out.dateTime = lt.iso; out.localTime = lt.words + " (the person's local time)"; }
+      Object.keys(v).forEach((k) => { if (SKIP.test(k) || (lt && (k === "dateTime" || k === "timeZone"))) return; const w = walk(v[k], depth + 1, tight); if (w !== undefined && !(Array.isArray(w) && !w.length) && !(typeof w === "object" && !Array.isArray(w) && !Object.keys(w).length)) out[k] = w; });
       return Object.keys(out).length ? out : undefined;
     }
     let text = JSON.stringify(walk(data, 0, false) || {});

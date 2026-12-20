@@ -48,7 +48,15 @@ module.exports = {
     TODOIST_FILTER_TASKS: {
       name: "Filter tasks", tier: "green", description: "Tasks matching a Todoist filter, like \"today | overdue\", \"p1\", \"#Work\" or \"due before: friday\".",
       inputs: props({ query: ["string", "A Todoist filter query."], limit: ["integer", "Most tasks to return (default 50, max 200)."] }), required: ["query"],
-      run: async (a, ctx) => ({ tasks: await pages(ctx, BASE + "/tasks/filter?query=" + enc(str(a.query).slice(0, 500)), int(a.limit, 50, 1, 200)) })
+      // Plain words ("movie night") aren't a filter, and Todoist refuses them. When a query with no filter signs in it
+      // is refused, it is tried once more as "search: <words>", which is what the person meant.
+      run: async (a, ctx) => {
+        const q = str(a.query).slice(0, 492), limit = int(a.limit, 50, 1, 200), get = (x) => pages(ctx, BASE + "/tasks/filter?query=" + enc(x), limit);
+        try { return { tasks: await get(q) }; } catch (e) {
+          if (!(e instanceof HubError) || e.code !== "bad_args" || /[|&!#@:()*]/.test(q) || !q.trim()) throw e;
+          return { tasks: await get("search: " + q.trim()) };
+        }
+      }
     },
     TODOIST_GET_ALL_TASKS: {
       name: "Get all tasks", tier: "green", description: "Every open task, optionally in one project.",

@@ -143,7 +143,14 @@ function handle(req, res, body) {
   if (host === "api.todoist.com") {
     if (auth !== "Bearer " + TODOIST_TOKEN) return send(401, "Unauthorized");
     let m;
-    if (req.method === "GET" && p === "/api/v1/tasks/filter") { const q = u.searchParams.get("query") || ""; const open = S.tasks.filter((t) => !t.checked); return send(200, { results: /today|overdue/.test(q) ? open.filter((t) => t.due) : open, next_cursor: null }); }
+    if (req.method === "GET" && p === "/api/v1/tasks/filter") {
+      const q = u.searchParams.get("query") || "", open = S.tasks.filter((t) => !t.checked);
+      // Like the real API: plain words are not a filter ("The search query is incorrect"); "search: words" matches task text.
+      if (/\s/.test(q.trim()) && !/[|&!#@:()*]/.test(q)) return send(400, "The search query is incorrect");
+      const sm = /^search:\s*(.+)$/i.exec(q.trim());
+      if (sm) return send(200, { results: open.filter((t) => t.content.toLowerCase().indexOf(sm[1].toLowerCase()) >= 0), next_cursor: null });
+      return send(200, { results: /today|overdue/.test(q) ? open.filter((t) => t.due) : open, next_cursor: null });
+    }
     if (req.method === "GET" && p === "/api/v1/tasks") return send(200, { results: S.tasks.filter((t) => !t.checked), next_cursor: null });
     if (req.method === "GET" && p === "/api/v1/projects") return send(200, { results: [{ id: "p1", name: "Inbox" }, { id: "p2", name: "Club" }], next_cursor: null });
     if (req.method === "POST" && p === "/api/v1/tasks") { if (!json || !json.content) return err(400, "content is required"); const t = Object.assign({ id: "6Xn" + (++S.nextId), description: "", priority: 1, project_id: "p1", labels: [], checked: false }, json, { due: json.due_string ? { string: json.due_string, date: iso(1, 0).slice(0, 10) } : null }); delete t.due_string; S.tasks.push(t); return send(200, t); }

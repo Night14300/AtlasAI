@@ -1,4 +1,21 @@
 "use strict";
+// Event times: an ISO time with Z or an offset becomes this PC's local time with its offset; dates stay as they are.
+const pad2 = (n) => String(n).padStart(2, "0");
+function localIso(v) {
+  const t = String(v || "");
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t) || !/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(t)) return t;
+  const d = new Date(t); if (isNaN(d)) return t;
+  const off = -d.getTimezoneOffset(), a = Math.abs(off);
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":00" + (off >= 0 ? "+" : "-") + pad2(Math.floor(a / 60)) + ":" + pad2(a % 60);
+}
+const moment = (v) => { const t = String(v || ""); const d = new Date(t.length <= 10 && t ? t + "T00:00:00" : t); return isNaN(d) ? 9e15 : d.getTime(); };
+// "Tuesday, December 22, 6:30 PM (local time)" for the model, so it never reads a date off an ISO string.
+function spoken(v, allDay) {
+  const t = String(v || ""); if (!t) return "no time";
+  const d = new Date(t.length <= 10 ? t + "T12:00:00" : t); if (isNaN(d)) return t;
+  const day = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  return allDay || t.length <= 10 ? day + ", all day" : day + ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + " local time";
+}
 /*
   The Sandbox tab (README 98, plan in ../SANDBOX_PLAN.md): a wall of boxes Atlas fills when the person asks it to pull
   something up. Not the Docker sandbox where code runs (workspace.js) and not the test sandbox.
@@ -153,9 +170,11 @@ module.exports = function createSandbox(o) {
         .filter((t) => t.content).sort((a, b) => (a.dueDate || "9").localeCompare(b.dueDate || "9"));
       return items.length ? [{ kind: "todo", title: "To-dos", source: "Todoist", data: { items } }] : [];
     },
+    // Google can answer in UTC ("2026-12-23T02:30Z" is the evening of the 22nd in US time zones), so times are kept in this PC's
+    // own time with its offset, and sorted by the moment, not the text.
     events: (list) => {
-      const items = list.map((e) => ({ summary: e.summary, start: (e.start && (e.start.dateTime || e.start.date)) || "", end: (e.end && (e.end.dateTime || e.end.date)) || "", location: e.location, allDay: !!(e.start && e.start.date && !e.start.dateTime) }))
-        .filter((e) => e.summary).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      const items = list.map((e) => ({ summary: e.summary, start: localIso((e.start && (e.start.dateTime || e.start.date)) || ""), end: localIso((e.end && (e.end.dateTime || e.end.date)) || ""), location: e.location, allDay: !!(e.start && e.start.date && !e.start.dateTime) }))
+        .filter((e) => e.summary).sort((a, b) => moment(a.start) - moment(b.start));
       return items.length ? [{ kind: "event", title: "Calendar", source: "Calendar", data: { items } }] : [];
     },
     memories: (list) => list.length ? [{ kind: "memory", title: "Memories", source: "Brain", data: { items: list.map((n) => ({ text: n.text, type: n.type, s: n.s, region: n.region })) } }] : [],
@@ -170,7 +189,7 @@ module.exports = function createSandbox(o) {
     switch (x.kind) {
       case "email": return "EMAIL from " + d.from + " (" + (d.date ? new Date(d.date).toDateString() : "no date") + "): " + d.subject + ". " + clean(d.text, 280);
       case "todo": return "TO-DOS: " + d.items.map((t) => t.content + (t.due || t.dueDate ? " (due " + (t.dueDate ? new Date(t.dueDate.length <= 10 ? t.dueDate + "T12:00:00" : t.dueDate).toDateString() : t.due) + (t.overdue ? ", OVERDUE" : "") + ")" : "")).join("; ");
-      case "event": return "CALENDAR: " + d.items.map((e) => e.summary + " (" + e.start + (e.location ? ", " + e.location : "") + ")").join("; ");
+      case "event": return "CALENDAR: " + d.items.map((e) => e.summary + " (" + spoken(e.start, e.allDay) + (e.location ? ", " + e.location : "") + ")").join("; ");
       case "memory": return "MEMORIES: " + d.items.map((m) => m.text).join(" | ");
       case "chat": return "PAST CHAT on " + d.day + ": " + d.lines.map((l) => (l.role === "user" ? "Person" : l.role === "assistant" ? "Atlas" : "Note") + ": " + clean(l.text, 160)).join(" / ");
       case "note": return "NOTE \"" + d.name + "\": " + clean(d.text, 280);

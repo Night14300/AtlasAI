@@ -24,7 +24,10 @@ const worldMail = (w) => (w.unread || []).map((m, i) => ({ messageId: m.id || "w
 const events = () => W() ? worldEvents(W()) : [
   { id: "ev1", summary: "Morning standup", start: { dateTime: day(0, 9) }, end: { dateTime: day(0, 9, 30) }, status: "confirmed" },
   { id: "ev2", summary: "Lunch with Sam", location: "Cafe Nero", start: { dateTime: day(0, 12) }, end: { dateTime: day(0, 13) }, status: "confirmed" },
-  { id: "ev3", summary: "Planning review", start: { dateTime: day(1, 10) }, end: { dateTime: day(1, 11) }, status: "confirmed" }
+  { id: "ev3", summary: "Planning review", start: { dateTime: day(1, 10) }, end: { dateTime: day(1, 11) }, status: "confirmed" },
+  // Google sometimes answers in UTC with another zone attached: 6:30 PM local in three days, which in UTC can be the NEXT
+  // date (seen 2026-12-20, when Atlas named the wrong day). Made-up film.
+  { id: "ev4", summary: "Starfall Rising (movie)", location: "Made-up Cinema 9", start: { dateTime: new Date(day(3, 18, 30)).toISOString(), timeZone: "Africa/Abidjan" }, end: { dateTime: new Date(day(3, 21, 0)).toISOString() }, status: "confirmed" }
 ];
 const baseTasks = [{ id: "t1", content: "Pay rent", due: { date: day(0, 0).slice(0, 10), string: "today" } }, { id: "t2", content: "Call mom", due: { date: day(-1, 0).slice(0, 10), string: "yesterday" } }];
 const baseUnread = [{ messageId: "m1", sender: "Sam Lee <sam@example.com>", subject: "Lunch?", labelIds: ["UNREAD", "INBOX"] }];

@@ -48,6 +48,13 @@ require("./mock_base.js")({
       if (lastTool) return c.say("Added milk.");
       return c.say("I've added milk to your to-do list.");
     }
+    // "I've checked your calendar..." with no lookup (2026-12-20): one hidden nudge, then the real search
+    if (/when is the made-up concert/.test(u)) {
+      if (/^SYSTEM CHECK: you said you checked/.test(String(c.last.content || ""))) return c.call("run_tool", { slug: "GOOGLECALENDAR_FIND_EVENT", arguments: { query: "concert" } });
+      if (lastTool) return c.say("It's on your calendar.");
+      return c.say("I've checked your calendar and your Todoist tasks, and I also searched your emails, but I couldn't find anything about it.");
+    }
+    if (/stubborn lookup claim/.test(u)) return c.say("I looked through your calendar and there is nothing there.");
     if (/ask me to pick/.test(u)) return c.call("ask_user", { question: "Which one?", options: ["Red", "Blue"] });
     if (/add a task to water/.test(u)) return lastTool ? c.say("Added it.") : c.call("run_tool", { slug: "TODOIST_CREATE_TASK", arguments: { content: "Water the plants" } });
     if (/rename standup/.test(u)) {
@@ -120,6 +127,14 @@ async function boot(seedTraces) {
     m = await say("add milk to my to-do list");
     ok("a false 'I've added' about the to-do list is caught and the task really gets added", execs().slice(e3).some((x) => x.exec === "TODOIST_CREATE_TASK" && x.args.content === "Milk"), m.text + " | " + JSON.stringify(execs().slice(e3)));
     ok("and the catch is in the misses log", (await req("GET", "/api/misses")).json.misses.some((x) => x.kind === "claimed_change"));
+
+    // "I checked your calendar" with no lookup: Atlas is sent to really look
+    const e4 = execs().length;
+    m = await say("when is the made-up concert");
+    ok("a claimed calendar check that never happened is caught and the calendar really gets searched", execs().slice(e4).some((x) => x.exec === "GOOGLECALENDAR_FIND_EVENT") && /on your calendar/.test(m.text || ""), m.text + " | " + JSON.stringify(execs().slice(e4)));
+    ok("and that catch is in the misses log", (await req("GET", "/api/misses")).json.misses.some((x) => x.kind === "claimed_lookup"));
+    m = await say("stubborn lookup claim");
+    ok("a claimed check that still never happens is replaced by an honest line", /didn't manage to check your calendar/.test(m.text || "") && !/nothing there/.test(m.text || ""), m.text);
 
     // composio change receipt
     m = await say("add a task to water the plants");
