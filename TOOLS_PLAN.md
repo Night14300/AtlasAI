@@ -1,6 +1,6 @@
 # Direct controls: easier tools for Atlas (plan)
 
-Status: T4 done 2026-12-20. Next: T5 (prompt slim-down, README 99, gemma thought leak, wrap-up). Scope (Quinn, 2026-12-20): "Include everything": calendar,
+Status: ALL PHASES DONE 2026-12-20 (T1-T5). README 99. Not pushed. Scope (Quinn, 2026-12-20): "Include everything": calendar,
 to-dos, email, music (Spotify), travel time (Maps) and GitHub. Home already has direct tools (home_status, home_control).
 
 ## 1. Why
@@ -153,3 +153,20 @@ T4 (2026-12-20, done): email, music, travel time, GitHub (music/travel/GitHub fo
   after rewording github_issue, github 6/6 over 3 runs.
 - Real accounts (read-only, through the Hub): email_find read 10 inbox emails in the right shape; github_find listed
   8 repositories. Spotify is on Composio for Quinn, so music wasn't tried against the real account.
+
+T5 (2026-12-20, done): wrap-up
+- Prompt: when every connected service has direct tools (allDirect(): no pinned tools either), the DATES block is a short
+  weekday list plus "give tools dates in plain words" instead of the ISO-with-offset lesson; the header no longer says
+  "(through Composio)".
+- gemmaClean: a reply starting with lowercase "thought" or ":thought" and text on the same line is a leaked thinking
+  block (":thought <stray> I need to know the owner..."), so it counts as empty and is asked again; its first letters
+  are hidden while streaming. A real reply starting "Thought you might..." is kept (copilot test).
+- Empty-reply retry names the direct tools of the service the message is about (emptyHint) and says a change needing
+  approval is asked by calling the tool (cal-cancel went silent twice in 4 runs before; 3/3 after).
+- README 99.
+- Tests: all suites: 76 passed, 1 failed (ui-holo_test "offline ends at 2-3", the core animation, untouched; passed
+  7/7 on rerun alone, a timing flake under load), 5 ran with no checks (UI pairing suites).
+- Track (real model): full x2 = 98% (110/112), 0 false claims; calendar x3 = 47/48 twice. Misses seen once each:
+  cal-followup (didn't look again), cal-utc-day (answered just "date: 2026-12-23": right day, odd format).
+- Left as is: the honest replacement line ("I didn't manage to check...") was not made gentler; it fired rarely after T4.
+- Not tested: the phone in hand, real sends/drafts/issues, real Spotify (on Composio), travel_time from the real home.

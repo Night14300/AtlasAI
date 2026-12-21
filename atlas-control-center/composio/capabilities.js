@@ -77,7 +77,7 @@ module.exports = function createCapabilities(o) {
     if (!state.at) return "";
     const use = usable(), old = state.connected.filter((c) => c.mode !== "composio");
     if (!use.length && !state.reconnect.length) return "";
-    const L = ["OUTSIDE SERVICES (through Composio). Connected: " + (state.connected.map((c) => c.name).join(", ") || "none") + "."];
+    const L = ["OUTSIDE SERVICES. Connected: " + (state.connected.map((c) => c.name).join(", ") || "none") + "."];
     // Services with direct controls (TOOLS_PLAN.md) are reached by their own plain tools; only the rest need find_tools.
     const dir = (c) => (o.direct ? o.direct(c.slug) : []) || [];
     const direct = use.filter((c) => dir(c).length), viaFind = use.filter((c) => !dir(c).length);

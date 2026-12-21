@@ -1567,3 +1567,27 @@ you ask it to pull something up, like "Hey Atlas, pull up everything we have on 
  - Settings (atlas-settings.json, sandbox): on, switchScreen (false: never switch your screen), buildPages, codeBoxes,
    perSource (most boxes from one place, default 6), maxBoards (40), maxBoxes (60 per board), and the searches used
    for mail, todos and events.
+
+99. DIRECT CONTROLS (EASIER TOOLS FOR ATLAS)
+--------------------------------------------
+Atlas runs on a small local model, and the old way to reach your services took three steps: search for a tool, read
+its exact name and inputs, then call it with those inputs. Atlas often fumbled that, and said it "couldn't reach" a
+service that was connected. Now each everyday service has a few plain tools that Atlas calls in one step:
+ - Calendar: calendar_find, calendar_add, calendar_change, calendar_delete.
+ - To-dos (Todoist): todo_find, todo_add, todo_done, todo_change, todo_delete.
+ - Email (Gmail): email_find, email_read, email_draft, email_send.
+ - Music (Spotify): music_now, music_control (play, pause, next, previous, volume), music_play ("play some jazz").
+ - Travel time (Google Maps): travel_time, with live traffic. It starts from your home address (leaveBy.home, else
+   the weather place) unless you say where from.
+ - GitHub: github_find (your repositories, and the issues in one) and github_issue (open an issue or comment).
+Atlas can say dates and times in plain words ("friday 3pm", "tomorrow morning", "next week") and name things by their
+words ("move the dentist to 4", "check off call mom", "what does Sam's email say?"). The code works out the exact
+dates, finds the event, task or email, and gives Atlas back plain lines to answer from.
+ - Nothing about permissions changed. Changes to your own calendar and to-dos happen and are shown on the reply.
+   Sending email, deleting, and opening GitHub issues or comments (which other people can see) still ask for your
+   approval first. email_draft only saves a draft.
+ - If Atlas wants to email someone by name and no email from them is found, it says so and asks you for the address.
+ - Anything the plain tools can't do still goes the old way (find_tools, then run_tool), and both the Hub and the
+   Composio backup work with them.
+ - The leaked "thought" text gemma sometimes starts a reply with is never shown now; Atlas is asked again instead.
+ - Settings (atlas-settings.json, chat): direct (true; false = the old way only). Restart Atlas after changing it.
