@@ -44,6 +44,21 @@ require("./mock_base.js")({
     if (/^tt change/.test(u)) return step({ which: "pay rent", due: "friday" }, "todo_change");
     if (/^tt none/.test(u)) return step({ which: "walk the dog" }, "todo_done");
     if (/^tt delete/.test(u)) return step({ which: "pay rent" }, "todo_delete");
+    if (/^et find/.test(u)) return step({}, "email_find");
+    if (/^et from/.test(u)) return step({ from: "Sam" }, "email_find");
+    if (/^et read/.test(u)) return step({ which: "Sam's email" }, "email_read");
+    if (/^et draft noaddr/.test(u)) return step({ to: "Priya", body: "Hi Priya" }, "email_draft");
+    if (/^et draft/.test(u)) return step({ reply_to: "Sam", body: "Friday works for me!" }, "email_draft");
+    if (/^et send/.test(u)) return step({ to: "jo@example.com", subject: "Hello", body: "Just testing." }, "email_send");
+    if (/^mt now/.test(u)) return step({}, "music_now");
+    if (/^mt pause/.test(u)) return step({ action: "pause" }, "music_control");
+    if (/^mt vol/.test(u)) return step({ action: "volume", volume: 20 }, "music_control");
+    if (/^mt play/.test(u)) return step({ search: "paper comets" }, "music_play");
+    if (/^tr time/.test(u)) return step({ to: "Cafe Nero", from: "12 Made-Up Lane" }, "travel_time");
+    if (/^gt list/.test(u)) return step({ repo: "made-up-robot" }, "github_find");
+    if (/^gt issue/.test(u)) return step({ repo: "made-up-robot", title: "LED blinks twice at startup" }, "github_issue");
+    if (/^rt guess/.test(u)) return step({ slug: "GMAIL_READ_EMAIL", arguments: { which: "Sam" } }, "run_tool");
+    if (/^rt nothing/.test(u)) return step({ slug: "GMAIL_FROBNICATE", arguments: {} }, "run_tool");
     if (/^dt honest/.test(u)) return lastTool ? c.say("I checked your calendar: the planning review is tomorrow.") : c.call("calendar_find", { when: "tomorrow" });
     c.say("Hello.");
   }
@@ -65,7 +80,7 @@ async function boot(settingsObj) {
   try {
     fs.rmSync(path.join(APP, "data"), { recursive: true, force: true }); fs.mkdirSync(path.join(APP, "data")); fs.rmSync(VAULT, { recursive: true, force: true });
     fs.writeFileSync(cfgFile, JSON.stringify(Object.assign(JSON.parse(cfgBak), { ollamaUrl: "http://127.0.0.1:11575", port: PORT, voicePort: 5175, notesDir: VAULT_NAME, webSearch: false, personalityEvery: 1000 })));
-    fs.writeFileSync(FAKE_STATE, JSON.stringify({ connected: ["todoist", "googlecalendar", "gmail"] }));
+    fs.writeFileSync(FAKE_STATE, JSON.stringify({ connected: ["todoist", "googlecalendar", "gmail", "google_maps", "spotify", "github"] }));
     const base = { heartbeat: { on: false }, journal: { quietSeconds: 6000, idleMinutes: 6000 }, board: { on: false }, queue: { on: false }, sandbox: { on: false } };
     ok("server is up", await boot(base), out.slice(-300));
     const idle = async () => { for (let i = 0; i < 100; i++) { await sleep(150); const s = (await req("GET", "/api/state")).json; if (!s.busy) return; } };
@@ -73,7 +88,7 @@ async function boot(settingsObj) {
 
     let m = await say("dt day");
     ok("the four calendar tools are offered to the model", ["calendar_find", "calendar_add", "calendar_change", "calendar_delete"].every((n) => lastTools.indexOf(n) >= 0), lastTools.join(","));
-    ok("the prompt names them for Google Calendar and sends only other things to find_tools", /Google Calendar: use calendar_find, calendar_add, calendar_change, calendar_delete directly/.test(lastSys) && /Use find_tools only for something those tools can.t do, and for Gmail/.test(lastSys), (lastSys.match(/OUTSIDE SERVICES[\s\S]{0,900}/) || [""])[0]);
+    ok("the prompt names them for Google Calendar and sends only other things to find_tools", /Call these tools directly[^\n]*\n(- [^\n]*\n)*- Google Calendar: calendar_find, calendar_add, calendar_change, calendar_delete\n/.test(lastSys) && /Use find_tools only for something those tools can't do\./.test(lastSys) && !/To use [^\n]*: call find_tools/.test(lastSys), (lastSys.match(/OUTSIDE SERVICES[\s\S]{0,900}/) || [""])[0]);
     const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
     let e = execs().filter((x) => x.exec === "GOOGLECALENDAR_EVENTS_LIST").pop();
     ok("\"tomorrow\" becomes tomorrow's range in code, local time with its offset", e && e.args.timeMin.indexOf(ymd(tmr) + "T00:00:00") === 0 && /[+-]\d\d:\d\d$/.test(e.args.timeMin), JSON.stringify(e));
@@ -118,7 +133,7 @@ async function boot(settingsObj) {
 
     // ---- to-dos (T3)
     m = await say("tt today");
-    ok("the five to-do tools are offered and named in the prompt for Todoist", ["todo_find", "todo_add", "todo_done", "todo_change", "todo_delete"].every((n) => lastTools.indexOf(n) >= 0) && /Todoist: use todo_find, todo_add, todo_done, todo_change, todo_delete directly/.test(lastSys), lastTools.join(","));
+    ok("the five to-do tools are offered and named in the prompt for Todoist", ["todo_find", "todo_add", "todo_done", "todo_change", "todo_delete"].every((n) => lastTools.indexOf(n) >= 0) && /- Todoist: todo_find, todo_add, todo_done, todo_change, todo_delete/.test(lastSys), lastTools.join(","));
     ok("todo_find (default) lists today's and overdue tasks, overdue marked, with ids", /Pay rent - due [^\n]*\[id t1\]/.test(m.text) && /Call mom - due [^\n]* - OVERDUE/.test(m.text), m.text);
     m = await say("tt search rent");
     ok("todo_find by words finds only the matching task", /Pay rent/.test(m.text) && !/Call mom/.test(m.text), m.text);
@@ -142,6 +157,54 @@ async function boot(settingsObj) {
     x0 = execs().length;
     m = await say("tt delete");
     ok("todo_delete asks for approval, nothing deleted", !execs().slice(x0).some((x) => x.exec === "TODOIST_DELETE_TASK") && /approval|RED action/i.test(m.text), m.text);
+
+    // ---- email, music, travel, GitHub (T4)
+    m = await say("et find");
+    ok("every direct tool is offered with all six services connected", ["email_find", "email_read", "email_draft", "email_send", "music_now", "music_control", "music_play", "travel_time", "github_find", "github_issue"].every((n) => lastTools.indexOf(n) >= 0), lastTools.join(","));
+    e = execs().filter((x) => x.exec === "GMAIL_FETCH_EMAILS").pop();
+    ok("email_find (no words) reads the recent inbox without promotions, as readable lines with ids", e && /in:inbox/.test(e.args.query) && /-category:promotions/.test(e.args.query) && /From Sam Lee <sam@example.com>[^\n]*"Lunch\?"[^\n]*\[id m1\]/.test(m.text) && m.text.split("\n").length < 20, JSON.stringify(e) + " | " + m.text.slice(0, 400));
+    m = await say("et from");
+    e = execs().filter((x) => x.exec === "GMAIL_FETCH_EMAILS").pop();
+    ok("email_find from someone writes Gmail's from: search", e && /from:Sam/.test(e.args.query) && /Sam Lee/.test(m.text), JSON.stringify(e));
+    m = await say("et read");
+    ok("email_read finds Sam's email by words and returns its whole text", execs().some((x) => x.exec === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID" && x.args.message_id === "m1") && /lunch on Friday at noon/.test(m.text) && /Subject: Lunch\?/.test(m.text), m.text);
+    x0 = execs().length;
+    m = await say("et draft");
+    e = execs().slice(x0).find((x) => x.exec === "GMAIL_CREATE_EMAIL_DRAFT");
+    // reading Sam's email (other people's words) first means the draft needs approval, like any change after reading them
+    ok("email_draft as a reply: address from Sam's email, \"Re:\" subject; a draft or (after reading his email) an approval, never sent", ((e && e.args.recipient_email === "sam@example.com" && e.args.subject === "Re: Lunch?" && /NOT sent/.test(m.text)) || (!e && /approval/i.test(m.text) && /recipient_email: sam@example.com, subject: Re: Lunch\?/.test(m.text))) && !execs().slice(x0).some((x) => /SEND|REPLY_TO/.test(x.exec)), JSON.stringify(e) + " | " + m.text);
+    x0 = execs().length;
+    m = await say("et draft noaddr");
+    ok("no address for a name: says so and asks, nothing drafted", /don't have an email address for "Priya"/.test(m.text) && !execs().slice(x0).some((x) => x.exec === "GMAIL_CREATE_EMAIL_DRAFT"), m.text);
+    x0 = execs().length;
+    m = await say("et send");
+    ok("email_send only asks for approval; nothing is sent", !execs().slice(x0).some((x) => /GMAIL_SEND_EMAIL/.test(x.exec)) && /approval|RED action/i.test(m.text), m.text);
+    m = await say("mt now");
+    ok("music_now says the song, artist, device and volume", /Playing: "Midnight Circuit" by The Made-Up Band, on Desk speaker at volume \d+%/.test(m.text), m.text);
+    x0 = execs().length;
+    m = await say("mt pause");
+    ok("music_control pause pauses", execs().slice(x0).some((x) => x.exec === "SPOTIFY_PAUSE_PLAYBACK") && /paused/.test(m.text), m.text);
+    x0 = execs().length;
+    m = await say("mt vol");
+    ok("music_control volume sets 20%", execs().slice(x0).some((x) => x.exec === "SPOTIFY_SET_PLAYBACK_VOLUME" && x.args.volume_percent === 20), JSON.stringify(execs().slice(x0)));
+    x0 = execs().length;
+    m = await say("mt play");
+    ok("music_play searches and plays the first song found", execs().slice(x0).some((x) => x.exec === "SPOTIFY_SEARCH_FOR_ITEM") && execs().slice(x0).some((x) => x.exec === "SPOTIFY_START_RESUME_PLAYBACK" && JSON.stringify(x.args.uris) === '["spotify:track:madeup1"]') && /Paper Comets/.test(m.text), JSON.stringify(execs().slice(x0)) + " | " + m.text);
+    m = await say("tr time");
+    e = execs().filter((x) => x.exec === "GOOGLE_MAPS_GET_ROUTE").pop();
+    ok("travel_time gives minutes and miles", e && e.args.origin_address === "12 Made-Up Lane" && e.args.destination_address === "Cafe Nero" && /about 25 minutes in current traffic, 13 miles/.test(m.text), JSON.stringify(e) + " | " + m.text);
+    m = await say("gt list");
+    e = execs().filter((x) => x.exec === "GITHUB_LIST_REPOSITORY_ISSUES").pop();
+    ok("github_find works out the owner from the repo name and lists its issues", e && e.args.owner === "test-user" && e.args.repo === "made-up-robot" && /#3 Wheel motor stalls on carpet/.test(m.text), JSON.stringify(e) + " | " + m.text);
+    x0 = execs().length;
+    m = await say("gt issue");
+    const gi = execs().slice(x0).find((x) => x.exec === "GITHUB_CREATE_AN_ISSUE");
+    ok("github_issue (public) asks for approval first, with the owner filled in", !gi && /approval|RED action/i.test(m.text), JSON.stringify(gi) + " | " + m.text);
+
+    m = await say("rt guess");
+    ok("run_tool with a made-up Gmail slug and email_read's inputs runs email_read and says so", /done with email_read/.test(m.text) && /lunch on Friday at noon/.test(m.text), m.text);
+    m = await say("rt nothing");
+    ok("a made-up slug it can't place names the direct tools instead of a dead end", /There is no tool called GMAIL_FROBNICATE\. For Gmail call these directly: email_find, email_read, email_draft, email_send/.test(m.text), m.text);
 
     m = await say("dt honest");
     const mi = (await req("GET", "/api/misses")).json.misses.map((x) => x.kind);

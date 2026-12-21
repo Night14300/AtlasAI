@@ -861,7 +861,9 @@ EXTRA_TOOLS.transcript_search = {
 /* ---------- Direct controls (../TOOLS_PLAN.md): plain tools for the everyday services ---------- */
 // calendar_find, calendar_add, ... : each runs through serviceRun (the core of run_tool), so tiers, approvals, limits,
 // untrusted content and receipts work exactly as for run_tool. On while chat.direct is on and the service is connected.
-const direct = require("./directtools")({ run: (r, slug, args, o) => serviceRun(r, slug, args, o), schema: (slug) => caps.schemaOf(slug) });
+// travel_time starts from home: settings.leaveBy.home, else the weather place (the same rule as leave-by alerts)
+const direct = require("./directtools")({ run: (r, slug, args, o) => serviceRun(r, slug, args, o), schema: (slug) => caps.schemaOf(slug),
+  home: () => { const h = String(settings.get().leaveBy.home || "").trim(); if (h) return h; const w = weather.settings(); return w.lat != null ? w.lat + "," + w.lon : (w.place || ""); } });
 const directOn = (tk) => settings.get().chat.direct !== false && composioOn() && caps.usableSlugs().indexOf(tk) >= 0;
 function directNamesFor(tk) { return settings.get().chat.direct === false ? [] : Object.keys(direct.tools).filter((n) => direct.tools[n].toolkit === tk); }
 Object.keys(direct.tools).forEach((n) => {
@@ -2043,14 +2045,18 @@ async function runComposioCall(c, r) {
     const res = await gateway.searchTools(String(a.query || ""), { toolkits: svc ? [svc] : allowed, source: r.session ? "session" : "chat", tickId: r.session && sess ? "s-" + sess.id : undefined });
     if (!res.ok) return { status: "Tool search failed.", content: "find_tools failed: " + res.error + (res.retryable ? " You can try once more." : "") };
     const tools = res.data.tools.filter((t) => allowed.indexOf(t.toolkit) >= 0);
-    if (!tools.length) return { status: "No matching tools.", content: "No tool matched \"" + short(a.query, 80) + "\" in " + (svc ? caps.nameOf(svc) : caps.usable().map((x) => x.name).join(", ")) + ". Try different words, or tell the person it can't be done with what is connected." };
+    // gemma sometimes "searches" for an event or task with find_tools ("planning review", seen 2026-12-20): point it at the
+    // direct tools that look inside the service.
+    const looks = [["googlecalendar", "calendar_find", "events"], ["todoist", "todo_find", "to-dos"], ["gmail", "email_find", "emails"], ["github", "github_find", "repositories and issues"]].filter((x) => (!svc || svc === x[0]) && directOn(x[0]));
+    const lookNote = looks.length ? "find_tools finds TOOLS, not your data. To look for \"" + short(a.query, 60) + "\" inside a service, call " + looks.map((x) => x[1] + " (search: words) for " + x[2]).join(", ") + ".\n" : "";
+    if (!tools.length) return { status: "No matching tools.", content: lookNote + "No tool matched \"" + short(a.query, 80) + "\" in " + (svc ? caps.nameOf(svc) : caps.usable().map((x) => x.name).join(", ")) + ". Try different words, or tell the person it can't be done with what is connected." };
     const TIER_NOTE = { green: "reads", yellow: "changes their data; you then tell them", red: "needs their approval first" };
     const dirFor = Array.from(new Set(tools.map((t) => t.toolkit))).filter((tk) => directOn(tk) && directNamesFor(tk).length);
     const dirNote = dirFor.length ? "NOTE: for " + dirFor.map((tk) => caps.nameOf(tk) + " use " + directNamesFor(tk).join(" / ")).join("; ") + " directly; they are simpler. Use run_tool below only if those can't do it.\n" : "";
     const tierList = await Promise.all(tools.map((t) => gateway.tierOfFresh(t.slug, t.toolkit)));
     const L = tools.map((t, i) => (i + 1) + ". " + t.slug + " (" + caps.nameOf(t.toolkit) + ", " + TIER_NOTE[tierList[i].tier] + "): " + (t.description || "no description") +
       "\n   inputs: " + (Object.keys(t.inputs || {}).map((k) => k + ((t.required || []).indexOf(k) >= 0 ? " (required)" : "") + " = " + t.inputs[k]).join("; ") || "none") + (t.moreOptional ? "; plus " + t.moreOptional + " rarely needed optional inputs" : ""));
-    return { status: "Found tools for “" + short(a.query, 50) + "”.", content: dirNote + "Tools that match \"" + short(a.query, 80) + "\":\n" + L.join("\n") + (res.data.guidance ? "\nTip from the tool index: " + res.data.guidance : "") + (res.data.plan && res.data.plan.length ? "\nRecommended steps: " + res.data.plan.map((p, i) => (i + 1) + ") " + p).join(" ") : "") +
+    return { status: "Found tools for “" + short(a.query, 50) + "”.", content: (dirFor.length ? lookNote : "") + dirNote + "Tools that match \"" + short(a.query, 80) + "\":\n" + L.join("\n") + (res.data.guidance ? "\nTip from the tool index: " + res.data.guidance : "") + (res.data.plan && res.data.plan.length ? "\nRecommended steps: " + res.data.plan.map((p, i) => (i + 1) + ") " + p).join(" ") : "") +
       (res.data.pitfalls && res.data.pitfalls.length ? "\nKnown pitfalls: " + res.data.pitfalls.join(" ") : "") +
       "\nPick one and call run_tool with its slug and arguments. Use exact input names; leave out optional ones you don't need." };
   }
@@ -2059,11 +2065,40 @@ async function runComposioCall(c, r) {
   let args = name === "run_tool" ? a.arguments : a;
   if (typeof args === "string") { try { args = JSON.parse(args); } catch (e) { args = {}; } }
   if (!args || typeof args !== "object" || Array.isArray(args)) args = {};
+  // A made-up slug for a service that has direct controls ("GMAIL_READ_EMAIL" with email_read's inputs, seen 2026-12-20):
+  // run the direct tool it clearly means, or name the right ones, instead of a dead end.
+  const tkGuess = toolkitOfSlug(slug);
+  if (directOn(tkGuess) && !(await caps.schemaOf(slug)).ok) {
+    const names = directNamesFor(tkGuess), pick = guessDirect(slug, args, names);
+    if (pick) {
+      const ox = await EXTRA_TOOLS[pick].run(args, r);
+      return { status: ox.status, content: "(There is no " + slug + "; this was done with " + pick + ", which you can call directly.)\n" + ox.content };
+    }
+    return { status: "Tool not found.", content: "There is no tool called " + slug + ". For " + caps.nameOf(tkGuess) + " call these directly: " + names.join(", ") + "." };
+  }
   return (await serviceRun(r, slug, args)).res;
+}
+// Which direct control a made-up slug means, by its verb; only when the arguments given cover that tool's required inputs.
+function guessDirect(slug, args, names) {
+  const s = String(slug).toUpperCase(), has = (n) => names.indexOf(n) >= 0 ? n : "";
+  const pre = (names[0] || "").split("_")[0] + "_";
+  const order = [[/READ|OPEN|BODY|CONTENT/, "read"], [/DRAFT/, "draft"], [/SEND|REPLY/, "send"], [/PAUSE|SKIP|NEXT|PREVIOUS|VOLUME|RESUME/, "control"], [/PLAY/, "play"], [/NOW|CURRENT|PLAYING|STATE/, "now"],
+    [/CLOSE|COMPLETE|DONE|CHECK/, "done"], [/DELETE|REMOVE|CANCEL|TRASH/, "delete"], [/UPDATE|PATCH|EDIT|MOVE|RESCHEDULE|CHANGE|RENAME/, "change"], [/ISSUE|COMMENT/, "issue"], [/CREATE|ADD|INSERT|NEW|SCHEDULE/, "add"],
+    [/ROUTE|DIRECTION|DISTANCE|TRAVEL|TIME/, "time"], [/SEARCH|FIND|LIST|FETCH|GET|QUERY/, "find"]];
+  for (const [re, verb] of order) {
+    if (!re.test(s)) continue;
+    const n = has(pre + verb) || names.find((x) => x.endsWith("_" + verb)) || "";
+    if (!n) continue;
+    const req = ((EXTRA_TOOLS[n].def.function.parameters || {}).required) || [];
+    if (req.every((k) => args[k] !== undefined && args[k] !== null && args[k] !== "")) return n;
+    return "";
+  }
+  return "";
 }
 // The core of run_tool, shared with the direct controls (directtools.js): checks, the time zone, the tier, approvals, the
 // change limit, untrusted content, receipts. Returns { res: {status, content} for the model, out: the gateway result or
 // null when it never ran, sc: the schema }. o.direct: the caller is a direct control (its messages don't mention run_tool).
+const NO_PEOPLE_TEXT = ["spotify", "google_maps"];
 async function serviceRun(r, slug, args, o) {
   o = o || {};
   const allowed = caps.usableSlugs();
@@ -2089,7 +2124,9 @@ async function serviceRun(r, slug, args, o) {
   out = await gateway.execute(slug, args, { untrusted: untrustedNow, source: r.session ? "session" : "chat", tickId: r.session && sess ? "s-" + sess.id : undefined });
   // Reading another person's text (email, invitations) means no action tools for the rest of this reply. Trusted services
   // (the person's own to-do list) don't count.
-  if (out.tier === "green" && settings.get().tiers.trustedToolkits.indexOf(sc.data.toolkit) < 0) { r.untrusted = true; (r.untrustedFrom = r.untrustedFrom || {})[sc.data.toolkit] = true; }
+  // Spotify (song and device names) and Google Maps (times and distances) carry no messages from people, so reading them
+  // never counts as reading other people's content ("play Paper Comets" = a search, then play, in one request).
+  if (out.tier === "green" && settings.get().tiers.trustedToolkits.indexOf(sc.data.toolkit) < 0 && NO_PEOPLE_TEXT.indexOf(sc.data.toolkit) < 0) { r.untrusted = true; (r.untrustedFrom = r.untrustedFrom || {})[sc.data.toolkit] = true; }
   if (out.code === "needs_approval") {
     const ap = out.approval;
     if (ap.target && ap.target.found === false) { // the id points at nothing: never ask the person to approve a mistake

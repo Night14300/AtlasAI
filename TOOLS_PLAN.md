@@ -1,6 +1,6 @@
 # Direct controls: easier tools for Atlas (plan)
 
-Status: T3 done 2026-12-20. Next: T4 (email, then music, travel time, GitHub). Scope (Quinn, 2026-12-20): "Include everything": calendar,
+Status: T4 done 2026-12-20. Next: T5 (prompt slim-down, README 99, gemma thought leak, wrap-up). Scope (Quinn, 2026-12-20): "Include everything": calendar,
 to-dos, email, music (Spotify), travel time (Maps) and GitHub. Home already has direct tools (home_status, home_control).
 
 ## 1. Why
@@ -130,3 +130,26 @@ T3 (2026-12-20, done): to-dos
 - Track (real model): todo 30/30 and calendar 47/48 over 3 runs; full run 51/56 = 91% (baseline 88%): calendar 16/16,
   todo 10/10, github 2/2; misses are music/maps (not converted yet) and one mail draft (T4).
 - Real Todoist through the Hub (read-only): todo_find works; 4 open tasks, none with a due date.
+
+T4 (2026-12-20, done): email, music, travel time, GitHub (music/travel/GitHub folded in from T5)
+- email_find(search?, from?, unread?, days?) (no words = last 14 days of inbox without promotions/social), email_read(which),
+  email_draft(to?, subject?, body, reply_to?) and email_send(...) (red: always an approval). "which"/"to" in words: a
+  name is looked up from mail they sent; no address found = say so and ask. Replies keep the thread and "Re:".
+- music_now, music_control(play|pause|next|previous|volume), music_play(search, kind?) (search, then play the first hit).
+- travel_time(to, from?, mode?) starts from leaveBy.home, else the weather place (same rule as leave-by alerts).
+- github_find(repo?, search?, state?) (no repo = list repositories; the owner is worked out from the name),
+  github_issue(repo, title, body?, number?) (red: approval).
+- Spotify and Google Maps reads no longer count as reading other people's words (NO_PEOPLE_TEXT in serviceRun), so
+  "play X" = search then play in one request without an approval.
+- run_tool with a made-up slug for a service with direct controls runs the direct tool it means (guessDirect, only when
+  the arguments cover its required inputs), else names the direct tools instead of a dead end.
+- find_tools: when it gets data words ("planning review"), it says it finds tools, not data, and names calendar_find /
+  todo_find / email_find / github_find. This fixed a drop to calendar 27/32, todo 15/20 once all six services were direct.
+- Prompt: the direct tools are one short list; the tier line says "call the tool" (not run_tool) when nothing needs find_tools.
+- fake_composio: "-category:promotions" now leaves promotions out, like Gmail.
+- Tests: direct_test.js 45 checks; 25 suites pass.
+- Track (real model): full run x2 = 98% (110/112, baseline 88%), 0 false claims: memory 20/20, calendar 32/32, todo 20/20,
+  mail 8/8, chat 8/8, sandbox 10/10, music 8/8, maps 2/2, github 2/4 (both the new-issue case: asked for the owner);
+  after rewording github_issue, github 6/6 over 3 runs.
+- Real accounts (read-only, through the Hub): email_find read 10 inbox emails in the right shape; github_find listed
+  8 repositories. Spotify is on Composio for Quinn, so music wasn't tried against the real account.

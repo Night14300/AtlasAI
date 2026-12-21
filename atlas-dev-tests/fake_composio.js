@@ -113,7 +113,7 @@ function run(slug, a) {
       const ors = q.match(/^\(([^)]*)\)/);
       if (ors) { const ws = ors[1].split(/\s+OR\s+/).map((w) => w.trim().toLowerCase().replace(/s$/, "")).filter(Boolean); return { data: { messages: unreadNow().filter((m) => ws.some((w) => (m.subject + " " + (m.messageText || "")).toLowerCase().indexOf(w) >= 0)) } }; }
       if (/newer_than:3d/.test(q)) return { data: { messages: boardMail() } };
-      if (/category:promotions|unsubscribe/.test(q)) {
+      if (/(?:^|[\s(])category:promotions|unsubscribe/.test(q)) { // "-category:promotions" leaves them out, like Gmail
         const start = Number(a.page_token || 0), per = Math.min(500, Number(a.max_results) || 100), out = [];
         for (let i = start; i < Math.min(1200, start + per); i++) if (!archived.has("bulk" + String(i).padStart(5, "0"))) out.push(promo(i));
         return { data: Object.assign({ messages: out }, start + per < 1200 ? { nextPageToken: String(start + per) } : {}) };
