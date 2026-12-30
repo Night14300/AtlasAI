@@ -1,4 +1,4 @@
-// The test track: the REAL model (gemma4:26b on the local Ollama) against the real server, with pretend Gmail, Calendar and
+// The test track: the REAL model (qwen4:35b-a3b-q4_K_M on the local Ollama) against the real server, with pretend Gmail, Calendar and
 // Todoist (fake_composio.js) and a throwaway notes folder. Each case in track_cases.js is scored by what really happened, so
 // it measures whether Atlas presses the buttons itself. Nothing touches real accounts.
 //   ATLAS_BOX=track bash sandbox.sh track_run.sh
@@ -8,7 +8,7 @@
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), { spawn } = require("child_process");
 const APP = path.join(__dirname, "atlas-control-center"), PORT = 3150, VAULT_NAME = "track_vault", VAULT = path.join(APP, VAULT_NAME);
 const TOP = path.dirname(__dirname), REPORTS = path.join(TOP, "atlas-track-reports"), SCORES = path.join(TOP, "atlas-dev-tests", "track_scores.jsonl");
-const MODEL = process.env.MODEL || "gemma4:26b", REPEAT = Math.max(1, Number(process.env.REPEAT) || 1), LABEL = process.env.TRACK_LABEL || "";
+const MODEL = process.env.MODEL || "qwen4:35b-a3b-q4_K_M", REPEAT = Math.max(1, Number(process.env.REPEAT) || 1), LABEL = process.env.TRACK_LABEL || "";
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-track-")), FAKE_LOG = path.join(TMP, "fake.log"), FAKE_STATE = path.join(TMP, "state.json");
 const CALLS = path.join(APP, "data", "composio-calls.jsonl"), MISSES = path.join(APP, "data", "misses.jsonl");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

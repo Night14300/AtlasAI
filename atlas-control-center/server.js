@@ -526,7 +526,7 @@ function journalAsk(messages, schema) {
 }
 // The chat since the last entry: what was said, the tools each reply used, and the server's own "(Changed: ...)" lines.
 function journalChatRecord() {
-  const msgs = store.history.filter((m) => m.ts > journal.since() && (m.role === "user" || m.role === "assistant") && m.text);
+  const msgs = sister.own(store.history).filter((m) => m.ts > journal.since() && (m.role === "user" || m.role === "assistant") && m.text);
   if (!msgs.length) return null;
   const lineOf = (m) => (m.role === "user" ? "Person: " : "Atlas: ") + short(String(m.text).replace(/\[state:[a-z_]+\]\s*/gi, ""), 420) +
     (m.trace && m.trace.length ? "\n  (tools used: " + m.trace.map((t) => t.name + (t.result ? " -> " + short(t.result, 90) : "")).join("; ") + ")" : "");
@@ -809,7 +809,7 @@ function nightlyBusy(force, since) {
 }
 const nightly = require("./nightly")({
   stateFile: path.join(dataDir, "nightly.json"), daysFile: path.join(dataDir, "days.json"), archiveDir: path.join(dataDir, "transcripts"),
-  settings: () => settings.get().nightly, history: () => store.history, busy: nightlyBusy,
+  settings: () => settings.get().nightly, history: () => store.history, own: (list) => sister.own(list), busy: nightlyBusy,
   ask: (messages, schema) => chatOnce({ model: store.settings.model, messages, format: schema || undefined, temperature: 0.2, maxTokens: 1800, noWake: true }),
   prep: async () => {
     const notesOut = []; let failed = "";
@@ -1314,7 +1314,8 @@ function startSession(goal, minutes, carry, by) {
   const mins = Math.min(720, Math.max(0.1, Number(minutes) || Number(cfg.sessionMinutes) || 30));
   wake(true);
   const now = Date.now();
-  sess = { id: newId(), goal, minutes: mins, startedAt: now, deadline: now + mins * 60000, status: "running", turns: 0, notes: [], untrusted: false, stopping: false, wrapping: false, doneReport: "", stall: 0, errors: 0, milestoneTs: 0, lastText: "" };
+  sess = { id: newId(), goal, minutes: mins, startedAt: now, deadline: now + mins * 60000, status: "running", turns: 0, notes: [], untrusted: false, stopping: false, wrapping: false, doneReport: "", stall: 0, fromLink: !!(by && by.link), errors: 0, milestoneTs: 0, lastText: "" };
+  if (sess.fromLink) sess.untrusted = true; // a job from Artisan only reads: its words are not the person's
   if (carry && Array.isArray(carry.notes)) { sess.notes = carry.notes.filter((n) => n.kind !== "progress").slice(-50); sess.notes.push({ ts: now, kind: "info", text: "This continues an earlier session that ended as: " + carry.status + "." }); }
   if (by && by.task) { sess.taskId = by.task; addMessage("event", "Mission Control: Atlas started the task \"" + short(goal, 160) + "\" as a work session (" + mins + " min). Press Stop to end it."); }
   else if (by === "heartbeat") { sess.byHeartbeat = true; addMessage("event", "Atlas started a work session on its own (" + mins + " min): " + goal + ". It pings your phone at milestones and when it's done; press Stop to end it."); }
@@ -1721,7 +1722,8 @@ const TOOLS = [{
       properties: {
         message: { type: "string", description: "What to remind them of" },
         minutes: { type: "number", description: "Minutes from now" },
-        at: { type: "string", description: "Clock time today or tomorrow, for example 8:30 PM" }
+        at: { type: "string", description: "Clock time, for example 8:30 PM" },
+        day: { type: "string", description: "The day, whenever one was named or follows from what you found: today, tomorrow, a weekday like Friday, or a date like June 3 or 2027-06-03. Leave out only when no day was named: then it is the next time it is that late." }
       },
       required: ["message"]
     }
@@ -2257,6 +2259,7 @@ function runNotesCall(c, untrusted) {
       const mode = String(a.mode || "append").toLowerCase() === "replace" ? "replace" : "append";
       if (untrusted && /^(atlas memory|contacts)$/i.test(String(a.title || "").replace(/\.md$/i, "").trim())) return { status: "Notes not changed.", content: "I can't change the memory or contacts notes in a reply that used a web page, an email or an attachment. Ask the person to ask again in a new message." };
       if (untrusted && mode === "replace") return { status: "Notes not changed.", content: "I can't overwrite a note in a reply that used a web page or an attachment. Offer to append instead, or ask the person to ask again in a new message." };
+      if (/^atlas memory$/i.test(String(a.title || "").replace(/\.md$/i, "").trim()) && sister.fromTalk(a.content)) return { status: "Memory not changed.", content: "Not saved: this comes from your conversation with Artisan. Use remember for one fact at a time; the person then gets a card to approve." };
       const r = notes.save(a.title, a.content, mode);
       return { status: (r.created ? "Created" : mode === "replace" ? "Updated" : "Added to") + " the note " + r.name + ".", content: "Done. " + (r.created ? "Created" : mode === "replace" ? "Replaced the text of" : "Added to") + " the note \"" + r.name + "\". Tell the person briefly." };
     }
@@ -2369,7 +2372,7 @@ function buildSystem() {
     (weatherOn() ? "\n\nFor anything about weather, rain, temperature, wind or what to wear, call weather_check and answer only from its result. Never guess the weather." : "") +
     (netState.up && caps.promptBlock() ? "\n\n" + caps.promptBlock() + " Never say something is in one of these services unless a tool result in this reply showed it. Changes that need the person's OK (deleting, cancelling, sending, anything involving other people) are made by calling the tool too: it sends them an approval card, so never ask first in the chat. An event on their own calendar needs only a title and a time; don't look up people or contact details unless they ask you to invite someone. 'Schedule a call (or meeting) with someone' at a day or time means a calendar event, not a phone call." + (composioOn() ? "\n" + toolDatesLine(allDirect()) : "") : "") +
     (run && run.position ? honesty.positionLine(run.position) : "") + (run && run.pushback ? honesty.pushbackLine(run.pushback) : "") +
-    (run && run.session && sess ? sessionSystem() : "") +
+    (run && run.session && sess ? sessionSystem() : sister.promptBlock()) +
     "\n\n" + nowLine();
 }
 function hasFreshFiles() {
@@ -2545,6 +2548,22 @@ function parseClock(str) {
   });
   return best;
 }
+const DAY_NAMED = /\b(?:tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? \d{1,2}|\d{4}-\d{2}-\d{2})\b/i;
+const dayLong = (ms) => new Date(ms).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+// "friday", "tomorrow", "June 3", "2027-06-03" with a clock time. Without a year it is the next one to come. Says why when it doesn't work.
+function parseDayAt(day, at) {
+  const s = String(day).toLowerCase().replace(/(\d)(?:st|nd|rd|th)\b/g, "$1").trim(), now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const next = parseClock(at); if (next === null) throw new Error("I couldn't read the time \"" + short(at, 40) + "\". Give it like 8:30 PM.");
+  const c = new Date(next), set = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), /[ap]\.?m/i.test(at) ? c.getHours() : (+/\d{1,2}/.exec(at)[0]) % 24, c.getMinutes()), plus = (n) => new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + n);
+  let d = null, m; const w = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].findIndex((x) => s.includes(x)), mon = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?\b/.exec(s);
+  if ((m = /(\d{4})-(\d{2})-(\d{2})/.exec(s))) { d = new Date(+m[1], m[2] - 1, +m[3]); if (d.getMonth() !== m[2] - 1) d = null; }
+  else if (mon) { const i = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(mon[1]); d = new Date(+(mon[3] || now.getFullYear()), i, +mon[2]); if (d.getMonth() !== i) d = null; else if (!mon[3] && set(d) <= now) d = new Date(now.getFullYear() + 1, i, +mon[2]); }
+  else if (/\btomorrow\b/.test(s)) d = plus(1); else if (/\b(?:today|tonight)\b/.test(s)) d = t0;
+  else if (w >= 0) { d = plus((w - now.getDay() + 7) % 7); if (set(d) <= now) d = plus(7); }
+  if (!d) throw new Error("I couldn't read the day \"" + short(day, 40) + "\". Give it like Friday, June 3 or 2027-06-03.");
+  const due = set(d).getTime(); if (due <= Date.now()) throw new Error("That moment, " + dayLong(due) + " at " + clock(due) + ", has already passed. Check the day and the time.");
+  return due;
+}
 function clock(ms) { return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
 function subscribed() { return Object.keys(store.push.subs).length; }
 
@@ -2583,14 +2602,27 @@ const TOOL_HANDLERS = {
     let due = null;
     const mins = Number(a.minutes);
     if (mins > 0 && mins <= 10080) due = Date.now() + mins * 60000;
-    else if (a.at) due = parseClock(a.at);
+    else if (a.at) {
+      const said = lastUserText(), yes = said.length < 40 && /^\W*(?:yes|yeah|sure|ok(?:ay)?|please|do (?:it|that)|go ahead)\b/i.test(said), before = yes ? store.history.filter((m) => m.role === "assistant").slice(-1).map((m) => m.text).join("") : "";
+      // A yes to an offer that named one day and nothing else: that day, whatever the call says (the model can repeat a wrong one until its tries are gone).
+      const named = before.match(new RegExp(DAY_NAMED.source, "gi")) || [], on = (x) => { try { return dayLong(parseDayAt(x, a.at)); } catch (e) { return ""; } }, day1 = named.find((x) => /\d/.test(x)), only = day1 ? on(day1) : "";
+      if (only && !DAY_NAMED.test(said) && !/\b(?:before|after|today|tonight)\b/i.test(said + " " + before) && named.every((x) => (/\d/.test(x) ? on(x) === only : only.toLowerCase().startsWith(x.toLowerCase())))) a = Object.assign({}, a, { day: day1 });
+      if (!a.day) { // a named day that is missing here would silently become today or tomorrow
+        if (DAY_NAMED.test(said + " " + before)) throw new Error("A day was named (" + DAY_NAMED.exec(said + " " + before)[0] + "), but day is missing. Give day as well; if it really is today, give today.");
+      }
+      due = a.day ? parseDayAt(a.day, a.at) : parseClock(a.at);
+      // A yes to an offer that named one date means that date.
+      const offered = Array.from(new Set((before.match(new RegExp(DAY_NAMED.source, "gi")) || []).filter((x) => /\d/.test(x)))), meant = offered.length === 1 && due ? parseDayAt(offered[0], a.at) : null;
+      if (meant && dayLong(meant) !== dayLong(due) && !/\bday before\b/i.test(before)) throw new Error("You offered " + offered[0] + " and got a yes, but this is " + dayLong(due) + ". Use day: " + offered[0] + ".");
+    }
     if (!due) throw new Error("When should I remind you? Give me a time or a number of minutes.");
     store.reminders.push({ id: newId(), message: msg, due, done: false });
     persist.reminders();
-    const when = due - Date.now() < 90 * 60000 ? (() => { const n = Math.max(1, Math.round((due - Date.now()) / 60000)); return "in " + n + (n === 1 ? " minute" : " minutes") + " (" + clock(due) + ")"; })() : "at " + clock(due);
+    const when = due - Date.now() < 90 * 60000 ? (() => { const n = Math.max(1, Math.round((due - Date.now()) / 60000)); return "in " + n + (n === 1 ? " minute" : " minutes") + " (" + clock(due) + ")"; })() : "on " + dayLong(due) + " at " + clock(due);
     return { ok: true, note: "Okay, I'll remind you " + when + ": " + msg + (subscribed() ? "" : " Notifications aren't turned on for your phone yet, so you'd only see it in the chat.") };
   },
   remember(a) {
+    const kept = sister.keep("memory", a.fact, { category: a.category }); if (kept) return kept; // from a conversation with Artisan: a card instead
     const r = notes.remember(a.fact, memmap.catOf(a.category));
     if (!r.duplicate) { emit("memory", memmap.view()); if (brainOn()) brain.remembered(r.fact, memmap.catOf(a.category)); }
     return { ok: true, note: r.duplicate ? "I already had that in my memory." : "Okay, I'll remember that: " + r.fact };
@@ -2603,6 +2635,7 @@ const TOOL_HANDLERS = {
     return { ok: true, note: "Okay, I've forgotten that: " + m.fact.text };
   },
   update_memory(a) {
+    const kept = sister.keep("memory", a.fact, { category: a.category, old: a.old }); if (kept) return kept;
     const m = memoryMatch(a.old);
     if (!m.fact) return { ok: false, note: m.note };
     const text = String(a.fact || "").trim();
@@ -2613,6 +2646,7 @@ const TOOL_HANDLERS = {
   },
   note_about_myself(a) {
     if (!growOn()) return { ok: false, note: "Your personality growth is switched off right now, so nothing was written." };
+    const kept = sister.keep("personality", a.entry, { section: a.section }); if (kept) return kept;
     const r = personality.note(a.section, a.entry, a.reason);
     if (r.ok) emit("personality", { changed: true, summary: "Atlas added to its personality." });
     return r;
@@ -2642,7 +2676,7 @@ function fireReminders() {
   if (changed) persist.reminders();
 }
 
-const toolGuard = require("./toolguard");
+const toolGuard = require("./toolguard"), reminderOffer = require("./reminderoffer");
 let perToken = 3.2; // characters in one token, corrected by what Ollama really counts
 // The inputs exactly as given: null when they are not valid JSON (parseArgs turns that into {}, which hides the mistake).
 function rawArgs(c) {
@@ -2668,7 +2702,7 @@ const RECEIPTS = {
   remember: (a) => "Saved to memory: " + short(a.fact, 80),
   forget: (a) => "Removed from memory: " + short(a.fact, 80),
   update_memory: (a) => "Memory updated: " + short(a.fact, 80),
-  remind_me: (a) => "Reminder set: " + short(a.message || a.text || "", 60),
+  remind_me: (a) => { const r = store.reminders[store.reminders.length - 1]; return "Reminder set: " + short(a.message || a.text || "", 60) + (r ? ", " + dayLong(r.due) + " at " + clock(r.due) : ""); },
   notify_user: () => "Sent you a notification"
 };
 // Runs one action and returns the result for the model. The same action with the same inputs runs once in a reply.
@@ -2676,6 +2710,7 @@ function runChatAction(r, c) {
   const name = c.function.name, key = name + " " + JSON.stringify(parseArgs(c)), ran = (r.actions = r.actions || {});
   if (r.untrusted) r.actionsOff = true;
   if (r.untrusted) return "Not run: I can't do that in a reply that used a web page or an attachment. Ask me again in a new message. (This is a safety rule, not an error, and trying again won't help. Tell the person what you found, that this part is not done yet, and offer to do it when they answer.)";
+  if (name === "remind_me" && r.agreed) return "Done already in this reply, so it was not done twice: " + r.agreed; // the yes set it, in other words it would come twice
   if (ran[key]) return ran[key].ok ? "Done already in this reply, so it was not done twice: " + ran[key].note : "Not run: exactly this just failed: " + ran[key].note + " Don't repeat it. Change the inputs, or tell the person.";
   if (name === "show_emotions") r.demoed = true;
   let res; try { res = TOOL_HANDLERS[name](parseArgs(c)); } catch (e) { res = { ok: false, note: e.message }; }
@@ -2748,7 +2783,17 @@ function startChat(sessionMode) {
   r.device = sessionMode ? null : pendingDevice; // who asked (the Sandbox opens there)
   pendingSpoken = false; pendingGateResume = false; pendingDevice = null;
   if (!r.session) emit("start", { id: r.id });
+  agreed();
   prepare().catch(() => {}).then(() => { if (!r.aborted) round(); else finish(""); });
+
+  // A plain yes right after an offer that code wrote (reminderoffer.js): exactly that reminder is set, and the model only says so.
+  function agreed() {
+    if (r.session || r.untrusted || r.gateResume) return; const h = store.history, i = h.length - 1; if (i < 1 || h[i].role !== "user" || !reminderOffer.yes(h[i].text)) return;
+    let k = i - 1; while (k > 0 && h[k].role === "event") k--; const o = h[k].role === "assistant" && h[k].offer; if (!o || o.used) return; // only the message just before the yes
+    const c = { function: { name: "remind_me", arguments: { message: o.message, at: o.at, day: o.day } } }, said = runChatAction(r, c);
+    r.extra.push({ role: "assistant", content: "", tool_calls: [c] }, { role: "tool", tool_name: "remind_me", content: said });
+    if (/^Done/.test(said)) { o.used = true; persist.history(); r.agreed = said.replace(/^Done: /, ""); }
+  }
 
   // Honesty: on a judgment question, form a position from the bare question first; on pushback, recall the last one.
   async function prepare() {
@@ -2789,6 +2834,7 @@ function startChat(sessionMode) {
     text = String(text).replace(/^(\s*\/\/[^\n]*\n?)+/, "").trim() || text; // small models sometimes leak "// ..." notes to themselves
     const msg = addMessage("assistant", text, tag, true);
     trainMeta.set(msg, { source: r.via || (r.spoken ? "spoken" : "chat"), flags: ["untrusted", "missed", "aborted", "critic"].filter((k) => r[k]) });
+    if (r.offer) msg.offer = r.offer;
     const trace = toolTrace(r).concat(r.actionTrace || []);
     if (trace.length) { msg.trace = trace; persist.history(); }
     if (trace.length && !r.missed && !r.aborted && !r.untrusted && !r.session) saveToolTrace(msg, trace);
@@ -2927,6 +2973,7 @@ function startChat(sessionMode) {
       if (!wrong && args) c.function.arguments = args; // numbers written as text, and the like, put right
       if (wrong) { said.set(c, wrong); miss("bad_call", name + ": " + wrong); }
       else if (name === "ask_user") said.set(c, "Not run: ask_user has to be the only call. If you still need to ask after these results, call it then.");
+      else if (name === "remind_me" && !r.untrusted && !r.extra.some((m) => m.role === "tool" && !TOOL_HANDLERS[m.tool_name]) && !(args || {}).minutes && (!(args || {}).day || /^(?:today|tonight|tomorrow)$/i.test(args.day)) && reminderOffer.waits(lastUserText())) said.set(c, "Not run: the day depends on what you still have to look up, so this one is a guess. Look it up first."); // it would be set for the guessed day
       else if (act) said.set(c, runChatAction(r, c));
       else if (++lookups > 6) said.set(c, "Not run: at most 6 lookups at a time. You don't know what it would have shown. Call it again now if you need it.");
     });
@@ -3216,6 +3263,7 @@ function startChat(sessionMode) {
           round(); return;
         }
         // The model says it saved something to memory but never called remember. Make it really do it.
+        if (!r.session && text && sister.carded() && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) { miss("claimed_memory_card", text); text = sister.CARDED; } // a card waits, nothing was saved
         if (!r.session && !r.memNudged && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) {
           r.memNudged = true; r.rounds++; miss("claimed_memory_save");
           emit("working", { id: r.id, text: "Double-checking that it was really saved." });
@@ -3240,6 +3288,11 @@ function startChat(sessionMode) {
         // Anything else said to be done or looked up (reminders, notifications, notes, the web, the weather, lights, music) needs
         // a call that really succeeded in this reply. One chance to do it for real; after that a plain sentence takes its place.
         const loose = !r.session && text && !callsOf(r, text).calls.length ? toolGuard.unbacked(text, askedFor(), toolGuard.okCalls(r.extra), !!(r.approvals || []).length) : null;
+        // A reminder was asked for as well, but this reply read outside text: code writes the offer, and a yes sets exactly that.
+        if (r.untrusted && !r.session && !(loose && loose.kind === "lookup") && !(r.approvals || []).length && !r.wrote && text && !callsOf(r, text).calls.length) {
+          const offer = reminderOffer.make({ asked: lastUserText(), text, found: r.extra.filter((m) => m.role === "tool" && !TOOL_HANDLERS[m.tool_name]).map((m) => m.content).join("\n"), parse: parseDayAt, dayLong, clock });
+          if (offer) { r.offer = { message: offer.message, day: offer.day, at: offer.at }; return finish(changeFacts(reminderOffer.rewrite(stripFactLines(text), offer), r)); }
+        }
         if (loose && !r.backNudged && !r.forceAnswer && r.rounds < maxRounds() - 1) {
           r.backNudged = true; r.rounds++; if (r.untrusted && loose.kind !== "lookup") r.actionsOff = true; miss("unbacked_" + loose.kind, text);
           emit("working", { id: r.id, text: "Double-checking that it really happened." });
@@ -3379,6 +3432,7 @@ function answerPing(id, choice) {
   if (p.notifyId) notifications.answered(p.notifyId, choice).catch((e) => console.warn("Notification action failed: " + e.message));
   else addMessage("event", "You answered \"" + choice + "\" to: " + p.text);
   if (p.gate && !run && !sess && !resting && live.online && store.settings.model) setTimeout(() => { if (!run && !sess && !resting) { pendingGateResume = true; startChat(); } }, 300); // Atlas carries on with your answer
+  if (p.keep) sister.answered(p, choice); // something from a conversation with Artisan, for his memory or personality
   if (p.reservationId) reservations.answered(p.reservationId, choice);
   if (p.haAction) { // a Home Assistant action that needed approval (README 85)
     if (choice === "Approve") home.act(p.haAction.entity, p.haAction.service, p.haAction.data).then(() => { activity.log("home", "Did " + p.actionLabel + " (approved)."); addMessage("event", "Done, as you approved: " + p.actionLabel + "."); }).catch((e) => addMessage("event", "That didn't work: " + e.message));
@@ -3520,12 +3574,32 @@ function queueBlocked(force) {
 }
 function startTask(t, force) {
   const why = queueBlocked(force); if (why) return { ok: false, error: why };
-  const r = startSession(tasks.goalOf(t), t.minutes, null, { task: t.id });
+  const r = startSession(tasks.goalOf(t), t.minutes, null, { task: t.id, link: sister.fromLink(t.id) });
   if (!r.ok) return r;
   tasks.started(t.id, r.id);
   activity.log("queue", "Started the task \"" + short(t.title, 120) + "\" (" + t.group + ") as a work session.");
   return { ok: true };
 }
+// The link to Artisan, the person's other construct (artisanlink.js). Off without linkKey in config.json.
+const sister = require("./artisanlink")({
+  cfg, load: () => load("link.json", {}), save: (st) => save("link.json", st), power: () => atlasOn() && live.online && !!store.settings.model, autonomy: autonomyOn,
+  busy: () => !!run || !!sess || heartbeat.isBusy() || reflecting || !!jBusy, quiet: () => heartbeat.inQuiet(new Date()), lastUserTs, persona: foundationText,
+  facts: () => (brainOn() && brain.migrated() && brain.count() ? brain.view().neurons.filter((n) => !n.pending && n.type !== "question").map((n) => n.text) : memmap.view().facts.map((f) => f.text)),
+  recall: (q) => (brainOn() && brain.migrated() && brain.count() ? brain.promptBlock(q || brainQuery()) : "What you remember about the person:\n" + (notes.memoryForPrompt() || "(nothing saved)")) + nightly.promptBlock(),
+  chatOnce, nowLine, tasks, startTask: (t, force) => startTask(t, force), addEvent: (text) => addMessage("event", text), push: (body) => { sendPush({ title: "Atlas", body, url: "/m/" }).catch(() => {}); },
+  recent: () => store.history.filter((m) => (m.role === "user" || m.role === "assistant") && m.text).slice(-12),
+  // What he wants to keep from a conversation waits for the person's tap; keepIt runs only after it.
+  history: () => store.history, pings: () => store.pings, createPing, personality, growOn,
+  keepIt: (k) => {
+    if (k.where === "personality") { const r = personality.note(k.section, k.text, "You approved this, from a conversation with Artisan."); if (r.ok) emit("personality", { changed: true, summary: "Atlas added to its personality, as you approved." }); return r; }
+    const cat = memmap.catOf(k.category), m = k.old ? memoryMatch(k.old) : null;
+    if (m && !m.fact) return { ok: false, note: m.note };
+    if (m) { memmap.edit(m.fact.id, k.text, k.category ? cat : m.fact.category); brain.factChanged(m.fact.text, k.text); }
+    else { const r = notes.remember(k.text, cat); if (!r.duplicate && brainOn()) brain.remembered(r.fact, cat); }
+    emit("memory", memmap.view()); return { ok: true };
+  }
+});
+Object.assign(EXTRA_TOOLS, sister.tools);
 function queueTick() { const t = tasks.next(); if (t && !queueBlocked(false)) startTask(t, false); }
 function boardTick() {
   const b = settings.get().board, every = Number(b.everyMinutes) || 0;
@@ -3744,6 +3818,7 @@ const server = http.createServer((req, res) => {
     }
     return json(res, 200, { ok: true }, { "Set-Cookie": "atlas_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0" });
   }
+  if (sister.route(req, res, local, json, readBody)) return;
   // Forwarded phone notifications. This token can do nothing else.
   if (req.method === "POST" && p === "/api/notify/in") {
     const auth = String(req.headers.authorization || ""), tok = String(req.headers["x-atlas-token"] || "") || (/^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, "") : "");
@@ -4503,6 +4578,7 @@ function requestRestart() {
 }
 function shutdown(code) {
   try { phone.stop(); } catch (e) { /* ignore */ }
+  sister.stop();
   voice.stop();
   for (const [name, t] of pending) clearTimeout(t);
   flush("history.json", store.history); flush("devices.json", store.devices); flush("pings.json", store.pings);
@@ -4540,6 +4616,7 @@ server.listen(cfg.port, cfg.host, () => {
   setInterval(() => atlasOn() && notifications.tick().catch((e) => console.warn("Notifications: " + e.message)), 5000);
   setInterval(weatherTick, (Number(cfg.weatherTickSeconds) || 300) * 1000); setTimeout(weatherTick, 20000);
   fireReminders(); setInterval(fireReminders, 10000);
+  sister.start();
   refreshCapabilities(); setInterval(refreshCapabilities, Math.max(1, Number(settings.get().composio.refreshMinutes) || 15) * 60000);
   if (atlasOn()) voice.start(); // switched off: stays off across restarts until the switch turns it on
   ws.sweep().catch(() => {}); // leftovers of a crash: old run folders, containers still running

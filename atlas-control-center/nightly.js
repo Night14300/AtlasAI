@@ -74,7 +74,7 @@ module.exports = function createNightly(o) {
       (m.receipts && m.receipts.length ? " (" + m.receipts.map((r) => r.kind + ": " + clean(r.text).slice(0, 80)).join("; ") + ")" : "");
   }
   async function summarize(msgs) {
-    const lines = msgs.filter((m) => m.text && (m.role === "user" || m.role === "assistant" || m.role === "event")).map(lineOf);
+    const lines = (o.own ? o.own(msgs) : msgs).filter((m) => m.text && (m.role === "user" || m.role === "assistant" || m.role === "event")).map(lineOf);
     const chunks = []; let cur = "";
     lines.forEach((l) => { if (cur.length + l.length > CHUNK && cur) { chunks.push(cur); cur = ""; } cur += l + "\n"; });
     if (cur) chunks.push(cur);

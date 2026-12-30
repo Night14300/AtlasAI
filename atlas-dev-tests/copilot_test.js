@@ -16,17 +16,27 @@ function req(method, p, body) {
 const execs = () => (fs.existsSync(FAKE_LOG) ? fs.readFileSync(FAKE_LOG, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((x) => x.exec);
 const memNote = () => { try { return fs.readFileSync(path.join(VAULT, "Atlas Memory.md"), "utf8"); } catch (e) { return ""; } };
 
-let lastSys = "";
+let lastSys = "", lastOpts = null;
+const QWEN = "qwen4:35b-a3b-q4_K_M";
 const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const nextDow = (dow) => { const d = new Date(); d.setDate(d.getDate() + (((dow - d.getDay() + 7) % 7) || 7)); return ymd(d); };
 const realUser = (c) => String(([...c.msgs].reverse().find((m) => m.role === "user" && !/^(SYSTEM|ASK GATE)/.test(String(m.content))) || {}).content || "");
 require("./mock_base.js")({
-  port: 11544,
+  port: 11544, models: [{ name: "llama3.1:8b", size: 4.9e9 }, { name: QWEN, size: 3.6e10 }],
   once: (b) => { const p = (b.format && b.format.properties) || {}; if (p.did) return JSON.stringify({ did: "x", learned: "", went_wrong: "", next_time: "x", mood: "calm", opinions: [], new_questions: [], answered_questions: [] }); if (p.already_done) return JSON.stringify({ already_done: true, ways: [], cheapest: "", needs_info: false, escalate: false, reason: "none", tried: "", failed: "", recommendation: "", question: "" }); return "ok"; },
   stream: (b, c) => {
-    lastSys = c.sys;
+    lastSys = c.sys; lastOpts = { model: b.model, temperature: (b.options || {}).temperature, think: b.think };
     const u = realUser(c), lastTool = c.last.role === "tool" ? String(c.last.content) : "", note = /^SYSTEM NOTE/.test(String(c.last.content || ""));
     if (/forget the aisle/.test(u)) return c.call("forget", { fact: "aisle seats on trains" });
+    // Memory claims with no tool behind them (Qwen 4, 2026-12-29)
+    const checked = /^SYSTEM CHECK/.test(String(c.last.content || ""));
+    if (/drop the window seats/.test(u)) return checked ? c.call("forget", { fact: "window seats on planes" }) : c.say("Done \u2014 I removed \"Prefers window seats on planes\" from memory.");
+    if (/stubborn forget/.test(u)) return c.say("Done \u2014 that's removed from memory.");
+    if (/note in your memory that teal/.test(u)) return checked ? c.call("remember", { fact: "Likes teal", category: "Preferences" }) : c.say("Done. I've saved that you like teal.");
+    if (/note that green is best/.test(u)) return checked ? c.call("remember", { fact: "Favorite color is green", category: "Preferences" }) : c.say("Done \u2014 saved \"Favorite color is green\" to memory under Preferences.");
+    // A follow-up to a calendar answer that never said "event" or "meeting"
+    if (/anything on for tomorrow/.test(u)) return lastTool ? c.say("Yes, one thing: a planning review at 10.") : c.call("run_tool", { slug: "GOOGLECALENDAR_FIND_EVENT", arguments: { query: "review" } });
+    if (/^and today\?/i.test(u)) return lastTool ? c.say("RESULT two things.") : checked ? c.call("run_tool", { slug: "GOOGLECALENDAR_FIND_EVENT", arguments: { query: "standup" } }) : c.say("Today came back with nothing.");
     if (/forget zebras/.test(u)) return c.call("forget", { fact: "zebras at the zoo" });
     if (/theo is a pilot/.test(u)) return c.call("update_memory", { old: "Theo works as a chef", fact: "Cousin Theo is a pilot" });
     if (/remember maya/.test(u)) return c.call("remember", { fact: "Sister Maya is a nurse", category: "People" });
@@ -98,6 +108,21 @@ async function boot(seedTraces) {
     ok("forget shows a receipt", (m.receipts || []).some((r) => r.kind === "done" && /Removed from memory/.test(r.text)), JSON.stringify(m.receipts));
     m = await say("theo is a pilot now");
     ok("update_memory changes the fact in place", /Cousin Theo is a pilot/.test(memNote()) && !/chef/.test(memNote()), memNote());
+    await req("POST", "/api/memory", { action: "add", text: "Prefers window seats on planes", category: "Other" });
+    m = await say("drop the window seats one");
+    ok("a false 'removed from memory' is caught and the fact is really removed", !/window/i.test(memNote()) && (m.trace || []).some((t) => t.name === "forget"), memNote() + " | " + m.text);
+    m = await say("stubborn forget");
+    ok("a false 'removed' that is repeated is replaced with the truth", /didn't actually remove that/.test(m.text), m.text);
+    m = await say("note that green is best");
+    ok("'Done, saved to memory' without 'I' is caught and really saved", /green/i.test(memNote()) && (m.trace || []).some((t) => t.name === "remember"), memNote() + " | " + m.text);
+    m = await say("note in your memory that teal is nice");
+    ok("a false save that never says 'memory' is caught when the person asked for one", /teal/i.test(memNote()) && (m.trace || []).some((t) => t.name === "remember"), memNote() + " | " + m.text);
+    await say("anything on for tomorrow?"); m = await say("And today?");
+    ok("a follow-up to a calendar answer must look again", /RESULT two things/.test(m.text), m.text);
+    ok("other models keep their own temperature", lastOpts.model === "llama3.1:8b" && lastOpts.temperature === undefined, JSON.stringify(lastOpts));
+    await req("POST", "/api/model", { model: QWEN }); await say("hello there");
+    ok("Qwen 4 chats at temperature 0.6 with light thinking", lastOpts.model === QWEN && lastOpts.temperature === 0.6 && lastOpts.think === "low", JSON.stringify(lastOpts));
+    await req("POST", "/api/model", { model: "llama3.1:8b" });
     m = await say("forget zebras");
     ok("forget with no match changes nothing and says what is closest", /Nothing was changed: no memory matched/.test(m.text) && /Cousin Theo is a pilot/.test(m.text), m.text);
     m = await say("remember maya");

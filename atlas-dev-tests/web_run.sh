@@ -1,7 +1,7 @@
 D=atlas-control-center
 cp $D/config.json config.bak; cp config.bak config.bak.json
 rm -rf $D/data; mkdir -p $D/data; rm -f mock3.log
-node -e 'const c=require("./config.bak.json");c.ollamaUrl="http://127.0.0.1:11499";c.port=3112;require("fs").writeFileSync("'$D'/config.json",JSON.stringify(c))'
+node -e 'const c=require("./config.bak.json");c.ollamaUrl="http://127.0.0.1:11499";c.port=3112;c.webSearch=true;require("fs").writeFileSync("'$D'/config.json",JSON.stringify(c))'
 node mock3.js & MP=$!
 (cd $D; ATLAS_TEST_ALLOW_PRIVATE=1 ATLAS_DDG_URL=http://127.0.0.1:4555/html/ node server.js >server.log 2>&1 & echo $! > ../srv.pid); sleep 1.3
 say() { curl -s -X POST localhost:3112/api/send -d "{\"text\":\"$1\"}" >/dev/null; sleep ${2:-1.2}; }

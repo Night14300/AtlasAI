@@ -1,4 +1,4 @@
-// LIVE heartbeat: the real model (gemma4:26b) and the real Composio account, in the sandbox copy. Read-only by design: the
+// LIVE heartbeat: the real model (qwen4:35b-a3b-q4_K_M) and the real Composio account, in the sandbox copy. Read-only by design: the
 // observation includes email and calendar, so any change a tick picks becomes an approval request in the SANDBOX's data
 // (never sent to the phone, never approved); work sessions are off. Run with: bash sandbox.sh heartbeat_live_run.sh
 const http = require("http"), fs = require("fs"), path = require("path");

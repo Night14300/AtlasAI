@@ -8,7 +8,7 @@ const R = "/tmp/claude-0/-home-claude/6d39e9b7-ea27-5798-bb1f-899f70cf5218/scrat
   await p.click("#modelsBtn"); await p.waitForTimeout(1200);
   console.log("installed rows:", await p.locator("#mpList .mrow").count(), "| recommended rows:", await p.locator("#mpRec .mrow").count());
   console.log("first row:", (await p.textContent("#mpList .mrow")).replace(/\s+/g, " "));
-  await p.click("#mpRec .mrow:first-child button"); await p.waitForTimeout(900);
+  await p.click("#mpRec .mrow:has-text('gemma4:26b') button"); await p.waitForTimeout(900);
   console.log("progress shown:", await p.isVisible("#mpBar"), "|", await p.textContent("#mpStatus"));
   await p.waitForFunction(() => /is installed/.test(document.getElementById("mpStatus").textContent), null, { timeout: 12000 });
   console.log("after:", await p.textContent("#mpStatus"));

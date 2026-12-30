@@ -1,7 +1,7 @@
-// LIVE ask gate: does the real model (gemma4:26b) send itself back when it could solve something, and escalate only for the
+// LIVE ask gate: does the real model (qwen4:35b-a3b-q4_K_M) send itself back when it could solve something, and escalate only for the
 // four reasons? Uses askgate.js directly with realistic chats; nothing is run or changed. node gate_live_test.js
 const http = require("http"), path = require("path"), os = require("os");
-const APP = path.join(__dirname, "atlas-control-center"), MODEL = process.env.MODEL || "gemma4:26b";
+const APP = path.join(__dirname, "atlas-control-center"), MODEL = process.env.MODEL || "qwen4:35b-a3b-q4_K_M";
 const gate = require(APP + "/askgate.js")({ settings: () => ({ on: true }), statsFile: path.join(os.tmpdir(), "gate-live.json"), log: () => {} });
 let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? "PASS " : "FAIL ") + n + (x === undefined ? "" : " | " + String(x).slice(0, 400))); };
 const times = [];

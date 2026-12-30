@@ -1,8 +1,8 @@
-// The journal with the REAL local model (Ollama, gemma4:26b by default): does it fill the form reliably, notice what went
+// The journal with the REAL local model (Ollama, qwen4:35b-a3b-q4_K_M by default): does it fill the form reliably, notice what went
 // wrong, refuse to carry injected orders, and condense old entries? Uses a temporary folder, never the real notes.
 //   node journal_live_test.js            (Ollama at 127.0.0.1:11434; MODEL=... to pick another model)
 const fs = require("fs"), path = require("path"), os = require("os"), http = require("http");
-const APP = path.join(__dirname, "atlas-control-center"), MODEL = process.env.MODEL || "gemma4:26b";
+const APP = path.join(__dirname, "atlas-control-center"), MODEL = process.env.MODEL || "qwen4:35b-a3b-q4_K_M";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-jlive-"));
 const { DEFAULTS } = require(APP + "/settings.js");
 const S = JSON.parse(JSON.stringify(DEFAULTS.journal));

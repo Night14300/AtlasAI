@@ -1,4 +1,4 @@
-// The heartbeat track: the REAL model (gemma4:26b on the local Ollama) running real heartbeat ticks against pretend
+// The heartbeat track: the REAL model (qwen4:35b-a3b-q4_K_M on the local Ollama) running real heartbeat ticks against pretend
 // Calendar, Todoist and Gmail (fake_composio.js "world"), scored by what Atlas did on its own: pings, tool runs, approval
 // requests, journal entries. Each case gets a fresh server and data folder. Nothing touches real accounts.
 //   ATLAS_BOX=track bash sandbox.sh hb_track_run.sh
@@ -7,7 +7,7 @@
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), { spawn } = require("child_process");
 const APP = path.join(__dirname, "atlas-control-center"), PORT = 3152, VAULT_NAME = "hb_track_vault", VAULT = path.join(APP, VAULT_NAME);
 const TOP = path.dirname(__dirname), REPORTS = path.join(TOP, "atlas-track-reports"), SCORES = path.join(TOP, "atlas-dev-tests", "hb_track_scores.jsonl");
-const MODEL = process.env.MODEL || "gemma4:26b", REPEAT = Math.max(1, Number(process.env.REPEAT) || 1), LABEL = process.env.TRACK_LABEL || "";
+const MODEL = process.env.MODEL || "qwen4:35b-a3b-q4_K_M", REPEAT = Math.max(1, Number(process.env.REPEAT) || 1), LABEL = process.env.TRACK_LABEL || "";
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-hbtrack-")), FAKE_LOG = path.join(TMP, "fake.log"), FAKE_STATE = path.join(TMP, "state.json");
 const CALLS = path.join(APP, "data", "composio-calls.jsonl");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

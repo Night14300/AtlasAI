@@ -57,7 +57,7 @@ async function sendAndWait(body) {
   // ---- switch to the vision model
   r = await req("POST", "/api/model", { model: "llama3.1:8b" });
   r = await req("POST", "/api/models/pull", { model: "Bad Name!!" }); ok("bad model name refused", r.status === 400, r.body.slice(0, 80));
-  r = await req("POST", "/api/models/pull", { model: "gemma4:26b" }); ok("download starts", r.status === 200 && r.json.pull.model === "gemma4:26b");
+  r = await req("POST", "/api/models/pull", { model: "Gemma4:26B" }); ok("download starts, with the known spelling of the name", r.status === 200 && r.json.pull.model === "gemma4:26b");
   r = await req("POST", "/api/models/pull", { model: "gemma4:31b" }); ok("second download refused while one runs", r.status === 400 && /already running/.test(r.body));
   const mid = await waitFor(async () => { const x = (await req("GET", "/api/models")).json.pull; return x && !x.done && x.pct > 0 ? x : null; }, 4000);
   ok("progress is reported", !!mid && mid.pct > 0, JSON.stringify(mid));

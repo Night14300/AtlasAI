@@ -30,8 +30,8 @@ const GOOD_BODY = { parameters: [{ name: "phone_width", value: 75, meaning: "pho
 const SLOT_BODY = { parameters: GOOD_BODY.parameters.concat([{ name: "slot_angle", value: 15, meaning: "lean angle in degrees" }]), body: GOOD_BODY.body + "\nrotate([slot_angle, 0, 0]) cube([phone_width, wall, height * 2]);" };
 require("./mock_base.js")({
   port: 11563,
-  models: [{ name: "llama3.1:8b", size: 4.9e9 }, { name: "gemma4:26b", size: 18e9 }],
-  caps: (n) => (/gemma4/.test(n) ? ["completion", "tools", "vision"] : ["completion", "tools"]),
+  models: [{ name: "llama3.1:8b", size: 4.9e9 }, { name: "qwen4:35b-a3b-q4_K_M", size: 18e9 }],
+  caps: (n) => (/qwen4/.test(n) ? ["completion", "tools", "vision"] : ["completion", "tools"]),
   once: (b) => {
     const p = (b.format && b.format.properties) || {};
     const lastC = String((b.messages[b.messages.length - 1] || {}).content || ""), firstU = String((b.messages[1] || {}).content || "");
@@ -86,7 +86,7 @@ let srv = null, out = "";
     ok("a parametric .scad with named mm variables", /^phone_width = 75; \/\/ mm, phone width$/m.test(scad) && /^wall = 3; \/\/ mm/m.test(scad) && /cube\(\[phone_width \+ 2 \* wall/.test(scad), scad.slice(0, 500));
     ok("bare numbers for sizes are sent back to be named", scadForms >= 2 && !/cube\(\[81, 40, 12\]\)/.test(scad), String(scadForms));
     ok("previews are rendered (3 views)", ["iso", "front", "top"].every((v) => fs.existsSync(path.join(WS, "cad/phone_stand/phone_stand_" + v + ".png"))));
-    ok("checked by the model that can see images, with the 3 previews", visionCalls.length >= 1 && visionCalls.every((v) => v.model === "gemma4:26b" && v.images === 3 && v.png), JSON.stringify(visionCalls));
+    ok("checked by the model that can see images, with the 3 previews", visionCalls.length >= 1 && visionCalls.every((v) => v.model === "qwen4:35b-a3b-q4_K_M" && v.images === 3 && v.png), JSON.stringify(visionCalls));
     ok("a problem it sees is fixed and checked again", visionCalls.length === 2 && /slot_angle/.test(scad), JSON.stringify(visionCalls) + " " + /slot_angle/.test(scad));
     ok("an STL is exported", fs.statSync(path.join(WS, "cad/phone_stand/phone_stand.stl")).size > 84 && /CAD done/.test(t), t.slice(0, 300));
     h = (await req("GET", "/api/history")).json.messages;

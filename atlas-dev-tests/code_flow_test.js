@@ -33,7 +33,7 @@ const SCRIPTS = {
 let toolsOffered = [], lastTool = "", builds = [], approvalRounds = 0, systemChecks = 0;
 require("./mock_base.js")({
   port: 11562,
-  models: [{ name: "llama3.1:8b", size: 4.9e9 }, { name: "gemma4:26b", size: 18e9 }],
+  models: [{ name: "llama3.1:8b", size: 4.9e9 }, { name: "qwen4:35b-a3b-q4_K_M", size: 18e9 }],
   once: (b, c) => {
     const p = (b.format && b.format.properties) || {};
     if (p.action && p.thinking) {
@@ -82,12 +82,12 @@ let srv = null, out = "";
     const say = async (t) => { lastTool = ""; await req("POST", "/api/send", { text: t }); await sleep(300); await idle(); await sleep(400); return lastTool; };
 
     const st = (await req("GET", "/api/code")).json;
-    ok("the Builds model defaults to gemma4:26b while chat uses another model", st.buildModel === "gemma4:26b", JSON.stringify(st.buildModel));
+    ok("the Builds model defaults to qwen4:35b-a3b-q4_K_M while chat uses another model", st.buildModel === "qwen4:35b-a3b-q4_K_M", JSON.stringify(st.buildModel));
     ok("the workspace is the atlas-workspace folder next to the app", path.resolve(st.dir) === path.resolve(WS), st.dir);
 
     let t = await say("write an adder please");
     ok("code_task is offered to the chat model", toolsOffered.indexOf("code_task") >= 0 && toolsOffered.indexOf("tool_draft") >= 0, toolsOffered.join(","));
-    ok("coding runs on the Builds model", builds.length > 0 && builds.every((m) => m === "gemma4:26b"), JSON.stringify(builds.slice(0, 3)));
+    ok("coding runs on the Builds model", builds.length > 0 && builds.every((m) => m === "qwen4:35b-a3b-q4_K_M"), JSON.stringify(builds.slice(0, 3)));
     ok("it writes, runs, reads the error, fixes and runs again", /FINISHED/.test(t) && /exit 1|exit [1-9]/.test(t) && /-> ok/.test(t) && fs.readFileSync(path.join(WS, "calc/add.js"), "utf8").indexOf("a + b; }") >= 0, t);
     ok("it can't say done before a passing run (nudged)", /2 runs, 1 failed/.test(t), t.split("\n")[0]);
     const bk = (await req("GET", "/api/code")).json.backups;

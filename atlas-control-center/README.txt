@@ -263,8 +263,9 @@ Models: control center > Models.
   - "Use for chat" picks the model you talk to. "Use for calls" picks the model used on phone calls.
     Keep calls on a fast model (llama3.1:8b) so there are no long pauses on the line; chat can use a bigger one.
   - Download: press Download next to a recommended model, or type any Ollama model name. Downloads run in the
-    background (gemma4:26b is about 17 GB) and can be cancelled. Only the control center on the PC can start one.
-  - gemma4 models read images, use Atlas's tools and also think; Atlas turns the extra "thinking" off so replies stay quick.
+    background (qwen4:35b-a3b-q4_K_M is about 36 GB, gemma4:26b about 17 GB) and can be cancelled. Only the control center on the PC can start one.
+  - gemma4 and qwen4 models read images, use Atlas's tools and also think. Atlas turns gemma's extra "thinking" off so
+    replies stay quick, and keeps it light for Qwen's chat replies (section 100).
   - If a reply is still slow: open Models and look at the "In memory now" line. If it says part of the model is
     running on the processor (under 100% on the graphics card), the model is too big for your card right now. Close
     other programs that use the graphics card, or pick a smaller model (gemma4:e4b is the fastest). The first
@@ -1163,7 +1164,7 @@ Atlas can now create, read, edit, run and delete code, only in the atlas-workspa
  - Ask for a script, a calculation in code or a fix, and Atlas hands it to the Builds model (code_task), which writes the
    files, runs them, reads the errors and fixes them. It can't say "done" before a run passes, and after 5 failed runs it
    stops and tells you what it tried, what failed and what it recommends, with one question.
- - The Builds model is gemma4:26b unless you pick another one: Models panel, "Use for building" (like chat and calls).
+ - The Builds model is qwen4:35b-a3b-q4_K_M unless you pick another one: Models panel, "Use for building" (like chat and calls).
  - Code never runs on your PC. Each run copies the workspace into a Docker container that sees only that copy: no network,
    no access to your files, accounts or API keys, a read-only system, an unprivileged user, and limits on time (60 s by
    default), memory (512 MB), processes and output. Only real file changes come back, and links the code makes are ignored.
@@ -1591,3 +1592,23 @@ dates, finds the event, task or email, and gives Atlas back plain lines to answe
    Composio backup work with them.
  - The leaked "thought" text gemma sometimes starts a reply with is never shown now; Atlas is asked again instead.
  - Settings (atlas-settings.json, chat): direct (true; false = the old way only). Restart Atlas after changing it.
+
+100. ATLAS ON QWEN 4
+-------------------
+Atlas is now set up for Qwen 4 (qwen4:35b-a3b-q4_K_M) instead of Gemma 4. To switch: Models panel, "Use for chat" on
+qwen4:35b-a3b-q4_K_M. Building pages, code and CAD uses it by itself unless you picked a Builds model before.
+Gemma still works; switch back the same way.
+ - Size: about 36 GB, so on a 24 GB card part of it runs on the processor. It writes slower than gemma4:26b, which fits
+   the card whole.
+ - With Qwen's standard settings Atlas sometimes said something was done without doing it. So its chat replies run
+   at a lower temperature (0.6) and with light thinking. Other models keep their own settings.
+ - Atlas's checks now also catch "Done, saved to memory" and "I removed that from memory" when nothing happened, and a
+   short follow-up ("And today?") to a calendar, to-do or email answer has to look again. This helps every model.
+ - Downloading a model keeps the capitals in its name (it used to turn q4_K_M into q4_k_m).
+
+101. "ASK ARTISAN WHEN, THEN REMIND ME" (2026-12-30)
+----------------------------------------------------
+"Ask Artisan when Theo's birthday is, then remind me at 9 that morning to call Theo." A reply that read something from outside
+still changes nothing by itself. New: Atlas's code now writes the exact offer (day, time and what for), and a plain "yes" sets
+exactly that, once. Before, about 1 in 5 of these went wrong. It works the same after a web page or an email.
+"The day before", two reminders at once, or "yes, but at 10" are still worked out by the model.
