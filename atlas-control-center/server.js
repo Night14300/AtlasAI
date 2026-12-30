@@ -40,7 +40,7 @@ const pub = path.join(root, "public");
 const dataDir = path.join(root, "data");
 const cfg = {
   ollamaUrl: "http://127.0.0.1:11434", model: "llama3.1:8b", idleState: "neutral", host: "127.0.0.1", port: 3000,
-  numCtx: 16384, keepAlive: "30m", historyLimit: 300, contextMessages: 24, pushContact: "mailto:atlas@example.com",
+  numCtx: 32768, keepAlive: "30m", historyLimit: 300, contextMessages: 24, pushContact: "mailto:atlas@example.com",
   simulate: true, reservationName: "Quinn", voice: "am_michael", voiceSpeed: 1.0, voiceEnabled: true, voicePort: 5005
 };
 try { Object.assign(cfg, JSON.parse(fs.readFileSync(path.join(root, "config.json"), "utf8"))); }
@@ -317,7 +317,7 @@ function ollamaPost(p, body, timeout) {
 // What each installed model can do (see images, use tools, think), as reported by Ollama.
 const modelInfo = {};
 function guessCaps(name) {
-  return { vision: /vision|llava|-vl|minicpm-v|gemma3|gemma4|moondream|bakllava/i.test(name), tools: true, thinking: false };
+  return { vision: /vision|llava|-vl|minicpm-v|gemma3|gemma4|qwen4|moondream|bakllava/i.test(name), tools: true, thinking: false };
 }
 async function loadCaps(name) {
   try {
@@ -330,15 +330,24 @@ async function loadCaps(name) {
 }
 function modelVision(name) { return !!(modelInfo[name] && modelInfo[name].vision); }
 // Models that reason before answering are slow for chat, so ask Ollama to skip that. Some builds hide the flag from /api/show, so a few families are matched by name too.
-function noThink(name) { return !!((modelInfo[name] && modelInfo[name].thinking) || /gemma4|qwen3/i.test(String(name))); }
+function noThink(name) { return !!((modelInfo[name] && modelInfo[name].thinking) || /gemma4|qwen[34]/i.test(String(name))); }
+// Sampling for chat replies. Qwen 4's own default (temperature 1) makes it write "it's on your calendar" without calling the
+// tool: 9/15 real calls at 1, 15/15 at 0.6 (2026-12-29). Other models keep their defaults.
+// Even then it answered "removed from memory" without calling forget 6/6 times with thinking off; with light thinking it called
+// the right tool 16/16 times and was just as quick. So its chat replies think a little; forms and pages (chatOnce) don't.
+function chatThink(name) { return /qwen4/i.test(String(name)) ? "low" : false; }
+// The context a model is loaded with. Every call for one model must use the same number, or Ollama loads it again. The small
+// call model keeps 16K, so it loads quickly and leaves room on the card.
+function modelCtx(name) { return name && name !== store.settings.model && name === callModelName() ? Math.min(cfg.numCtx, 16384) : cfg.numCtx; }
+function chatSampling(name) { return /qwen4/i.test(String(name)) ? { temperature: 0.6 } : {}; }
 // Phone calls use a fast model, so long pauses on the line don't happen. Chat can use a bigger one.
 function callModelName() {
   const want = store.settings.callModel || cfg.callModel || cfg.model;
   return live.models.indexOf(want) >= 0 ? want : (store.settings.model || "");
 }
 // The Builds model writes pages, code and CAD. Chat and calls can use other models; switch it in Models ("Use for building").
-// Unset, it is gemma4:26b when installed, else the chat model.
-const DEFAULT_BUILD_MODEL = "gemma4:26b";
+// Unset, it is Qwen 4 when installed, else the chat model.
+const DEFAULT_BUILD_MODEL = "qwen4:35b-a3b-q4_K_M";
 function buildModelName() {
   const want = store.settings.buildModel || cfg.buildModel || DEFAULT_BUILD_MODEL;
   return live.models.indexOf(want) >= 0 ? want : (store.settings.model || "");
@@ -1547,12 +1556,18 @@ function preloadModel(m) {
   wake(true);
   if (!m || loadingNow.has(m) || live.loaded.some((x) => x.name === m)) return;
   loadingNow.add(m); emit("state", snapshot());
-  ollamaPost("/api/generate", { model: m, keep_alive: cfg.keepAlive }, 300000).catch(() => {}).then(() => { loadingNow.delete(m); emit("state", snapshot()); });
+  ollamaPost("/api/generate", { model: m, keep_alive: cfg.keepAlive, options: { num_ctx: modelCtx(m) } }, 300000).catch(() => {}).then(() => { loadingNow.delete(m); emit("state", snapshot()); });
 }
 function warmCallModel() {
   const m = callModelName(); if (!m) return;
   wake(true);
-  ollamaPost("/api/generate", { model: m, keep_alive: cfg.keepAlive }, 60000).catch(() => {});
+  ollamaPost("/api/generate", { model: m, keep_alive: cfg.keepAlive, options: { num_ctx: modelCtx(m) } }, 60000).catch(() => {});
+}
+// The name to download. Part of a tag can be in capitals ("qwen4:35b-a3b-q4_K_M"), so a known model keeps its exact spelling and
+// a typed one keeps its tag as typed; only the name before the ":" is lowercased.
+function pullName(raw) {
+  const t = String(raw || "").trim(), known = RECOMMENDED.map((x) => x.name).concat(live.models).find((n) => n.toLowerCase() === t.toLowerCase());
+  return known || t.replace(/^[^:]*/, (x) => x.toLowerCase());
 }
 let pull = null; // the model download in progress, or the last one
 let pullEmitted = 0;
@@ -1646,7 +1661,7 @@ function chatOnce(o) {
     const mdl = o.model || store.settings.model;
     const payload = {
       model: mdl, messages: o.messages, stream: false, keep_alive: cfg.keepAlive,
-      format: o.format, options: Object.assign({ num_ctx: cfg.numCtx, temperature: o.temperature != null ? o.temperature : 0.5 }, o.maxTokens ? { num_predict: o.maxTokens } : {})
+      format: o.format, options: Object.assign({ num_ctx: modelCtx(mdl), temperature: o.temperature != null ? o.temperature : 0.5 }, o.maxTokens ? { num_predict: o.maxTokens } : {})
     };
     if (noThink(mdl)) payload.think = false;
     const body = JSON.stringify(payload);
@@ -1812,7 +1827,8 @@ WEB_TOOLS.push({
   }
 });
 const RECOMMENDED = [
-  { name: "gemma4:26b", note: "Recommended. Reads images, uses Atlas's tools, quick for its size. About 16-19 GB." },
+  { name: "qwen4:35b-a3b-q4_K_M", note: "Recommended. Reads images, uses Atlas's tools. About 36 GB, so on a 24 GB card part of it runs on the processor." },
+  { name: "gemma4:26b", note: "Fits a 24 GB card whole, so it is faster. Reads images, uses Atlas's tools. About 16-19 GB." },
   { name: "gemma4:31b", note: "The strongest option. About 19-20 GB, so it fills a 24 GB card and long chats may slow down." },
   { name: "gemma4:e4b", note: "A small model that also reads images. About 7-9 GB." }
 ];
@@ -2626,6 +2642,14 @@ function fireReminders() {
   if (changed) persist.reminders();
 }
 
+const toolGuard = require("./toolguard");
+let perToken = 3.2; // characters in one token, corrected by what Ollama really counts
+// The inputs exactly as given: null when they are not valid JSON (parseArgs turns that into {}, which hides the mistake).
+function rawArgs(c) {
+  const a = c && c.function && c.function.arguments;
+  if (typeof a !== "string") return a && typeof a === "object" ? a : {};
+  try { const j = JSON.parse(a); return j && typeof j === "object" ? j : null; } catch (e) { return a.trim() ? null : {}; }
+}
 function parseArgs(c) {
   let a = c && c.function && c.function.arguments;
   if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = {}; } }
@@ -2647,6 +2671,20 @@ const RECEIPTS = {
   remind_me: (a) => "Reminder set: " + short(a.message || a.text || "", 60),
   notify_user: () => "Sent you a notification"
 };
+// Runs one action and returns the result for the model. The same action with the same inputs runs once in a reply.
+function runChatAction(r, c) {
+  const name = c.function.name, key = name + " " + JSON.stringify(parseArgs(c)), ran = (r.actions = r.actions || {});
+  if (r.untrusted) r.actionsOff = true;
+  if (r.untrusted) return "Not run: I can't do that in a reply that used a web page or an attachment. Ask me again in a new message. (This is a safety rule, not an error, and trying again won't help. Tell the person what you found, that this part is not done yet, and offer to do it when they answer.)";
+  if (ran[key]) return ran[key].ok ? "Done already in this reply, so it was not done twice: " + ran[key].note : "Not run: exactly this just failed: " + ran[key].note + " Don't repeat it. Change the inputs, or tell the person.";
+  if (name === "show_emotions") r.demoed = true;
+  let res; try { res = TOOL_HANDLERS[name](parseArgs(c)); } catch (e) { res = { ok: false, note: e.message }; }
+  ran[key] = { ok: !!(res && res.ok), note: short(res && res.note, 300) };
+  if (!ran[key].ok) return "Not done: " + ran[key].note + " Nothing happened. If something is missing that only the person knows, ask them; don't make it up.";
+  const rc = RECEIPTS[name] && RECEIPTS[name](parseArgs(c));
+  if (rc) (r.receipts = r.receipts || []).push({ kind: "done", text: rc });
+  return "Done: " + ran[key].note;
+}
 function handleToolCalls(r, text) {
   const got = callsOf(r, text);
   const results = [];
@@ -2655,6 +2693,7 @@ function handleToolCalls(r, text) {
     if (!fn) return;
     if (r.untrusted) { results.push({ ok: false, note: "I can't do that in a reply that used a web page or an attachment. Ask me again in a new message." }); return; } // a page or file must never trigger an action
     if (c.function.name === "show_emotions") r.demoed = true;
+    if ((r.actions || {})[c.function.name + " " + JSON.stringify(parseArgs(c))]) return; // done (or refused) earlier in this reply
     let res; try { res = fn(parseArgs(c)); } catch (e) { res = { ok: false, note: "I couldn't do that. " + e.message }; }
     results.push(res);
     // Kept with the reply: the call in its trace (so later turns see the tool really ran), and a receipt for the chat.
@@ -2735,6 +2774,7 @@ function startChat(sessionMode) {
       if (restNow && !text.trim()) text = "Going to rest. Send me a message when you want me back.";
     }
     if (restNow) { r.tag = null; resting = true; emit("state", snapshot()); setTimeout(restWithReflection, 1200); } // rest face right away; models unload after the goodbye has gone out
+    if (!text && !r.aborted && r.forceAnswer) text = Object.keys(r.actions || {}).map((k) => r.actions[k].note).join(" ") || "I couldn't finish that. The tools I tried didn't work."; // never silence after failed calls: what each action really answered
     if (!text) { emit("failed", { id: r.id, message: r.aborted ? "Stopped." : "Atlas had nothing to say." }); return; }
     const tag = r.tag && EMOTIONS.indexOf(r.tag) >= 0 ? r.tag : null;
     // Small models sometimes type "call show_emotions" instead of calling it, or just claim they did. Make it happen.
@@ -2838,7 +2878,7 @@ function startChat(sessionMode) {
   function one(s, n) { return short(s, n || 300); }
   // A check caught something (Atlas skipped a tool, claimed a change, asked when it could act): keep the run for review.
   function miss(kind, reply) { r.missed = true; noteMiss(kind, { id: r.id, user: lastUserText(), reply: stripFactLines(reply == null ? (r.raw || r.text || "") : reply), tools: toolTrace(r).map((t) => t.name) }); }
-  function complete(text) { const note = handleToolCalls(r, text); if (note !== null) text = note; finish(text); }
+  function complete(text) { const note = handleToolCalls(r, text); if (note !== null) text = note; if (r.cutOff && text) text += "\n\n(My answer was cut off here because it got too long. Ask me to go on.)"; finish(text); }
   // After the gate: the critic pass and the pushback check, then the usual finish.
   function afterGate(text) {
     const plain = stripFactLines(text);
@@ -2876,15 +2916,32 @@ function startChat(sessionMode) {
   }
   async function doWeb(calls) {
     r.rounds++;
-    const webCalls = calls.filter(isInfoCall).slice(0, fullOn() ? 6 : 3);
+    calls = calls.slice(0, 16);
+    // Actions, unknown tools and bad inputs are answered like any other call: the model reads what really happened before it
+    // speaks (until 2026-12-29 actions ran after the reply was written, and dropped calls got no answer). Actions go first:
+    // they were chosen before anything from outside was read in this step.
+    const said = new Map(); let lookups = 0;
+    calls.forEach((c) => {
+      const name = c.function.name, args = rawArgs(c), act = !!TOOL_HANDLERS[name], known = act || isInfoCall(c);
+      const wrong = act && r.untrusted ? "" : !known || (r.offered || {})[name] || args === null ? toolGuard.check(name, args, known && !(r.offered || {})[name] ? { [name]: {} } : r.offered) : "";
+      if (!wrong && args) c.function.arguments = args; // numbers written as text, and the like, put right
+      if (wrong) { said.set(c, wrong); miss("bad_call", name + ": " + wrong); }
+      else if (name === "ask_user") said.set(c, "Not run: ask_user has to be the only call. If you still need to ask after these results, call it then.");
+      else if (act) said.set(c, runChatAction(r, c));
+      else if (++lookups > 6) said.set(c, "Not run: at most 6 lookups at a time. You don't know what it would have shown. Call it again now if you need it.");
+    });
+    r.badSteps = calls.every((c) => toolGuard.BAD.test(said.get(c) || "")) ? (r.badSteps || 0) + 1 : 0;
+    if (r.badSteps >= 3) r.forceAnswer = true; // three steps in a row with nothing but mistakes: stop trying and say so
+    const webCalls = calls.filter((c) => !said.has(c));
     if (webCalls.some((c) => WEB_NAMES[c.function.name])) { r.untrusted = true; r.webRead = true; } // after web content arrives, action tools are withheld so a web page cannot trigger them
-    r.extra.push({ role: "assistant", content: r.raw, tool_calls: webCalls.map((c) => ({ function: { name: c.function.name, arguments: parseArgs(c) } })) });
+    r.extra.push({ role: "assistant", content: r.raw, tool_calls: calls.map((c) => ({ function: { name: c.function.name, arguments: parseArgs(c) } })) });
     // The exact same calls again and again means the model is stuck. Tell it, and after a few more make it answer.
-    const key = JSON.stringify(webCalls.map((c) => [c.function.name, parseArgs(c)]));
+    const key = JSON.stringify(calls.map((c) => [c.function.name, parseArgs(c)]));
     r.repeats = key === r.lastKey ? (r.repeats || 0) + 1 : 0; r.lastKey = key;
     if (r.repeats >= 5) r.forceAnswer = true;
-    for (const c of webCalls) {
+    for (const c of calls) {
       if (r.aborted) break;
+      if (said.has(c)) { r.extra.push({ role: "tool", tool_name: c.function.name, content: said.get(c) }); continue; }
       const a = parseArgs(c);
       const tried = attemptBefore(c);
       if (tried) { r.extra.push({ role: "tool", tool_name: c.function.name, content: tried }); continue; }
@@ -2949,6 +3006,15 @@ function startChat(sessionMode) {
   }
 
   function lastUserText() { for (let i = store.history.length - 1; i >= 0; i--) if (store.history[i].role === "user") return store.history[i].text || ""; return ""; }
+  // What the person wants done. "Yes please" to an offer means the request before it ("I've set a reminder" after a yes, with
+  // no reminder set, went through unchecked on 2026-12-29).
+  function askedFor() {
+    const h = store.history.filter((m) => m.role === "user" || m.role === "assistant"), i = h.map((m) => m.role).lastIndexOf("user"), u = i < 0 ? "" : h[i].text || "";
+    const before = i > 1 && h[i - 1].role === "assistant" ? h[i - 1].text || "" : "", yes = u.length < 60 && /^\s*(?:yes|yeah|yep|yup|sure|please|ok(?:ay)?,? (?:do|please|go)|go ahead|do (?:it|that))\b/i.test(u);
+    if (!yes || !/\?|\bif you(?:['’]d)? (?:like|want|say|tell)\b/i.test(before)) return u;
+    const first = h.slice(0, i).reverse().find((m) => m.role === "user");
+    return (first ? first.text || "" : "") + " " + u;
+  }
   // The tools to name when the model claims or guesses instead of calling one.
   function nudgeTools() { return "find_tools and then run_tool"; }
   function lookTools() { const d = ["googlecalendar", "todoist", "gmail"].filter((tk) => directOn(tk)).map((tk) => directNamesFor(tk)[0]).filter(Boolean); return d.length ? d.join(" or ") + " (or find_tools and then run_tool for other services)" : "find_tools and then run_tool"; }
@@ -2964,13 +3030,19 @@ function startChat(sessionMode) {
   const FOLLOW_OPEN = /^\s*(?:and|also|what about|how about|anything|any more|anymore|what else|else|then|next|after that|before that|later|earlier)\b/i;
   const FOLLOW_TIME = /\b(?:today|tonight|tomorrow|yesterday|morning|afternoon|evening|week(?:end)?|month|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b|\b(?:next|this|last) (?:one|week|month)\b|\b\d{1,2}(?::\d\d)?\s*(?:am|pm)\b|\bat \d{1,2}\b/i;
   const FOLLOW_ASK = /\b(?:anything (?:else|more)|any(?:thing)? (?:left|new)|what time|when(?:'s| is| are| do| does| did)?|how long|how many|which one|who(?:'s| is) (?:it|that) (?:with|from))\b/i;
+  // The answer before this message came from the calendar, to-dos or email, whatever words it used ("Yes, one thing: a planning
+  // review" and then "And today?", seen 2026-12-29: answered "nothing" without looking).
+  function lastAnswerUsedServices() {
+    for (let i = store.history.length - 1; i >= 0; i--) if (store.history[i].role === "assistant") return (store.history[i].trace || []).some((t) => /^(googlecalendar|todoist|gmail)$/.test(serviceOf(t)));
+    return false;
+  }
   function aboutCalTodo() {
     if (!composioOn()) return false;
     const u = lastUserText();
     if (CALTD.test(u) || MAILW.test(u)) return true;
     if (ACK.test(u)) return false; // "Thanks", "ok", "great": a pleasantry after a calendar answer is not a new calendar question
     const h = store.history.slice(-3).map((m) => m.text || "").join(" ");
-    return u.length < 80 && (FOLLOW_OPEN.test(u) || FOLLOW_TIME.test(u) || FOLLOW_ASK.test(u)) && (CALTD.test(h) || MAILW.test(h));
+    return u.length < 80 && (FOLLOW_OPEN.test(u) || FOLLOW_TIME.test(u) || FOLLOW_ASK.test(u)) && (CALTD.test(h) || MAILW.test(h) || lastAnswerUsedServices());
   }
   // A short thank-you, acknowledgement or goodbye.
   const ACK = /^\s*(?:ok(?:ay)?|k|thanks?(?: you)?|thx|ty|cool|great|nice|perfect|awesome|got it|good|sounds good|alright|all right|sure|yes|yeah|yep|no|nope|nothing|never ?mind|that'?s all|that is all|appreciate it|love it|wow|oh|ah|hm+|lol|haha)\b[^?]{0,40}$/i;
@@ -2996,6 +3068,7 @@ function startChat(sessionMode) {
   function claimsUnbackedChange(text, r) {
     const touched = touchedCalTodo(r);
     if (!(aboutCalTodo() || touched) || !(wantsChange() || touched)) return false;
+    if (r && actedOnly(text, r)) return false;
     if (r && (r.approvals || []).length) return false; // an approval really was requested; the "Waiting for your approval" line states it
     if (/\b(can['\u2019]t|cannot|couldn['\u2019]t|unable|didn['\u2019]t|wasn['\u2019]t able|not added|haven['\u2019]t|have not|not been|nothing (?:was|has been) (?:added|changed))\b/i.test(text)) return false;
     if (CLAIM_I.test(text)) return true;
@@ -3005,10 +3078,18 @@ function startChat(sessionMode) {
   const MEM_WORD = /\b(?:remember(?:ed)?|memory|memories|memory map|categor(?:y|ies)|people|work|preferences|routines|health|places|interests|projects)\b/i;
   const MEM_DONE = /\b(?:i(?:'|’)ve|i have|i(?:'|’)ll|i will|i)\s+(?:now\s+|also\s+)?(?:remembered|remember|added|saved|stored|noted|put|filed|logged|recorded)\b|\b(?:it(?:'|’)s|that(?:'|’)s|is) (?:now )?(?:saved|stored|in (?:my|your) memory)\b|\bgot it\b/i;
   const MEM_NOT = /\b(?:can(?:'|’)t|cannot|couldn(?:'|’)t|didn(?:'|’)t|haven(?:'|’)t|have not|not (?:saved|added)|isn(?:'|’)t (?:saved|in))\b/i;
+  // Without an "I" in front ("Done, saved that to memory"), and for forgetting or changing ("I removed it from memory"), only
+  // when the reply names memory itself: "removed it from your work project" is about a to-do (seen 2026-12-29 with Qwen 4).
+  // Or when the person's own message was a memory request ("Note in your memory that..." -> "I've saved that you like green").
+  const MEM_SELF = /\b(?:memory|memories)\b/i;
+  const MEM_ASK = /\b(?:your memory|to memory|from memory|in memory)\b|^\s*(?:please |can you |could you )?(?:remember|forget) (?:that|my|i\b|i'm|about)/i;
+  const MEM_DROP = /\b(?:removed|deleted|erased|forgotten|forgot|cleared|dropped)\b/i;
+  const MEM_DONE_BARE = /(?:^|[.!?:\n\u2014\u2013-])\s*(?:done|all set|saved|stored|noted|remembered|added|updated|changed|removed|deleted|erased|forgotten|cleared)\b|\bi(?:'|’)?(?:ve)?\s+(?:have\s+)?(?:now\s+|just\s+|also\s+)?(?:updated|changed|removed|deleted|erased|forgotten|forgot|cleared|dropped)\b/i;
   function claimsMemorySave(text, r) {
-    const t = String(text || "");
-    if (!MEM_WORD.test(t) || !MEM_DONE.test(t) || MEM_NOT.test(t) || /\?\s*$/.test(t.trim())) return false;
-    return !toolTrace(r).some((x) => x.name === "remember");
+    const t = String(text || "").replace(/\[state:[a-z]+\]/gi, "").trim();
+    const self = MEM_SELF.test(t) || MEM_ASK.test(lastUserText());
+    if (!(self || MEM_WORD.test(t)) || !(MEM_DONE.test(t) || (self && MEM_DONE_BARE.test(t))) || MEM_NOT.test(t) || /\?\s*$/.test(t)) return false;
+    return !toolGuard.okCalls(r.extra).some((x) => /^(?:remember|forget|update_memory)$/.test(x.name)); // a call that failed backs nothing
   }
   // "It's waiting for your OK", "I've prepared the email": a pending approval is claimed.
   const PENDING = /\bwaiting (?:for|on) your (?:ok|okay|approval|go-?ahead|confirmation)\b|\bneeds? your (?:ok|okay|approval)\b|\btap approve\b|\b(?:i(?:'|’)ve|i have) (?:prepared|drafted|queued|set up) (?:that|the|an|your|a) (?:email|message|reply|request)\b|\b(?:ready|queued) for your (?:approval|ok|okay)\b|\bsent (?:you )?an approval\b|\b(?:i am|i(?:'|’)m|i will|i(?:'|’)ll)\s+(?:now\s+)?(?:sending|send|submitting|making|asking)\s+(?:you\s+)?(?:a|an|the)\s+(?:request|approval)\b/i;
@@ -3027,7 +3108,9 @@ function startChat(sessionMode) {
   // ("You have" only with an amount after it: "you have two meetings", not "what do you have in mind?")
   const STATES_SCHEDULE = /\b(?:you(?: have|(?:'|’)ve got)\s+(?:no|nothing|an?|one|two|three|four|five|\d+|several|a few|some|only|just)\b|you are free|you(?:'|’)re free|you(?:'|’)re busy|nothing (?:on|due|scheduled)|no (?:events?|meetings?|tasks?|to-?dos?)|(?:is|are) scheduled|on your (?:calendar|list) (?:is|are))\b/i;
   function asksOnly(text) { const t = text.replace(/\[state:[a-z]+\]/gi, "").trim(); return t.length < 250 && /\?/.test(t) && !STATES_SCHEDULE.test(t); }
-  function ungrounded(text, r) { return aboutCalTodo() && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !asksOnly(text); }
+  // An action that really ran (a reminder, a saved fact) backs a reply about it; a claim about the calendar or a list still needs its own call.
+  const actedOnly = (text, r) => toolGuard.okCalls(r.extra).some((c) => TOOL_HANDLERS[c.name]) && !/\b(?:calendar|events?|meetings?|appointments?|to-?dos?|todoist|tasks?|e-?mails?|inbox)\b/i.test(text);
+  function ungrounded(text, r) { return aboutCalTodo() && !actedOnly(text, r) && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !asksOnly(text); }
   // "I've checked your calendar and your Todoist tasks, and I also searched your emails" after only a web search (seen
   // 2026-12-20): the reply claims lookups that never happened. A sentence counts only when it says, in the past tense, that
   // Atlas itself checked/searched/looked ("I haven't checked" never matches); each service it names must have a real call in this reply
@@ -3084,8 +3167,14 @@ function startChat(sessionMode) {
         r.extra.splice(0, cut, { role: "user", content: "SYSTEM NOTE: this task has run for many steps, so the oldest steps were removed to make room. Keep going from the steps below, look again if you need something, and give the final answer when the task is done. Do not mention this note." });
       }
     }
-    const payload = { model: store.settings.model, messages: contextMessages().concat(r.extra), stream: true, keep_alive: cfg.keepAlive, options: { num_ctx: fullOn() && Number(cfg.fullNumCtx) > 0 ? Number(cfg.fullNumCtx) : cfg.numCtx } };
-    if (noThink(store.settings.model)) payload.think = false;
+    r.offered = {}; tools.forEach((t) => { r.offered[t.function.name] = t.function.parameters || {}; });
+    // When a request is too long, Ollama leaves out the oldest messages without saying so and keeps only the system prompt and
+    // the newest one. In a reply with many tool steps that can drop the person's question. So old chat is left out here first.
+    const ctx = fullOn() && Number(cfg.fullNumCtx) > 0 ? Number(cfg.fullNumCtx) : cfg.numCtx, old = contextMessages(), toolChars = tools.length ? JSON.stringify(tools).length : 0;
+    const fitted = toolGuard.fit(old.concat(r.extra), { ctx, toolChars, perToken, history: old.length });
+    if (fitted.dropped || fitted.cut) console.log("Chat: left out " + fitted.dropped + " old messages and shortened " + fitted.cut + " results so the request fits " + ctx + " tokens.");
+    const payload = { model: store.settings.model, messages: fitted.messages, stream: true, keep_alive: cfg.keepAlive, options: Object.assign({ num_ctx: ctx }, chatSampling(store.settings.model)) };
+    if (noThink(store.settings.model)) payload.think = chatThink(store.settings.model);
     if (tools.length) payload.tools = tools;
     if (process.env.ATLAS_DEBUG_CHAT) console.log("DEBUG round " + r.rounds + " tools offered: " + tools.map((t) => t.function.name).join(",") + " | last message: " + short(JSON.stringify(payload.messages[payload.messages.length - 1]), 300));
     const body = JSON.stringify(payload);
@@ -3106,8 +3195,8 @@ function startChat(sessionMode) {
         const bp = cfg.pages !== false && !r.spoken && callsOf(r, text).calls.find((c) => c && c.function && c.function.name === "build_page");
         if (bp) { doBuild(bp, text).catch((e) => finish(r.aborted ? "" : "I couldn't build that page. " + e.message)); return; }
         if (r.rounds < maxRounds() && !r.forceAnswer) {
-          const w = callsOf(r, text).calls.filter(isInfoCall);
-          if (w.length) { doWeb(w).catch((e) => finish("I couldn't look that up. " + e.message)); return; }
+          const w = callsOf(r, text).calls.filter((c) => c && c.function && c.function.name);
+          if (w.length && !(w.length === 1 && w[0].function.name === "ask_user")) { /* a question alone goes through the ask gate */ doWeb(w).catch((e) => finish("I couldn't look that up. " + e.message)); return; }
         }
         // The model returned nothing at all (it happens now and then), or only punctuation ("//", seen 2026-12-20 after a
         // calendar lookup): ask once more instead of going silent or sending a mark with no words.
@@ -3131,7 +3220,9 @@ function startChat(sessionMode) {
           r.memNudged = true; r.rounds++; miss("claimed_memory_save");
           emit("working", { id: r.id, text: "Double-checking that it was really saved." });
           r.extra.push({ role: "assistant", content: r.raw });
-          r.extra.push({ role: "user", content: "SYSTEM CHECK: you said you saved that to memory, but you did not call the remember tool, so NOTHING was saved. Call remember now: fact = the fact the person gave you (look back through the conversation if they said it earlier), as one short plain sentence, and category = the group they asked for or the best fit. Then answer only from the tool result. Do not mention this check; the person cannot see it." });
+          r.extra.push({ role: "user", content: MEM_DROP.test(text)
+            ? "SYSTEM CHECK: you said you removed that from memory, but you did not call the forget tool, so it is STILL in memory. Call forget now with the words of the fact the person named. Then answer only from the tool result. Do not mention this check; the person cannot see it."
+            : "SYSTEM CHECK: you said you saved that to memory, but you did not call the remember tool, so NOTHING was saved. Call remember now: fact = the fact the person gave you (look back through the conversation if they said it earlier), as one short plain sentence, and category = the group they asked for or the best fit. Then answer only from the tool result. Do not mention this check; the person cannot see it." });
           round(); return;
         }
         // The model says it checked the calendar, Todoist or email but never read them in this reply. Make it really look
@@ -3146,8 +3237,26 @@ function startChat(sessionMode) {
         }
         // Still claiming a lookup after the check, with no call behind it: say plainly what was not looked at.
         if (!r.session && r.lookNudged && !callsOf(r, text).calls.length) { const still = claimedLookups(text, r); if (still.length) { miss("false_lookup_replaced", text); text = "I didn't manage to check your " + still.join(", ") + " just now, so I can't say what's there. Please ask me again."; } }
+        // Anything else said to be done or looked up (reminders, notifications, notes, the web, the weather, lights, music) needs
+        // a call that really succeeded in this reply. One chance to do it for real; after that a plain sentence takes its place.
+        const loose = !r.session && text && !callsOf(r, text).calls.length ? toolGuard.unbacked(text, askedFor(), toolGuard.okCalls(r.extra), !!(r.approvals || []).length) : null;
+        if (loose && !r.backNudged && !r.forceAnswer && r.rounds < maxRounds() - 1) {
+          r.backNudged = true; r.rounds++; if (r.untrusted && loose.kind !== "lookup") r.actionsOff = true; miss("unbacked_" + loose.kind, text);
+          emit("working", { id: r.id, text: "Double-checking that it really happened." });
+          r.extra.push({ role: "assistant", content: r.raw });
+          r.extra.push({ role: "user", content: "SYSTEM CHECK: " + (loose.kind === "lookup" ? "you said you looked at " + loose.what + ", but no tool for it ran in this reply, so you don't know what is there. Look now with the right tool and answer only from its result." : r.untrusted ? "you said that was done, but NOTHING happened: this reply read outside text, so actions are off until the person writes again. Answer again: give what you found, say plainly that you have not " + (loose.what === "do that" ? "done the other part" : loose.what.replace(/^set/, "set").replace(/^send/, "sent").replace(/^save/, "saved")) + " yet, and offer to do it if they say yes."
+            : "you said that was done, but no tool call for it succeeded in this reply, so NOTHING happened. " + (loose.tool ? "Call " + loose.tool + " now, or ask the person if something is missing." : "If one of your tools can do it, call it now. If none can, say plainly that you can't do that.")) + " Do not mention this check; the person cannot see it." });
+          round(); return;
+        }
+        // Still claimed: only the false sentence goes, so what was really found stays. A claimed look takes the whole reply with it.
+        for (let l = loose, k = 0; l && k < 4; k++) {
+          miss("false_" + l.kind + "_replaced", text);
+          if (l.kind === "lookup") { text = l.plain; break; }
+          text = text.replace(l.said, () => (text.includes(l.plain) ? "" : l.plain)).trim();
+          l = toolGuard.unbacked(text, askedFor(), toolGuard.okCalls(r.extra), false);
+        }
         // The model says it added/changed something on the calendar or in Todoist but never called a tool. Make it really do it.
-        if (!r.session && !r.nudged && !r.wrote && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && (claimsUnbackedChange(text, r) || ungrounded(text, r))) {
+        if (!loose && !r.session && !r.nudged && !r.wrote && !r.untrusted && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && (claimsUnbackedChange(text, r) || ungrounded(text, r))) {
           const change = claimsUnbackedChange(text, r);
           r.nudged = true; r.rounds++; miss(change ? "claimed_change" : "ungrounded");
           emit("working", { id: r.id, text: change ? "Double-checking that it was really changed." : "Checking the real calendar and tasks." });
@@ -3162,14 +3271,14 @@ function startChat(sessionMode) {
         if (!r.session && (r.nudged || r.untrusted) && !r.wrote && !callsOf(r, text).calls.length && claimsUnbackedChange(text, r)) (miss("false_change_replaced", text), text = r.untrusted && !r.nudged
           ? "I looked, but I haven't added or changed anything yet. Please ask me again in a new message and I'll do it."
           : "I couldn't make that change just now, so nothing was added or changed. Please ask me again.");
-        if (!r.session && r.memNudged && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) miss("false_memory_replaced", text), text = "I didn't actually save that, so it isn't in my memory yet. Please tell me the fact again and I'll save it.";
+        if (!r.session && r.memNudged && !callsOf(r, text).calls.length && claimsMemorySave(text, r)) miss("false_memory_replaced", text), text = MEM_DROP.test(text) ? "I didn't actually remove that, so it's still in my memory. Please ask me again and I'll take it out." : "I didn't actually save that, so it isn't in my memory yet. Please tell me the fact again and I'll save it.";
         if (!r.session && composioOn() && !(r.approvals || []).length && !callsOf(r, text).calls.length && claimsPendingApproval(text)) miss("false_approval_replaced", text), text = "I didn't actually set that up, so nothing is waiting for your approval and nothing was sent or changed. Please ask me again.";
         if (!r.session && !callsOf(r, text).calls.length) text = changeFacts(stripFactLines(text), r); // a fact line the model wrote itself is never trusted
         if (r.nudged || r.approvalNudged || r.lookNudged) text = stripCheckApology(text);
         if (!r.session) {
           const gateCall = callsOf(r, text).calls.find((c) => c && c.function && c.function.name === "ask_user");
           const gateText = gateCall ? String(parseArgs(gateCall).question || "") : stripFactLines(text);
-          const needs = settings.get().askGate.on && (r.failOut || askgate.applies(gateText, lastUserText(), r.rounds > 0 || !!gateCall)) && (r.gateChecks || 0) < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) + 1;
+          const needs = settings.get().askGate.on && !(r.actionsOff && !r.failOut) && !(!r.failOut && !gateCall && toolGuard.answered(text, toolGuard.okCalls(r.extra), lastUserText())) && (r.failOut || askgate.applies(gateText, lastUserText(), r.rounds > 0 || !!gateCall)) && (r.gateChecks || 0) < Math.max(1, Number(settings.get().askGate.maxChecksPerReply) || 2) + 1;
           if (needs && !r.gateEscalated && !(r.gateResume && !r.failOut)) { r.gateEscalated = r.failOut; runGate(text, gateCall, gateText).catch((e) => { activity.log("gate", "The gate check failed: " + e.message); complete(text); }); return; }
           if (r.gateSentBack) { r.gateSentBack = false; askgate.noteResolved(lastUserText()); }
           return afterGate(text);
@@ -3198,7 +3307,13 @@ function startChat(sessionMode) {
         l = l.trim(); if (!l) return;
         let j; try { j = JSON.parse(l); } catch (e) { return; }
         if (j.error) { end(j.error); return; }
-        if (j.done) stats = { load: (j.load_duration || 0) / 1e9, evalN: j.eval_count || 0 };
+        if (j.done) {
+          stats = { load: (j.load_duration || 0) / 1e9, evalN: j.eval_count || 0, prompt: j.prompt_eval_count || 0, reason: j.done_reason || "" };
+          const chars = payload.messages.reduce((n, m) => n + String(m.content || "").length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) + toolChars, seen = stats.prompt ? chars / stats.prompt : 0;
+          if (seen > 2 && seen < 5 && !payload.messages.some((m) => m.images)) perToken = Math.min(3.6, seen * 0.95); // a little on the safe side
+          if (stats.prompt + stats.evalN > ctx * 0.95) console.warn("Chat: this request nearly filled the model's context (" + (stats.prompt + stats.evalN) + " of " + ctx + " tokens).");
+          r.cutOff = stats.reason === "length";
+        }
         if (j.message && j.message.thinking) { if (!thinkChunks++ && !r.got) emit("working", { id: r.id, text: "Thinking it through." }); }
         if (j.message && Array.isArray(j.message.tool_calls)) r.toolCalls = r.toolCalls.concat(j.message.tool_calls);
         if (j.message && j.message.content) {
@@ -3216,7 +3331,7 @@ function startChat(sessionMode) {
         if (buf.trim()) line(buf);
         if (!r.toolCalls.length && r.gemmaCalls && r.gemmaCalls.length) r.toolCalls = r.gemmaCalls; // tool calls the model wrote out as text
         if (parseTag(r.raw).pending && r.raw.trim()) { r.text = r.raw.trim(); !r.session && emit("delta", { id: r.id, text: r.text, tag: null }); }
-        console.log("Chat " + store.settings.model + ": first words after " + (firstAt ? ((firstAt - t0) / 1000).toFixed(1) + "s" : "n/a") + (stats && stats.load > 0.5 ? ", model load " + stats.load.toFixed(1) + "s" : "") + (thinkChunks ? ", " + thinkChunks + " thinking chunks (thinking is NOT off)" : ""));
+        console.log("Chat " + store.settings.model + ": first words after " + (firstAt ? ((firstAt - t0) / 1000).toFixed(1) + "s" : "n/a") + (stats && stats.load > 0.5 ? ", model load " + stats.load.toFixed(1) + "s" : "") + (thinkChunks && !payload.think ? ", " + thinkChunks + " thinking chunks (thinking is NOT off)" : ""));
         if (process.env.ATLAS_DEBUG_CHAT) console.log("DEBUG reply: " + short(r.rawAll, 300) + " | tool calls: " + short(JSON.stringify(r.toolCalls), 300));
         end(null);
       });
@@ -4016,7 +4131,7 @@ const server = http.createServer((req, res) => {
       if (!live.online) return json(res, 503, { error: "Cannot reach Ollama on the PC." });
       if (!store.settings.model) return json(res, 503, { error: "No model installed. Run: ollama pull " + cfg.model });
       if (att.some((f) => f.kind === "image") && !modelVision(store.settings.model)) {
-        return json(res, 400, { error: "The current model (" + store.settings.model + ") can't see images. Pick a model that can, such as gemma4, in the Models panel." });
+        return json(res, 400, { error: "The current model (" + store.settings.model + ") can't see images. Pick a model that can, such as qwen4 or gemma4, in the Models panel." });
       }
       wake(false);
       const msg = addMessage("user", text, null, false, att);
@@ -4263,7 +4378,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "POST" && p === "/api/models/pull") {
     if (!local) return json(res, 403, { error: "Downloads can only be started from the control center on the PC." });
     return readBody(req, res, (b) => {
-      try { startPull(String(b.model || "").trim().toLowerCase()); json(res, 200, { ok: true, pull: pullView() }); }
+      try { startPull(pullName(b.model)); json(res, 200, { ok: true, pull: pullView() }); }
       catch (e) { json(res, 400, { error: e.message }); }
     });
   }
