@@ -1,6 +1,6 @@
 // Phases 1-4 inside the real server, with a fake model and the fake Composio SDK: forget / update_memory, receipts and the
 // reply's action trace, date arguments sent back to fix, an empty reply asked again, a tool call written as text, answer
-// buttons in the chat, the misses log and lessons, clean tool use kept as training data, /api/health, and per-skill trust.
+// buttons in the chat, the misses log and lessons, clean tool use kept as training data, /api/health, and how well each skill is used.
 // Run with: bash sandbox.sh copilot_run.sh
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), { spawn } = require("child_process");
 const APP = path.join(__dirname, "atlas-control-center"), PORT = 3144, VAULT_NAME = "copilot_vault", VAULT = path.join(APP, VAULT_NAME);
@@ -192,21 +192,14 @@ async function boot(seedTraces) {
     ok("clean tool use is exported as training examples", tr.some((x) => x.messages.some((mm) => mm.tool_calls && mm.tool_calls[0].function.name === "remember")) && tr.some((x) => JSON.stringify(x).indexOf("TODOIST_CREATE_TASK") >= 0), tr.length + " examples");
     ok("a reply a check had to fix is not training data", !tr.some((x) => JSON.stringify(x).indexOf("say something empty") >= 0));
 
-    // trust: off -> a change after reading the calendar needs approval
-    let sk = (await req("GET", "/api/skills")).json;
-    ok("skills start untrusted with trust off", sk.trust.on === false && sk.skills.memory.level !== "trusted", JSON.stringify(sk));
+    // how well a skill is used is only a measurement now; what Atlas may do is the Trust Protocol (trust_test.js)
     let p0 = ((await req("GET", "/api/pings")).json.pings || []).length, x0 = execs().length;
     await say("rename standup to daily check-in");
-    ok("trust off: renaming after reading the calendar asks for approval", ((await req("GET", "/api/pings")).json.pings || []).length > p0 && !execs().slice(x0).some((x) => x.exec === "GOOGLECALENDAR_UPDATE_EVENT"), JSON.stringify(execs().slice(x0)));
-    // trust on with 25 clean calendar uses -> the calendar is trusted and its own update runs
+    ok("renaming after reading a calendar asks for approval", ((await req("GET", "/api/pings")).json.pings || []).length > p0 && !execs().slice(x0).some((x) => x.exec === "GOOGLECALENDAR_UPDATE_EVENT"), JSON.stringify(execs().slice(x0)));
     ok("server restarts with calendar history", await boot(true));
-    sk = (await req("POST", "/api/skills", { on: true })).json;
-    ok("the calendar becomes trusted after enough clean uses, and trust can be switched on", sk.trust.on === true && sk.skills.calendar.level === "trusted", JSON.stringify(sk.skills.calendar));
-    x0 = execs().length;
+    const sk = (await req("GET", "/api/skills")).json; x0 = execs().length;
     await say("rename standup to daily check-in");
-    ok("trust on: a trusted skill updates its own event without asking", execs().slice(x0).some((x) => x.exec === "GOOGLECALENDAR_UPDATE_EVENT"), JSON.stringify(execs().slice(x0)));
-    sk = (await req("POST", "/api/skills", { on: false })).json;
-    ok("trust switches back off", sk.trust.on === false);
+    ok("a skill used well is shown as such, and gives no freedom by itself", sk.skills.calendar.level === "trusted" && !execs().slice(x0).some((x) => x.exec === "GOOGLECALENDAR_UPDATE_EVENT"), JSON.stringify(sk.skills.calendar));
     ok("no server errors", !/TypeError|ReferenceError|SyntaxError|Unhandled/.test(out), out.slice(-800));
   } catch (e) { ok("crashed", false, e.stack); }
   try { srv && srv.kill(); } catch (e) { /* gone */ }

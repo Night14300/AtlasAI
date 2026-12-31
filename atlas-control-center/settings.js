@@ -257,13 +257,10 @@ const DEFAULTS = {
   },
   // Autonomy tiers (composio/tiers.js). Words are matched against the parts of a tool's name, like CREATE in
   // TODOIST_CREATE_TASK. Red wins over yellow, yellow over green; anything unrecognized is red. Single tools: tier-overrides.json.
-  // Trust per skill (Phase 4): each skill's reliability is measured from real use (clean tool uses vs. checks that caught a
-  // mistake, last 14 days). With trust on, a TRUSTED skill may make its own reversible changes (create, update) after reading
-  // its own service without asking first. Deletes, sending and anything involving other people always ask. Off until you
-  // switch it on in the Autonomy tab.
+  // How reliably each skill is used, measured from real use (clean tool uses vs. checks that caught a mistake, last 14 days). Only
+  // shown in the Autonomy tab. What Atlas may do without asking is the Trust Protocol (trust.js), kept in data/trust.json.
   trust: {
-    on: false,
-    minUses: 20,                  // clean uses needed before a skill can be trusted
+    minUses: 20,                  // clean uses needed before a skill counts as dependable
     minRate: 95                   // percent of uses with no check stepping in
   },
   tiers: {

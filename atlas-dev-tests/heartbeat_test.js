@@ -41,9 +41,9 @@ require("./mock_base.js")({
 });
 
 const cfgFile = path.join(APP, "config.json"), cfgBak = fs.readFileSync(cfgFile, "utf8"), setFile = path.join(APP, "atlas-settings.json");
-let srv = null, out = "";
+let srv = null, out = "", seedTrust = null;
 async function start(hb) {
-  fs.rmSync(path.join(APP, "data"), { recursive: true, force: true }); fs.mkdirSync(path.join(APP, "data"));
+  fs.rmSync(path.join(APP, "data"), { recursive: true, force: true }); fs.mkdirSync(path.join(APP, "data")); if (seedTrust) fs.writeFileSync(path.join(APP, "data", "trust.json"), JSON.stringify(seedTrust));
   fs.writeFileSync(cfgFile, JSON.stringify(Object.assign(JSON.parse(cfgBak), { ollamaUrl: "http://127.0.0.1:11535", port: PORT, voicePort: 5135, notesDir: "hb_test_vault", webSearch: true, personalityEvery: 1000 })));
   fs.writeFileSync(setFile, JSON.stringify({ heartbeat: hb, journal: { quietSeconds: 600, idleMinutes: 600 } }));
   fs.writeFileSync(FAKE_STATE, JSON.stringify({ connected: ["todoist", "googlecalendar", "gmail"] }));
@@ -155,7 +155,8 @@ const pings = async () => ((await req("GET", "/api/pings")).json || {});
     srv.kill(); await sleep(800);
 
     // ---- phase 2: only the trusted to-do list is observed, so a to-do change runs on its own
-    calls.length = 0;
+    calls.length = 0; // his own ideas ask first unless the person allows them (trust.js); here they do
+    seedTrust = { kinds: { idea_todo: { level: 2 } } };
     ok("phase 2 server is up", await start({ startupDelayMinutes: 0, everyMinutes: 600, quietStart: "00:00", quietEnd: "00:00", skipIfChattedMinutes: 0, searchOnObserve: false, curiosity: false, maxPingsPerDay: 1,
       feeds: [{ title: "To-dos", slug: "TODOIST_FILTER_TASKS", args: { query: "today | overdue" }, show: ["content"], empty: "Nothing due.", limit: 10 }] }));
     decide = { nothing_worth_doing: false, actions: [{ kind: "tool", why: "prep", slug: "TODOIST_CREATE_TASK", args: { content: "Bring insurance card to dentist" } }, { kind: "notify", why: "a", text: "First ping of the day." }] };

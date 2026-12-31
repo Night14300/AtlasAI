@@ -348,6 +348,8 @@ body { background: radial-gradient(1100px 650px at 28% 38%, rgb(var(--accent-rgb
 .sk-item[data-level="reliable"] .lv { color: #4fb3e8; }
 .sk-item .bar { height: 4px; background: #16303f; border-radius: 2px; overflow: hidden; } .sk-item .bar i { display: block; height: 100%; background: var(--accent); }
 .sk-item span { font-size: 12px; color: var(--dim); }
+.tr-list { display: grid; gap: 0; } .tr-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); } .tr-row > div { min-width: 0; } .tr-row b { display: block; font-weight: 500; overflow-wrap: anywhere; } .tr-row span { font-size: 12px; color: var(--dim); } .tr-row select, .tr-row button { flex: none; } .tr-row select { background: var(--deep); color: var(--text); border: 1px solid var(--line); border-radius: 2px; font: 13px var(--mono); height: 34px; padding: 0 8px; }
+.tr-h { margin: 8px 0 0; font: 600 13px/1.3 inherit; color: var(--dim); }
 .hl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .hl-item { border: 1px solid var(--line); border-left: 3px solid #58d68d; padding: 8px 10px; display: grid; gap: 3px; background: rgb(7 16 25 / .6); }
 .hl-item.warn { border-left-color: var(--accent); }
@@ -665,11 +667,19 @@ h1 { font-size: clamp(30px, 8vw, 40px); }
           <p class="note">On every beat outside quiet hours (every 30 minutes unless you change the speed above), Atlas looks at your calendar, to-dos, unread email, notes and its journal, thinks about what it noticed, and picks at most 3 actions. Its own changes are reported in the chat; anything red (sending, deleting, other people) is only an approval request on your phone. With nothing worth doing it researches one of its open questions. It never runs while Atlas is resting or busy, and gives way the moment you start chatting. Settings: atlas-settings.json, "heartbeat".</p>
         </div>
         <div class="group stack">
-          <h2>Skills and trust</h2>
-          <p class="note">How reliably Atlas uses each skill in real use (last 14 days): uses where it pressed the right buttons on its own, against times a check had to catch it. A skill is trusted after 20 uses at 95% or better.</p>
+          <h2>Trust</h2>
+          <p class="note" id="trHow">Loading...</p>
+          <div class="tr-list" id="trKinds"></div>
+          <div class="row"><button class="ghost" id="trReset" type="button">Everything back to asking first</button><span class="note" id="trMsg" role="status"></span></div>
+          <h3 class="tr-h">Done lately</h3>
+          <div class="tr-list" id="trActs"></div>
+          <h3 class="tr-h">History</h3>
+          <div class="au-log" id="trLog"></div>
+        </div>
+        <div class="group stack">
+          <h2>How well he uses each skill</h2>
+          <p class="note">Only a measurement, from the last 14 days: uses where Atlas pressed the right buttons on its own, against times a check had to catch it. It doesn't change what he may do. Replies that only read your calendar or email are not counted as good uses.</p>
           <div class="sk-grid" id="skGrid"></div>
-          <div class="row"><button class="ghost" id="skTrust" type="button" aria-pressed="false">Trust reliable skills: off</button><span class="note" id="skMsg" role="status"></span></div>
-          <p class="note">With trust on, a trusted skill may make its own changes (add, update) after reading its own service without asking you first. Deleting, sending and anything involving other people always ask.</p>
         </div>
         <div class="group stack"><h2>Waiting for your approval</h2><div class="stack" id="auApprovals"></div></div>
         <div class="group stack"><h2>Ask gate</h2><p class="note" id="auGate">Loading...</p><p class="note">How often Atlas was stopped from handing a task back to you, solved it alone, or asked you (and why). Counts reset at midnight.</p></div>

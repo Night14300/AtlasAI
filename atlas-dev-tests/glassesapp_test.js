@@ -31,6 +31,7 @@ function call(app, method, p, body, headers) {
     { id: "q1", status: "open", text: "Should I move the run to the morning?", options: ["Yes", "No"] },
     { id: "a1", status: "open", text: "Approve? Add the task", actionLabel: "Add the task 'buy tape'", options: ["Approve", "Decline"], haAction: null },
     { id: "r1", status: "open", text: "Approve? Send email", actionLabel: "Send an email to Sam Lee", options: ["Approve", "Decline"], composioApproval: "ap1" },
+    { id: "w1", status: "open", text: "Approve? Move it", actionLabel: "Move it", options: ["Approve", "Not now", "Wrong"], composioApproval: "ap2" },
     { id: "c1", status: "open", text: "Approve new tool?", actionLabel: "Add the tool resizer", options: ["Approve", "Decline"], draftId: "d1" },
   ];
   const mk = () => require(path.join(APP, "glassesapp.js"))({ file: path.join(tmp, "gw.json"), dir: path.join(tmp, "page"), log: (k, x) => logs.push(x), now: () => t,
@@ -90,6 +91,8 @@ function call(app, method, p, body, headers) {
   ok("the second tap approves it, and the log says it was confirmed on the glasses", r.status === 200 && answered.includes("r1:Approve") && logs.some((x) => /glasses web app \(confirmed with a second tap\): Send an email to Sam Lee/.test(x)));
   r = await call(app, "POST", "/glasses-app/api/answer", { ping: "c1", choice: "Decline" }, B(KEY));
   ok("saying no never needs the second tap (a new tool, declined)", r.status === 200 && answered.includes("c1:Decline"));
+  r = await call(app, "POST", "/glasses-app/api/answer", { ping: "w1", choice: "Not now" }, B(KEY));
+  ok("Not now needs no second tap either", r.status === 200 && answered.includes("w1:Not now"), JSON.stringify(r));
   r = await call(app, "POST", "/glasses-app/api/answer", { ping: "q1", choice: "No" }, B(KEY));
   ok("an answered question can't be answered again", r.status === 409);
   r = await call(app, "POST", "/glasses-app/api/answer", { ping: "q1", choice: "Yes" });

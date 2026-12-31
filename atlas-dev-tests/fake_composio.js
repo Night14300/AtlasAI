@@ -33,6 +33,7 @@ const baseTasks = [{ id: "t1", content: "Pay rent", due: { date: day(0, 0).slice
 const baseUnread = [{ messageId: "m1", sender: "Sam Lee <sam@example.com>", subject: "Lunch?", labelIds: ["UNREAD", "INBOX"] }];
 // 1,200 marketing emails from 8 rotating addresses (index % 8), like the old Google mock
 // eight addresses, 150 emails each: three are the New York Times (one company), so six senders after grouping
+const ownCal = () => (state().ownEvents ? { accessRole: "owner" } : {}), owned = (l) => (state().ownEvents ? l.map((e) => Object.assign({ creator: { self: true }, organizer: { self: true } }, e)) : l); // events the person made, marked as Google does
 const tasksNow = () => W() ? worldTasks(W()) : baseTasks;
 const unreadNow = () => W() ? worldMail(W()) : baseUnread;
 const PROMO_FROM = ["The New York Times <nytdirect@nytimes.com>", "NYT Cooking <cooking@nytimes.com>", "Shop <deals@shop.example>", "The New York Times <news@e.newyorktimes.com>", "KAYAK <kayak@kayak.example>", "State College <admissions@state.edu>", "Jane Doe <jane.doe@gmail.com>", "Bob Smith <bob.smith@gmail.com>"];
@@ -101,10 +102,10 @@ function run(slug, a) {
     case "TODOIST_CREATE_TASK": if (a.due_string === "xyz day") return { data: {}, error: "Date is invalid: invalid argument value", resultType: "failed" }; return { data: { id: "new" + Date.now(), content: a.content, due: a.due_string ? { string: a.due_string } : null } };
     case "GOOGLECALENDAR_EVENTS_LIST": {
       const from = a.timeMin ? new Date(a.timeMin) : new Date(0), to = a.timeMax ? new Date(a.timeMax) : new Date(8.64e15);
-      return { data: { items: events().filter((e) => new Date(e.start.dateTime) >= from && new Date(e.start.dateTime) < to) } };
+      return { data: { ...ownCal(), items: owned(events()).filter((e) => new Date(e.start.dateTime) >= from && new Date(e.start.dateTime) < to) } };
     }
     case "GOOGLECALENDAR_CREATE_EVENT": return { data: { id: "evnew", summary: a.summary } };
-    case "GOOGLECALENDAR_FIND_EVENT": { const q = String(a.query || "").toLowerCase(); return { data: { items: events().filter((e) => !q || q.split(/ +/).some((w) => w.length > 2 && e.summary.toLowerCase().indexOf(w) >= 0)) } }; }
+    case "GOOGLECALENDAR_FIND_EVENT": { const q = String(a.query || "").toLowerCase(); return { data: { ...ownCal(), items: owned(events()).filter((e) => !q || q.split(/ +/).some((w) => w.length > 2 && e.summary.toLowerCase().indexOf(w) >= 0)) } }; }
     case "GOOGLECALENDAR_UPDATE_EVENT": case "GOOGLECALENDAR_PATCH_EVENT": { const e = events().find((x) => x.id === a.event_id); return e ? { data: Object.assign({}, e, a.summary ? { summary: a.summary } : {}) } : { data: {}, error: "Event not found: " + a.event_id, resultType: "failed" }; }
     case "TODOIST_UPDATE_TASK": case "TODOIST_CLOSE_TASK": { const t = tasksNow().find((x) => x.id === a.task_id); return t ? { data: Object.assign({}, t, a.content ? { content: a.content } : {}) } : { data: {}, error: "Task not found", resultType: "failed" }; }
     case "GMAIL_FETCH_EMAILS": {

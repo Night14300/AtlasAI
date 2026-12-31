@@ -133,8 +133,8 @@ module.exports = function createHeartbeat(o) {
       const old = seen[f.title];
       let r;
       if (old && Date.now() - old.at < feedMs()) r = { lines: old.lines, cached: true };
-      else { r = await o.feeds.read(f, d, "heartbeat", t.id); if (r.skipped) continue; seen[f.title] = { at: Date.now(), lines: r.lines, rows: r.error ? null : r.rows, toolkit: tk, error: r.error || "" }; t.calls++; }
-      if (!o.trusted(tk)) untrusted = true; // email and calendar hold other people's text
+      else { r = await o.feeds.read(f, d, "heartbeat", t.id); if (r.skipped) continue; seen[f.title] = { at: Date.now(), lines: r.lines, rows: r.error ? null : r.rows, toolkit: tk, error: r.error || "", foreign: !!r.foreign }; t.calls++; }
+      if (!o.trusted(tk) || (seen[f.title] || {}).foreign) untrusted = true; // email, calendar and shared to-dos hold other people's text
       const marked = r.lines.map((l) => { const isNew = l !== f.empty && fresh(f.title, l); if (isNew) t.newItems.push(f.title + ": " + l); return "  " + (isNew ? "[new] " : "") + l; });
       parts.push(f.title + (r.cached ? " (as of " + Math.round((Date.now() - old.at) / 60000) + " min ago)" : "") + ":\n" + marked.join("\n"));
     }
@@ -421,7 +421,7 @@ module.exports = function createHeartbeat(o) {
         if (old && Date.now() - old.at < Math.max(feedMs(), 60000)) continue;
         const r = await o.feeds.read(f, d, "hud").catch((e) => ({ error: e.message, lines: [] }));
         if (r.skipped) continue;
-        seen[f.title] = { at: Date.now(), lines: r.lines || [], rows: r.error ? null : r.rows, toolkit: tk, error: r.error || "" };
+        seen[f.title] = { at: Date.now(), lines: r.lines || [], rows: r.error ? null : r.rows, toolkit: tk, error: r.error || "", foreign: !!r.foreign };
       }
     })().finally(() => { refreshing = null; });
     return refreshing;

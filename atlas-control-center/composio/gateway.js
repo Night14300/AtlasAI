@@ -312,14 +312,28 @@ module.exports = function createGateway(o) {
     if (opts.maxTier && o.tiers.rank(t.tier) > o.tiers.rank(opts.maxTier)) { note({ kind: "refused", slug, tier: t.tier, ok: false, code: "tier_blocked", source: opts.source, tickId: opts.tickId, args: a, error: "above " + opts.maxTier }); return Object.assign(fail("That is a " + t.tier.toUpperCase() + " action (" + t.reason + "), which isn't allowed here.", false, "tier_blocked"), meta); }
     // opts.forceApproval: never run now, whatever the tier; make an approval the person confirms (used where a screen of
     // Atlas's own shows the exact count first, like the Email clean-up tab).
-    if (t.tier === "red" || opts.forceApproval) {
+    // The Trust Protocol (trust.js): which kind of action this is, and whether it may run now. Raising after untrusted content doesn't
+    // change the kind. The person's own taps (source "user") are never gated.
+    let kind = "", card = "", guests = false;
+    if (o.trust && opts.source !== "user" && t.tier !== "green") {
+      let base = t; if (opts.untrusted && t.tier === "red") { base = o.tiers.classify({ slug, toolkit: sc.data.toolkit, tags: sc.data.tags }, a, { untrusted: false }); if (sc.data.declaredTier && o.tiers.rank(sc.data.declaredTier) > o.tiers.rank(base.tier)) base = { tier: sc.data.declaredTier, reason: "" }; }
+      kind = o.trust.kindOf({ slug, toolkit: sc.data.toolkit, tier: base.tier, reason: base.reason, self: !!opts.self });
+      if (hubSlug(slug) && sc.data.toolkit === "googlecalendar" && base.tier === "yellow" && a.event_id) { // guests are emailed about a change, so it involves other people
+        const cur = await run("GOOGLECALENDAR_GET_EVENT", Object.assign({ event_id: a.event_id }, a.calendar_id ? { calendar_id: a.calendar_id } : {}), true).catch(() => null);
+        if (!cur || !cur.ok || o.trust.hasGuests(cur.data)) { guests = true; kind = "people"; }
+      }
+      if (t.tier === "yellow") card = guests ? "it may email the other people on that event" : o.trust.why(kind, { outside: !!(opts.outside || opts.untrusted), self: !!opts.self, from: opts.from });
+    }
+    if (card) t = Object.assign({}, t, { reason: card });
+    meta.kind = kind; meta.tierReason = t.reason;
+    if (t.tier === "red" || card || opts.forceApproval) {
       const id = require("crypto").randomBytes(8).toString("hex");
       const target = await previewTarget(slug, sc.data, a).catch(() => null);
       // A copy: nothing that holds the returned object can change what runs after the person approves.
       approvals[id] = { slug, args: JSON.parse(JSON.stringify(a)), toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target, created: Date.now(), used: false };
       saveApprovals();
       note({ kind: "approval", slug, tier: t.tier, ok: true, code: "needs_approval", source: opts.source, tickId: opts.tickId, args: a });
-      return Object.assign(fail("This is a RED action (" + t.reason + "), so it needs the person's approval before it can run. Nothing has happened yet.", false, "needs_approval"), meta, { approval: { id, slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target } });
+      return Object.assign(fail("This needs a yes first (" + t.reason + "), so it needs the person's approval before it can run. Nothing has happened yet.", false, "needs_approval"), meta, { approval: { id, slug, args: a, toolkit: sc.data.toolkit, name: sc.data.name, reason: t.reason, target } });
     }
     const viaHub = hubSlug(slug), lim = viaHub ? Object.assign({}, opts, { hub: true }) : opts;
     const why = blocked(lim);

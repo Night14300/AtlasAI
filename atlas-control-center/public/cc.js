@@ -557,13 +557,37 @@
       var t = document.createElement("span"); t.textContent = s.uses ? s.rate + "% of " + s.uses + " uses (" + s.caught + " caught)" : "No uses yet"; d.appendChild(t);
       g.appendChild(d);
     });
-    var on = !!(v.trust && v.trust.on); $("skTrust").textContent = "Trust reliable skills: " + (on ? "on" : "off"); $("skTrust").setAttribute("aria-pressed", on ? "true" : "false");
   }
-  $("skTrust").addEventListener("click", function () {
-    var on = $("skTrust").getAttribute("aria-pressed") !== "true";
-    A.api("/api/skills", { body: { on: on } }).then(function (v) { renderSkills(v); $("skMsg").textContent = on ? "Trusted skills may now change their own things without asking." : "Every change after reading a service asks first again."; }).catch(function (e) { $("skMsg").textContent = e.message; });
+  // The Trust Protocol: what Atlas may do without asking, and why. The same rules as Artisan's, with his own record.
+  function trRow(name, sub, end) { var d = document.createElement("div"); d.className = "tr-row"; var l = document.createElement("div"), b = document.createElement("b"); b.textContent = name; l.appendChild(b); if (sub) { var s = document.createElement("span"); s.textContent = sub; l.appendChild(s); } d.appendChild(l); if (end) d.appendChild(end); return d; }
+  function trNote(text) { var s = document.createElement("span"); s.textContent = text; return s; }
+  function trSave(path, body) { $("trMsg").textContent = ""; return A.api(path, { body: body }).then(renderTrust).catch(function (e) { $("trMsg").textContent = e.message; A.api("/api/trust").then(renderTrust).catch(function () {}); }); }
+  function renderTrust(v) {
+    $("trHow").textContent = (v.paused ? "Autonomous work is stopped, so every change asks first, whatever is set here. " : "") + "The same rules as Artisan, with a record of his own. After " + v.needed + " approvals in a row, over at least " + v.days + " days, Atlas asks if he may do that kind of thing without asking. Wrong, a bad rating or a mistake takes it one step back at once, and then it takes " + v.again + ". Not now changes nothing. After reading something other people wrote, he always asks.";
+    var g = $("trKinds"); g.textContent = "";
+    v.kinds.forEach(function (k) {
+      if (k.fixed) return g.appendChild(trRow(k.name, "", trNote(k.ceiling > 1 ? v.levels[k.level - 1] : "Always asks")));
+      var s = document.createElement("select"); s.setAttribute("aria-label", k.name);
+      for (var n = 1; n <= k.ceiling; n++) { var o = document.createElement("option"); o.value = n; o.textContent = v.levels[n - 1]; s.appendChild(o); }
+      s.value = String(k.level); s.addEventListener("change", function () { trSave("/api/trust", { kind: k.kind, level: Number(s.value) }); });
+      g.appendChild(trRow(k.name, (k.level < k.ceiling ? Math.min(k.run, k.target) + " of " + k.target + " in a row, over " + k.days + (k.days === 1 ? " day" : " days") + ". " : "") + k.approved + " approved, " + k.mistakes + (k.mistakes === 1 ? " mistake" : " mistakes"), s));
+    });
+    var a = $("trActs"); a.textContent = "";
+    v.acts.forEach(function (x) {
+      var b = null; if (!x.wrong) { b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = "That was wrong"; b.addEventListener("click", function () { b.disabled = true; trSave("/api/trust/wrong", { id: x.id }); }); }
+      a.appendChild(trRow(x.label, auWhen(x.at) + (x.approved ? ", you approved it" : ", without asking"), b || trNote("Marked as wrong")));
+    });
+    if (!a.firstChild) auLine(a, "Nothing yet.");
+    var l = $("trLog"); l.textContent = "";
+    v.log.slice(0, 15).forEach(function (x) { auLine(l, auWhen(x.at) + " \u00b7 " + x.name + (x.from !== x.to ? ": now " + v.levels[x.to - 1].toLowerCase() : "") + " \u00b7 " + x.why); });
+    if (!l.firstChild) auLine(l, "Nothing has changed yet.");
+  }
+  var trSure = 0;
+  $("trReset").addEventListener("click", function () {
+    if (Date.now() - trSure > 5000) { trSure = Date.now(); $("trReset").textContent = "Really reset?"; setTimeout(function () { $("trReset").textContent = "Everything back to asking first"; }, 5000); return; }
+    trSure = 0; $("trReset").textContent = "Everything back to asking first"; trSave("/api/trust/reset", {});
   });
-  function loadAutonomy() { A.api("/api/skills").then(renderSkills).catch(function () {}); loadActivity(); return A.api("/api/autonomy").then(function (o) { renderAutonomy(Object.assign({ autonomyOn: o.autonomyOn }, o.heartbeat)); renderExtras(o); }).catch(function () { $("auStatus").textContent = "Couldn't load the autonomy status."; }); }
+  function loadAutonomy() { A.api("/api/skills").then(renderSkills).catch(function () {}); A.api("/api/trust").then(renderTrust).catch(function () { $("trHow").textContent = "Couldn't load this."; }); loadActivity(); return A.api("/api/autonomy").then(function (o) { renderAutonomy(Object.assign({ autonomyOn: o.autonomyOn }, o.heartbeat)); renderExtras(o); }).catch(function () { $("auStatus").textContent = "Couldn't load the autonomy status."; }); }
   function auPost(action) {
     $("auMsg").textContent = "";
     return A.api("/api/heartbeat", { body: { action: action } }).then(function () { loadAutonomy(); }).catch(function (e) { $("auMsg").textContent = e.message; });

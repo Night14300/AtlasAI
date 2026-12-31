@@ -86,7 +86,7 @@ let srv = null, out = "";
     await req("POST", "/api/heartbeat", { action: "tick" }); await waitTicks(n0 + 1); await sleep(300);
     const a = (await req("GET", "/api/autonomy")).json;
     ok("/api/autonomy has the kill switch, loop status and last tick", a.autonomyOn === true && a.heartbeat && a.heartbeat.ticks.length >= 1 && "loopPausedUntil" in a.heartbeat);
-    ok("queued approvals are listed with their buttons", a.approvals.some((p) => /Something for the panel/.test(p.text) && p.options.join() === "Approve,Decline"), JSON.stringify(a.approvals.slice(0, 1)));
+    ok("queued approvals are listed with their buttons", a.approvals.some((p) => /Something for the panel/.test(p.text) && p.options.join() === "Approve,Not now,Wrong"), JSON.stringify(a.approvals.slice(0, 1)));
     ok("ask-gate stats, connection health, usage and the ping cap are there", a.gate && "checked" in a.gate && a.connections.connected.length === 3 && a.connections.reconnect.length === 0 && a.usage.limits.dailyCalls > 0 && a.pings.cap === 1 && a.pings.today === 1, JSON.stringify({ c: a.connections, p: a.pings }));
     const ap = a.approvals.find((p) => /Something for the panel/.test(p.text));
     await req("POST", "/api/pings/" + ap.id + "/answer", { choice: "Decline" });

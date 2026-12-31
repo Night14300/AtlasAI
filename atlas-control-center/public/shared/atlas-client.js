@@ -37,6 +37,12 @@
       var c = document.createElement("span"); c.className = "receipt " + (r.kind === "waiting" ? "waiting" : "done");
       var i = document.createElement("i"); i.setAttribute("aria-hidden", "true"); i.textContent = r.kind === "waiting" ? "…" : "✓";
       c.appendChild(i); c.appendChild(document.createTextNode((r.kind === "waiting" ? "Waiting for your OK: " : "") + r.text));
+      // Something Atlas did without asking: one tap says it was wrong, which takes a level of trust away (trust.js).
+      if (r.act) {
+        var w = document.createElement("button"); w.type = "button"; w.className = "receipt-wrong"; w.textContent = r.wrong ? "Marked as wrong" : "That was wrong"; w.disabled = !!r.wrong;
+        w.addEventListener("click", function () { w.disabled = true; C.api("/api/trust/wrong", { body: { id: r.act } }).then(function () { r.wrong = true; w.textContent = "Marked as wrong"; }).catch(function (e) { w.textContent = e.message; }); });
+        c.appendChild(w);
+      }
       box.appendChild(c);
     });
     var txt = wrap.querySelector(".txt"); if (txt && txt.nextSibling) wrap.insertBefore(box, txt.nextSibling); else wrap.appendChild(box);

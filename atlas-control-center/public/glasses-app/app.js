@@ -336,7 +336,7 @@ function askSheet(n) {
   openSheet(`<div class="lbl"${n.ask.confirm ? ' style="color:#fff"' : ""}>${n.ask.confirm ? "◆ NEEDS A SECOND TAP" : n.m === "APPROVE" ? "APPROVAL" : "QUESTION"}</div><h2>${esc(n.t)}</h2>${n.ask.detail && n.ask.detail !== n.t ? `<p>${esc(n.ask.detail)}</p>` : ""}<div class="choices">${opts.map((o) => `<div class="choice"><span>${esc(o)}</span><div class="fill"></div></div>`).join("")}</div>`,
     () => {
       if (busy) return;
-      const ch = $$("#sheet .choice"), pick = opts[c], yes = !/^(decline|no|deny|cancel)$/i.test(pick), lab = $("span", ch[c]);
+      const ch = $$("#sheet .choice"), pick = opts[c], yes = !/^(decline|no|not now|wrong|deny|cancel)$/i.test(pick), lab = $("span", ch[c]);
       if (n.ask.confirm && yes && !armed) { armed = true; ch[c].classList.add("arm"); lab.textContent = "Tap again to confirm"; armT = setTimeout(() => { armed = false; ch[c].classList.remove("arm"); lab.textContent = pick; }, 4000); return; }
       clearTimeout(armT); busy = true;
       const fill = $(".fill", ch[c]); fill.style.transition = "width .45s"; fill.style.width = "100%";

@@ -80,7 +80,7 @@ function fields(item, list) {
 }
 
 module.exports = function createFeeds(o) {
-  // o.gateway; o.connected(toolkit) -> true when the service is connected
+  // o.gateway; o.connected(toolkit) -> true when the service is connected; o.foreign(data) -> it holds things somebody else wrote
   async function read(feed, now, source, tickId) {
     const toolkit = String(feed.slug || "").split("_")[0].toLowerCase();
     if (!o.connected(toolkit)) return { skipped: true };
@@ -89,7 +89,7 @@ module.exports = function createFeeds(o) {
     const items = itemsOf(r.data, feed.itemsAt), lim = Number(feed.limit) || 12;
     const lines = items.slice(0, lim).map((it) => line(it, feed.show)).filter(Boolean);
     if (items.length > lim) lines.push("and " + (items.length - lim) + " more");
-    return { title: feed.title, toolkit, count: items.length, lines: lines.length ? lines : [feed.empty || "Nothing."], rows: items.slice(0, lim).map((it) => fields(it, feed.show)) };
+    return { title: feed.title, toolkit, foreign: !!(o.foreign && o.foreign(r.data)), count: items.length, lines: lines.length ? lines : [feed.empty || "Nothing."], rows: items.slice(0, lim).map((it) => fields(it, feed.show)) };
   }
   return { read, stamps, fill, itemsOf, line, fields };
 };

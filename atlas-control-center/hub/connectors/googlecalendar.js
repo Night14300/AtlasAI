@@ -68,7 +68,7 @@ module.exports = {
       inputs: props({ timeMin: ["string", "From (ISO date-time)."], timeMax: ["string", "Until (ISO date-time)."], q: ["string", "Only events with these words."], maxResults: ["integer", "Most events per calendar (default 50)."] }), required: [],
       run: async (a, ctx) => {
         const cals = ((await api(ctx, "GET", BASE + "/users/me/calendarList?maxResults=50")).items || []).filter((c) => !c.hidden && c.selected !== false);
-        const per = await pool(cals, 4, async (c) => { try { return ((await listEvents(ctx, c.id, a)).items || []).map((e) => Object.assign({}, e, { calendarId: c.id, calendarSummary: c.summaryOverride || c.summary })); } catch (e) { if (e.code === "forbidden" || e.code === "item_not_found") return []; throw e; } });
+        const per = await pool(cals, 4, async (c) => { try { return ((await listEvents(ctx, c.id, a)).items || []).map((e) => Object.assign({}, e, { ownCalendar: c.accessRole === "owner", calendarId: c.id, calendarSummary: c.summaryOverride || c.summary })); } catch (e) { if (e.code === "forbidden" || e.code === "item_not_found") return []; throw e; } });
         const items = [].concat.apply([], per).filter((e) => e.status !== "cancelled").sort((x, y) => String((x.start && (x.start.dateTime || x.start.date)) || "").localeCompare(String((y.start && (y.start.dateTime || y.start.date)) || "")));
         return { items, calendars: cals.map((c) => ({ id: c.id, summary: c.summaryOverride || c.summary })) };
       }

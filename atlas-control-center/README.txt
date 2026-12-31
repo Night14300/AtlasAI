@@ -1072,13 +1072,10 @@ changes and Atlas sees the closest ones. "Remember that" or "save that" means wh
  - Ctrl+K opens a search box: type part of a tab, panel or action (Memory map, Health, Run a heartbeat now...) and press
    Enter.
 
-72. SKILLS AND TRUST
-Autonomy tab, "Skills and trust": how reliably Atlas uses each skill (memory, calendar, to-dos, email) in real use over
+72. SKILLS (what Atlas may do without asking is in section 102 now)
+Autonomy tab, "How well he uses each skill": how reliably Atlas uses each skill (memory, calendar, to-dos, email) in real use over
 the last 14 days: uses where it pressed the right buttons on its own, against times a check had to catch it. Levels:
-learning, reliable (5+ uses, 80%+), trusted (20+ uses, 95%+). "Trust reliable skills" is off until you switch it on.
-With it on, a trusted skill may make its own reversible changes (create, update) after reading its own service without
-asking first; for example moving an event after looking at your calendar. Deleting, sending and anything involving
-other people always ask. Settings: "trust" in atlas-settings.json.
+learning, reliable (5+ uses, 80%+), trusted (20+ uses, 95%+). This is only a measurement: it changes nothing about what he may do.
 Atlas also reads short lessons from its own mistakes of the past week (the most frequent three), and every reply where
 it used tools cleanly is kept as a training example (data/tool-traces.jsonl; export with /api/training-export?kind=tools,
 replies you rated Bad are left out). That feeds the fine-tuning plan.
@@ -1612,3 +1609,22 @@ Gemma still works; switch back the same way.
 still changes nothing by itself. New: Atlas's code now writes the exact offer (day, time and what for), and a plain "yes" sets
 exactly that, once. Before, about 1 in 5 of these went wrong. It works the same after a web page or an email.
 "The day before", two reminders at once, or "yes, but at 10" are still worked out by the model.
+
+102. THE TRUST PROTOCOL (2026-12-30)
+------------------------------------
+Atlas and Artisan now follow the same trust rules, each with a record of their own. Trust in one never counts for the other.
+Autonomy tab, "Trust":
+ - Each kind of action has a level: asks first, or does it and then tells you. Atlas starts with "does it, then tells you" for
+   changes you ask for (events, to-dos, email tidying, music, home) and "asks first" for changes that are his own idea.
+ - Sending, deleting, calling, booking, anything that involves other people and anything he doesn't recognize always ask.
+ - Cards have three buttons. Approve does it. Not now does nothing and changes nothing. Wrong does nothing and counts as a mistake.
+ - After 10 approvals in a row, over at least 3 days, one card asks if he may do that kind without asking. Only your yes raises it.
+ - A mistake takes one level away at once: "That was wrong" under a reply or in the Autonomy tab, Wrong on a card, or a Bad rating.
+   After that it takes 20 in a row. It does not undo what was done.
+ - If you correct him in words, a card asks whether that counts as a mistake. If he says he did something that didn't happen, his
+   run of approvals starts over.
+ - After he read text that other people wrote (email, web pages, shared to-dos, events that aren't clearly yours) he never makes a
+   change by himself, but he can make a card for it. The same goes for anything Artisan asks for.
+ - Off switch on: every change asks. A damaged trust file: everything asks.
+ - Levels can be changed or reset on the PC only. The record is data/trust.json; data/trust-acts.json lists what he did lately.
+The old switch "Trust reliable skills" is gone.
