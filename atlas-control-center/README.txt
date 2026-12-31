@@ -1726,3 +1726,14 @@ Programs
  - He never takes one by himself, and a clip isn't shown to a model. Everything on that screen is in it, so look before you share one.
 Settings (atlas-settings.json, desk): clipFolder, clipCopy, clipSound.
 NOT tested: your own voice and microphone, full-screen games (some give a black picture), several screens, starting Steam games.
+
+107. RESEARCH WHEN THE SEARCH SITE WANTS A HUMAN CHECK (2026-12-31)
+-------------------------------------------------------------------
+DuckDuckGo sometimes shows "Select all squares containing a duck" instead of results. Atlas used to take a link in that page's menu for a
+result and end up at a page for downloading their browser. Now:
+ - He only follows real search results, never menus, footers or ads.
+ - He never answers a human check. He leaves that site alone for 15 minutes, searches Wikipedia instead, and says so in the job.
+ - You can do the check yourself: Copilot tab, "Open his browser", and search for something there.
+ - With a braveKey or tavilyKey in config.json he uses that search first, so no search page is needed.
+Wikipedia is good for facts, not for news, prices or shops. Setting (atlas-settings.json, desk): searchBackup.
+NOT tested: research with a real search key.

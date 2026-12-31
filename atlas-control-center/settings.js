@@ -189,7 +189,8 @@ const DEFAULTS = {
     watchPauseMs: 1500,           // he looks when you haven't touched anything for this long
     suggestSeconds: 90,           // quiet time after a suggestion
     deniedMinutes: 10,            // quiet time after two suggestions in a row were denied
-    searchUrl: "https://duckduckgo.com/?q=" // the search page his own browser uses
+    searchUrl: "https://duckduckgo.com/?q=", // the search page his own browser uses (a braveKey or tavilyKey in config.json goes first)
+    searchBackup: "https://en.wikipedia.org/w/index.php?ns0=1&fulltext=1&search=" // when that page asks for a human check or shows nothing
   },
   speaker: {
     on: true,                     // false: Atlas never speaks on the speaker

@@ -948,6 +948,7 @@ const desk = require("./desk")({
   visionModel: () => ((modelInfo[store.settings.model] || {}).vision ? store.settings.model : visionModelName()),
   ask: (text, at) => askFromScreen(text, at), stopAsk: () => { if (run && run.desk) { run.aborted = true; try { run.req.destroy(); } catch (e) { /* ended */ } } }, openPing: (id) => { const p = store.pings.find((x) => x.id === id && x.status === "open"); return p ? publicPing(p) : null; },
   busy: () => !!run || !!sess, answer: (id, c) => answerPing(id, c), answerOn: (id, c, at) => answerFromScreen(id, c, at), // a tap on the card on the PC's screen
+  search: cfg.braveKey || cfg.tavilyKey ? async (q) => (await web.search(q)).results : null, // with a key of your own no search page is needed
   createPing: (...a) => createPing(...a), closePing: (...a) => closePing(...a), addMessage: (...a) => addMessage(...a), emit: (e, d) => emit(e, d), log: (t) => activity.log("copilot", t),
   docs: { on: () => connectedTo("googledocs"), read: (url) => deskDocs("GOOGLEDOCS_GET_DOCUMENT", { document: url }), run: deskDocs }
 });

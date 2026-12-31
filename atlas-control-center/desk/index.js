@@ -161,6 +161,15 @@ module.exports = function createDesk(o) {
 
   /* ---- running ---- */
   const go = (j) => { if (j.stop) throw new Error(STOPPED); };
+  // Search results. A search site that asks for a human check is left alone for 15 minutes: he never answers one. Then Wikipedia's open search.
+  let refused = 0; const BY_HAND = "You can do the check yourself: press Open his browser in the Copilot tab and search for something there.";
+  async function results(j, text) {
+    const okay = (l) => l.filter((x) => !createChrome.badUrl(x.url)), from = async (url) => { await web.go(url); let l = []; for (let i = 0; i < 8 && !l.length; i++) { go(j); l = await web.links(); if (l.length) break; if (await web.human()) return null; await sleep(700); } return okay(l); };
+    if (o.search) { try { const l = okay((await o.search(text)).map((x) => ({ url: x.url, host: new URL(x.url).hostname, title: short(x.title, 160) }))); if (l.length) { await web.open(); return { l }; } } catch (e) { o.log("The search service didn't work: " + short(e.message, 160)); } go(j); }
+    if (Date.now() > refused) { const l = await from((S().searchUrl || "https://duckduckgo.com/?q=") + encodeURIComponent(text)); if (l && l.length) return { l }; if (!l) { refused = Date.now() + 15 * 60000; o.log("The search site asked for a human check."); } }
+    const why = Date.now() < refused ? "The search site asked for a human check" : "The search page showed no results", plain = text.replace(/\b(?:\d+|one|two|three|four|five|some|a few|the|a|an|and|or|of|for|about|on|interesting|accurate|fun|best|key|useful|facts?|information|info)\b/gi, " ").replace(/\s+/g, " ").trim() || text;
+    const l = await from((S().searchBackup || "https://en.wikipedia.org/w/index.php?ns0=1&fulltext=1&search=") + encodeURIComponent(plain)); if (!l || !l.length) throw new Error(why + ", and Wikipedia had nothing on it. " + (Date.now() < refused ? BY_HAND : "")); return { l, instead: why + ", so I searched Wikipedia" };
+  }
   async function run(j) {
     job = j; j.status = "running"; j.marks = j.steps.map(() => ""); j.notesOf = []; j.notes = []; j.undo = []; j.stop = ""; let failed = ""; const list = JSON.parse(JSON.stringify(j.steps)), limit = Date.now() + (S().maxMinutes || 20) * 60000; save(); push(); o.log("Started: " + j.goal);
     for (let i = 0; i < list.length; i++) {
@@ -231,10 +240,10 @@ module.exports = function createDesk(o) {
   const DO = {
     web_open: async (j, s) => { const r = await web.go(s.url); go(j); return "Opened " + short(r.title || r.url, 100) + "."; },
     web_research: async (j, s) => {
-      await web.go((S().searchUrl || "https://duckduckgo.com/?q=") + encodeURIComponent(s.text)); let l = []; for (let i = 0; i < 8 && !l.length; i++) { go(j); l = await web.links(); if (!l.length) await sleep(700); } l = l.filter((x) => !createChrome.badUrl(x.url)); if (!l.length) throw new Error("The search page showed no results.");
+      const { l, instead } = await results(j, s.text);
       const c = JSON.parse(await o.chatOnce({ messages: [{ role: "system", content: "Pick the search results most likely to answer the question well: first-hand or well-known sources, different sites, no ads. " + OUTSIDE }, { role: "user", content: "Question: " + j.task + "\nSearch: " + s.text + "\n\n" + l.map((x, i) => (i + 1) + ". " + x.title + " (" + x.host + ")").join("\n") + "\n\nThe best " + Math.min(8, s.pages + 2) + ", best first." }], format: { type: "object", properties: { numbers: { type: "array", items: { type: "integer" } } }, required: ["numbers"] }, temperature: 0.1, maxTokens: 80 }));
       const order = [...new Set((c.numbers || []).map((n) => l[n - 1]).filter(Boolean).concat(l))]; let read = 0, used = 0;
-      for (const x of order.slice(0, s.pages + 3)) { if (read >= s.pages) break; go(j); j.note = "Reading " + x.host; push(); try { const r = await web.go(x.url); read++; if (await reading(j, j.task, r.title || x.title)) used++; } catch (e) { if (j.stop) throw e; } } j.note = ""; if (!read) throw new Error("None of the pages would open."); return "Read " + read + " page" + (read === 1 ? "" : "s") + ", " + used + " of them useful.";
+      for (const x of order.slice(0, s.pages + 3)) { if (read >= s.pages) break; go(j); j.note = "Reading " + x.host; push(); try { const r = await web.go(x.url); read++; if (await reading(j, j.task, r.title || x.title)) used++; } catch (e) { if (j.stop) throw e; } } j.note = ""; if (instead && !used) throw new Error(instead + " but found nothing useful there. " + BY_HAND); if (!read) throw new Error("None of the pages would open."); return (instead ? instead + ". " : "") + "Read " + read + " page" + (read === 1 ? "" : "s") + ", " + used + " of them useful.";
     },
     web_read: async (j, s) => { const v = await page(j); return (await reading(j, s.text, v.title)) ? "Read " + short(v.title, 80) + "." : "That page had nothing on it about this."; },
     web_click: async (j, s) => { const hit = await find(j, s, "click", async () => (await page(j)).items, () => web.scroll()); await sure(j, hit.name, "on " + short(new URL(await web.url()).hostname, 60)); const r = await web.click(hit.i, short(hit.name, 34)); return "Clicked \"" + short(hit.name, 60) + "\"" + (r.changed ? "." : " (nothing visibly changed)."); },
