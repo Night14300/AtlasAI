@@ -1,0 +1,15 @@
+// Builds the Atlas Copilot phone app with the Android tools already on this PC (no Gradle, nothing downloaded):  node build.js
+// The result goes to ../atlas-control-center/desk/atlas-copilot.apk. The signing key is made once and kept in %LOCALAPPDATA%\AtlasDesk,
+// outside the project; without it a newer version can't be installed over the old one.
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), { execFileSync } = require("child_process");
+const sdk = process.env.ANDROID_HOME || path.join(process.env.LOCALAPPDATA, "Android", "Sdk"), latest = (d) => path.join(d, fs.readdirSync(d).filter((x) => /\d/.test(x)).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).pop());
+const bt = latest(path.join(sdk, "build-tools")), jar = path.join(sdk, "platforms", "android-36", "android.jar"), out = path.join(__dirname, "build"), keys = process.env.ATLAS_DESK_KEYS || path.join(process.env.LOCALAPPDATA, "AtlasDesk"), apk = process.argv[2] || path.join(__dirname, "..", "atlas-control-center", "desk", "atlas-copilot.apk");
+const run = (exe, args, o) => execFileSync(exe, args, Object.assign({ stdio: ["ignore", "inherit", "inherit"] }, o)), java = (tool, args) => run("java", ["-cp", path.join(bt, "lib", tool + ".jar"), tool === "d8" ? "com.android.tools.r8.D8" : "com.android.apksigner.ApkSignerTool", ...args]);
+fs.rmSync(out, { recursive: true, force: true }); ["res", "gen", "cls", "dex"].forEach((d) => fs.mkdirSync(path.join(out, d), { recursive: true })); fs.mkdirSync(keys, { recursive: true });
+run(path.join(bt, "aapt2.exe"), ["compile", "--dir", path.join(__dirname, "res"), "-o", path.join(out, "res.zip")]);
+run(path.join(bt, "aapt2.exe"), ["link", "-I", jar, "--manifest", path.join(__dirname, "AndroidManifest.xml"), "--java", path.join(out, "gen"), "-o", path.join(out, "base.apk"), path.join(out, "res.zip")]);
+const src = path.join(__dirname, "src", "com", "atlas", "copilot"); run("javac", ["-nowarn", "--release", "17", "-Xlint:-options", "-classpath", jar, "-d", path.join(out, "cls"), ...fs.readdirSync(src).map((f) => path.join(src, f))]);
+const cls = path.join(out, "cls", "com", "atlas", "copilot"); java("d8", ["--release", "--min-api", "30", "--lib", jar, "--output", path.join(out, "dex"), ...fs.readdirSync(cls).map((f) => path.join(cls, f))]);
+run("jar", ["uf", path.join(out, "base.apk"), "-C", path.join(out, "dex"), "classes.dex"]); run(path.join(bt, "zipalign.exe"), ["-f", "4", path.join(out, "base.apk"), path.join(out, "aligned.apk")]);
+const ks = path.join(keys, "phone.keystore"), pw = path.join(keys, "phone.pass"); if (!fs.existsSync(ks)) { fs.writeFileSync(pw, crypto.randomBytes(24).toString("hex")); run("keytool", ["-genkeypair", "-keystore", ks, "-storepass:file", pw, "-alias", "atlas", "-keyalg", "RSA", "-keysize", "3072", "-validity", "10000", "-dname", "CN=Atlas Copilot"]); }
+java("apksigner", ["sign", "--ks", ks, "--ks-pass", "file:" + pw, "--out", apk, path.join(out, "aligned.apk")]); fs.rmSync(apk + ".idsig", { force: true }); fs.rmSync(out, { recursive: true, force: true }); console.log("Built " + apk + " (" + Math.round(fs.statSync(apk).size / 1024) + " KB)");

@@ -90,7 +90,7 @@ module.exports = function createGlassesApp(o) {
 
   /* ---- what the glasses get ---- */
   // Approvals that reach outside people or code: Composio's red actions, calls (reservations), new tools.
-  const needsConfirm = (p) => !!(p && (p.composioApproval || p.reservationId || p.draftId));
+  const needsConfirm = (p) => !!(p && (p.composioApproval || p.reservationId || p.draftId || p.deskJob || p.deskStep));
   const isNo = (choice) => /^(decline|no|not now|wrong|cancel|deny|reject)$/i.test(String(choice || "").trim());
   // Extra pages (G3): Atlas's state for the Core page, the next two days for Today, connections for Health.
   const EMO = ["calm", "neutral", "happy", "excited", "curious", "sad", "angry", "anxious"];

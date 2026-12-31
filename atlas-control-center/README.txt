@@ -1628,3 +1628,44 @@ Autonomy tab, "Trust":
  - Off switch on: every change asks. A damaged trust file: everything asks.
  - Levels can be changed or reset on the PC only. The record is data/trust.json; data/trust-acts.json lists what he did lately.
 The old switch "Trust reliable skills" is gone.
+
+103. THE ATLAS COPILOT (2026-12-30)
+-----------------------------------
+Atlas can look at your screen, list the steps he would take, and do them with his own orange pointer once you say yes.
+It is OFF until you press "Switch the Copilot on" in the new Copilot tab (on the PC only).
+
+How it works
+ - Ask in the Copilot tab, or in chat ("look at my screen", "fix the spelling in this document").
+ - He shows numbered steps with the exact words he will type. Approve, change the steps, or Not now. One yes covers the list.
+ - A step that would send, buy, delete, post or install asks again when he gets there. So does anything that needs your real
+   mouse or keyboard, and any text he looked up before it goes into a document.
+ - Stop: the button, or ctrl+alt+x. Look at the window in front: ctrl+alt+l. He pauses while you use the same window.
+ - Undo in the Copilot tab, where it is possible (document changes, text typed into a program).
+ - He looks only when you ask or during a job you approved. Pictures are read by the model on this PC and never saved.
+
+What he can work in
+ - The web: his own Chrome window, with its own sign-ins. He searches, reads up to five pages and names his sources. Sign in there
+   yourself ("Open his browser"); he never types passwords.
+ - Google Docs: he changes the document through Google, so you see it change on screen. Set it up once:
+   1. console.cloud.google.com, your Atlas project (section 87), "APIs & Services > Library": enable the Google Docs API.
+   2. Connections > Atlas Hub > Google Docs > Sign in with Google.
+   This lets Atlas read and change all your Google documents, but every change needs your yes.
+ - Other programs on this PC: buttons, menus and fields that have names. Programs that draw their own surface (Illustrator's canvas)
+   mostly don't, and he says so.
+ - Microsoft Word: Word isn't installed on this PC, so there is no special support for it yet.
+ - Your Android phone: open Atlas on the phone, Copilot tab, download the Atlas Copilot app and install it. In the app, enter Atlas's
+   address, press Pair, and type the code it shows into the Copilot tab on the PC. Then switch the app on under Accessibility. If
+   Android says the setting is restricted: Settings > Apps > Atlas Copilot > three dots > Allow restricted settings.
+   A red "Stop Atlas" button shows while he works. Switch the app off when you don't need it.
+
+Never, whatever the plan says
+ - Password and card fields, banks and payment sites, password managers, terminals, Windows and Android settings, windows running as
+   administrator, Atlas's own pages, and addresses inside your home network.
+ - Text on a page or in a document can't add a step. The list you approved is the list he follows.
+
+Settings (atlas-settings.json, desk): stopKey, lookKey, maxSteps (12), maxMinutes (20), pauseMs (500), searchUrl.
+Building the phone app again: node phone-copilot/build.js (needs the Android SDK and Java). The key that signs it is made in
+%LOCALAPPDATA%\AtlasDesk; keep it, or the phone will want the app removed before an update.
+
+Tested: a made-up window with the real model, made-up web pages in real Chrome, a pretend Google Docs, and the phone app on an Android
+emulator. NOT tested: your real Google documents, real websites and search pages, your own phone, Word in the browser, Illustrator.

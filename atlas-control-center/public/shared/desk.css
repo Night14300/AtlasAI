@@ -1,0 +1,17 @@
+/* The Copilot tab (README 103) */
+.dk { --o: 226 100 20; --ln: #33231a; --tx: #ece3da; --dm: #a8988a; max-width: 860px; margin: 0 auto; padding: 14px 12px 40px; display: grid; gap: 18px; color: var(--tx); font-size: 14px; line-height: 1.45; }
+.dk, .dk section, .dk .jb { grid-template-columns: minmax(0, 1fr); }
+.dk h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .04em; color: rgb(var(--o)); }
+.dk p { margin: 0; overflow-wrap: anywhere; } .dk .dm { color: var(--dm); font-size: 13px; }
+.dk section { display: grid; gap: 10px; } .dk .rw { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dk button { min-height: 36px; padding: 0 14px; border: 1px solid rgb(var(--o) / .8); background: rgb(var(--o) / .12); color: var(--tx); font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; }
+.dk button:hover { background: rgb(var(--o) / .26); } .dk button:disabled { opacity: .4; cursor: default; } .dk button.pl { background: transparent; border-color: var(--ln); color: #cdbfb2; } .dk button.st { background: #7a1f18; border-color: #d8564a; color: #fff; }
+.dk button:focus-visible, .dk textarea:focus-visible, .dk select:focus-visible, .dk input:focus-visible { outline: 2px solid rgb(var(--o)); outline-offset: 2px; }
+.dk textarea, .dk input, .dk select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--ln); background: rgb(0 0 0 / .3); color: var(--tx); font: 14px/1.45 inherit; font-family: inherit; border-radius: 0; }
+.dk textarea { resize: vertical; min-height: 64px; } .dk select { width: auto; max-width: 100%; flex: 1 1 200px; } .dk .cd { width: 110px; letter-spacing: .15em; }
+.dk .jb { border: 1px solid var(--ln); padding: 12px; display: grid; gap: 10px; } .dk .jb.on { border-color: rgb(var(--o)); }
+.dk .jb b { font-size: 15px; } .dk ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; counter-reset: s; }
+.dk li { counter-increment: s; display: grid; grid-template-columns: 26px minmax(0, 1fr); } .dk li::before { content: counter(s); color: var(--dm); font-variant-numeric: tabular-nums; } .dk li > div { overflow-wrap: anywhere; white-space: pre-wrap; }
+.dk li.now::before { color: rgb(var(--o)); font-weight: 700; } .dk li.now > div { color: #fff; } .dk li.done::before { content: "\2713"; color: #7fc08a; } .dk li.failed::before { content: "\2715"; color: #f0a09a; } .dk li small { display: block; color: var(--dm); } .dk li.failed small { color: #f0a09a; }
+.dk .er { color: #f0a09a; } .dk .lk { border: 1px solid var(--ln); padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dk details > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: #cdbfb2; } .dk details[open] { display: grid; gap: 8px; }

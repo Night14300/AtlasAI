@@ -42,7 +42,7 @@ async function signIn(tk, code) {
   /* ================= Phase A: the connector framework ================= */
   phase = "A";
   let v = hub.view();
-  ok("six services (Spotify since README 94), all on Composio until switched", v.services.length === 6 && v.services.every((s) => s.mode === "composio"), v.services.map((s) => s.toolkit + ":" + s.mode));
+  ok("seven services (Google Docs since README 103), all on Composio until switched, except Docs, which only the Hub has", v.services.length === 7 && v.services.every((s) => s.mode === (s.toolkit === "googledocs" ? "hub" : "composio")), v.services.map((s) => s.toolkit + ":" + s.mode));
   ok("with everything on Composio, Todoist still runs through Composio", (await gw.execute("TODOIST_FILTER_TASKS", { query: "today" })).ok && composioExecs().some((e) => e.exec === "TODOIST_FILTER_TASKS") && fakeHits(/todoist/) === 0);
   let threw = null; try { await hub.setSecret("todoist_token", "not a token!"); } catch (e) { threw = e.message; }
   ok("a pasted value that doesn't look like a token is refused", !!threw && !hub.secrets.has("todoist_token"), threw);
@@ -67,7 +67,7 @@ async function signIn(tk, code) {
   const execs0 = composioExecs().filter((e) => e.exec === "TODOIST_FILTER_TASKS").length, hits0 = fakeHits(/todoist/);
   ok("backup on: Todoist runs through Composio, the Hub isn't called", (await gw.execute("TODOIST_FILTER_TASKS", { query: "today" })).ok && composioExecs().filter((e) => e.exec === "TODOIST_FILTER_TASKS").length === execs0 + 1 && fakeHits(/todoist/) === hits0);
   let bv = hub.view();
-  ok("backup on: every service shows Composio, and Todoist's own choice (Hub) is kept", bv.backup === true && bv.services.every((x) => x.mode === "composio") && bv.services.find((x) => x.toolkit === "todoist").own === "hub" && !hub.handles("TODOIST_FILTER_TASKS"));
+  ok("backup on: every service with a Composio version shows Composio, and Todoist's own choice (Hub) is kept", bv.backup === true && bv.services.every((x) => x.mode === (x.toolkit === "googledocs" ? "hub" : "composio")) && bv.services.find((x) => x.toolkit === "todoist").own === "hub" && !hub.handles("TODOIST_FILTER_TASKS"));
   const bHub = require(APP + "/hub")({ dataDir: dir, settings: () => S.hub, port: () => 3199 });
   ok("backup on: survives a restart", bHub.backup() === true && bHub.mode("todoist") === "composio");
   hub.setBackup(false);

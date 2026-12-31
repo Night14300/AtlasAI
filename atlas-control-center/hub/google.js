@@ -19,7 +19,10 @@ const SCOPES = {
   gmail: ["https://www.googleapis.com/auth/gmail.modify"],
   // calendar.events: read and change events on calendars you can see. calendarlist.readonly: the list of your calendars
   // (for "all calendars"). Neither one can share calendars or change their settings.
-  googlecalendar: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"]
+  googlecalendar: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"],
+  // documents: read and change Google Docs (README 103). Google has nothing smaller that can edit a document you made yourself. It can't
+  // list, share or delete files: Atlas only reaches a document whose address he was given.
+  googledocs: ["https://www.googleapis.com/auth/documents"]
 };
 const b64url = (b) => Buffer.from(b).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 

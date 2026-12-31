@@ -1,0 +1,267 @@
+// Atlas Copilot's hands and eyes on Windows (README 103). C# 5, because Windows PowerShell compiles it.
+// It decides nothing: which window or button is allowed is checked in desk/ (JavaScript) before a command gets here. It does refuse
+// password fields itself, and it never uses the real mouse or keyboard unless the command says borrow:true.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Automation;
+using System.Windows.Forms;
+
+namespace AtlasDesk {
+  static class N {
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int W, H; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLEND { public byte Op, Flags, Alpha, Format; }
+    [StructLayout(LayoutKind.Sequential)] public struct LASTINPUT { public uint cb; public uint t; }
+    [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Explicit)] public struct UNION { [FieldOffset(0)] public MOUSEINPUT m; [FieldOffset(0)] public KEYBDINPUT k; }
+    [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public UNION u; }
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+    [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUT l);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] i, int cb);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref POINT p, ref SIZE s, IntPtr src, ref POINT sp, int key, ref BLEND b, int f);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int cb);
+    [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, uint pid);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+    [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr t, int c, out int v, int cb, out int got);
+  }
+
+  // The pointer: a see-through window on top of everything that clicks pass through. It isn't the real mouse.
+  class Pointer : Form {
+    float x = -1, y = -1; Bitmap pic; string label = "";
+    public Pointer() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Size = new Size(1, 1); }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8 | 0x08000000; return c; } } // layered, see-through to clicks, no taskbar, on top, never active
+    void Draw(string text) {
+      if (pic != null && label == text) return; label = text; if (pic != null) pic.Dispose();
+      using (Font f = new Font("Segoe UI", 26, FontStyle.Bold, GraphicsUnit.Pixel)) {
+        SizeF m; using (Bitmap t = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(t)) m = g.MeasureString(text, f, 900);
+        pic = new Bitmap(70 + (int)m.Width + 24, 84 + (int)m.Height, PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(pic)) {
+          g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+          PointF[] a = { new PointF(3, 3), new PointF(3, 54), new PointF(16, 42), new PointF(25, 62), new PointF(34, 58), new PointF(25, 39), new PointF(42, 38) };
+          using (Brush b = new SolidBrush(Color.FromArgb(255, 255, 120, 30))) g.FillPolygon(b, a);
+          using (Pen p = new Pen(Color.White, 3)) g.DrawPolygon(p, a);
+          if (text.Length > 0) { RectangleF r = new RectangleF(44, 58, m.Width + 20, m.Height + 12); using (Brush b = new SolidBrush(Color.FromArgb(235, 24, 20, 18))) g.FillRectangle(b, r); using (Brush b = new SolidBrush(Color.FromArgb(255, 255, 150, 70))) g.DrawString(text, f, b, r.X + 10, r.Y + 6); }
+        }
+      }
+    }
+    void Put() {
+      IntPtr sc = N.GetDC(IntPtr.Zero), dc = N.CreateCompatibleDC(sc), bm = pic.GetHbitmap(Color.FromArgb(0)), old = N.SelectObject(dc, bm);
+      N.POINT at = new N.POINT { X = (int)x, Y = (int)y }, zero = new N.POINT(); N.SIZE s = new N.SIZE { W = pic.Width, H = pic.Height }; N.BLEND b = new N.BLEND { Alpha = 255, Format = 1 };
+      N.UpdateLayeredWindow(Handle, sc, ref at, ref s, dc, ref zero, 0, ref b, 2);
+      N.SelectObject(dc, old); N.DeleteObject(bm); N.DeleteDC(dc); N.ReleaseDC(IntPtr.Zero, sc);
+    }
+    public void Glide(int tx, int ty, string text, int ms) {
+      Draw(text); if (!Visible) { Rectangle r = Screen.PrimaryScreen.Bounds; if (x < 0) { x = r.X + r.Width / 2; y = r.Y + r.Height / 2; } Show(); N.SetWindowDisplayAffinity(Handle, 0x11); }
+      N.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+      float sx = x, sy = y; Stopwatch w = Stopwatch.StartNew();
+      while (w.ElapsedMilliseconds < ms) { double k = (double)w.ElapsedMilliseconds / ms; k = k * k * (3 - 2 * k); x = (float)(sx + (tx - sx) * k); y = (float)(sy + (ty - sy) * k); Put(); Thread.Sleep(12); }
+      x = tx; y = ty; Put();
+    }
+  }
+  class Keys2 : NativeWindow { // the shortcut keys
+    public Keys2() { CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Helper.Say(new Dictionary<string, object> { { "event", m.WParam.ToInt32() == 1 ? "stop" : "look" } }); base.WndProc(ref m); }
+    public bool Add(int id, string combo) {
+      uint mod = 0x4000; uint vk = 0; foreach (string p in combo.ToLowerInvariant().Split('+')) { string k = p.Trim(); if (k == "ctrl") mod |= 2; else if (k == "alt") mod |= 1; else if (k == "shift") mod |= 4; else if (k.Length == 1) vk = (uint)char.ToUpperInvariant(k[0]); }
+      return vk != 0 && (mod & 7) != 0 && N.RegisterHotKey(Handle, id, mod, vk);
+    }
+  }
+
+  public static class Helper {
+    static readonly object gate = new object(); static StreamWriter o; static Form ui; static Pointer ptr;
+    static readonly JavaScriptSerializer J = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 20 };
+    static AutomationElement[] els = new AutomationElement[0]; static string[] names = new string[0]; static long elsOf = 0;
+    static uint ownInput = 0; // when this program itself last used the real mouse or keyboard
+    public static void Say(object x) { lock (gate) { o.WriteLine(J.Serialize(x)); o.Flush(); } }
+
+    public static void Run(string stopKey, string lookKey) {
+      o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); ManualResetEvent ready = new ManualResetEvent(false); bool k1 = false, k2 = false;
+      Thread t = new Thread(delegate() {
+        N.SetThreadDpiAwarenessContext(new IntPtr(-4)); ui = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None }; IntPtr x = ui.Handle; ptr = new Pointer(); x = ptr.Handle;
+        Keys2 k = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); ready.Set(); Application.Run();
+      }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); ready.WaitOne();
+      Thread w = new Thread(delegate() {
+        N.SetThreadDpiAwarenessContext(new IntPtr(-4)); StreamReader r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string line;
+        Say(new Dictionary<string, object> { { "event", "ready" }, { "stopKey", k1 }, { "lookKey", k2 } });
+        while ((line = r.ReadLine()) != null) {
+          if (line.Trim().Length == 0) continue; Dictionary<string, object> q = null, a;
+          try { q = J.Deserialize<Dictionary<string, object>>(line); a = Do(q); a["ok"] = !a.ContainsKey("error"); }
+          catch (Exception e) { Exception i = e.InnerException ?? e; a = new Dictionary<string, object> { { "ok", false }, { "error", i is ElementNotAvailableException ? "That item is gone from the window." : i.Message } }; }
+          a["id"] = q != null && q.ContainsKey("id") ? q["id"] : null; Say(a);
+        }
+        Environment.Exit(0);
+      }); w.SetApartmentState(ApartmentState.MTA); w.Start(); w.Join();
+    }
+
+    static string S(Dictionary<string, object> q, string k) { return q.ContainsKey(k) && q[k] != null ? q[k].ToString() : ""; }
+    static long I(Dictionary<string, object> q, string k) { long v; return long.TryParse(S(q, k), out v) ? v : 0; }
+    static bool B(Dictionary<string, object> q, string k) { return S(q, k) == "True"; }
+    static Dictionary<string, object> R(params object[] kv) { Dictionary<string, object> d = new Dictionary<string, object>(); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
+
+    static Dictionary<string, object> Do(Dictionary<string, object> q) {
+      IntPtr h = new IntPtr(I(q, "h"));
+      switch (S(q, "cmd")) {
+        case "windows": return R("windows", Windows());
+        case "shot": return Shot(h, (int)Math.Max(320, I(q, "width")));
+        case "items": return Items(h, (int)I(q, "max"));
+        case "act": return Kept(h, q);
+        case "key": return Key(h, S(q, "keys"));
+        case "value": { AutomationElement e = El(h, q); object p; if (e.Current.IsPassword) return R("value", null); return R("value", e.TryGetCurrentPattern(ValuePattern.Pattern, out p) ? Cut(((ValuePattern)p).Current.Value, 20000) : null); }
+        case "point": { int x = (int)I(q, "x"), y = (int)I(q, "y"); string l = S(q, "label"); int ms = (int)I(q, "ms"); ui.Invoke(new MethodInvoker(delegate { ptr.Glide(x, y, l, ms); })); return R(); }
+        case "hide": ui.Invoke(new MethodInvoker(delegate { ptr.Hide(); })); return R();
+        case "idle": { N.LASTINPUT l = new N.LASTINPUT { cb = 8 }; N.GetLastInputInfo(ref l); bool mine = ownInput != 0 && Math.Abs((long)l.t - ownInput) < 400; return R("ms", mine ? 999999L : (long)unchecked((uint)Environment.TickCount - l.t), "front", N.GetForegroundWindow().ToInt64()); }
+        case "front": if (N.IsIconic(h)) N.ShowWindow(h, 9); return R("done", N.SetForegroundWindow(h));
+      }
+      return R("error", "Unknown command.");
+    }
+    static string Cut(string s, int n) { s = s ?? ""; return s.Length > n ? s.Substring(0, n) : s; }
+
+    static bool Admin(uint pid) { // running as administrator, or not possible to tell
+      IntPtr p = N.OpenProcess(0x1000, false, pid), t; if (p == IntPtr.Zero) return true;
+      try { if (!N.OpenProcessToken(p, 8, out t)) return true; try { int v, got; return !N.GetTokenInformation(t, 20, out v, 4, out got) || v != 0; } finally { N.CloseHandle(t); } } finally { N.CloseHandle(p); }
+    }
+    static List<object> Windows() { // front to back
+      List<object> l = new List<object>(); uint me = (uint)Process.GetCurrentProcess().Id;
+      N.EnumWindows(delegate(IntPtr h, IntPtr x) {
+        if (!N.IsWindowVisible(h) || (N.GetWindowLong(h, -20) & 0x80) != 0) return true; int cl; if (N.DwmGetWindowAttribute(h, 14, out cl, 4) == 0 && cl != 0) return true;
+        StringBuilder s = new StringBuilder(400), c = new StringBuilder(200); N.GetWindowText(h, s, 400); if (s.Length == 0) return true; N.GetClassName(h, c, 200); if (c.ToString() == "Progman") return true;
+        uint pid; N.GetWindowThreadProcessId(h, out pid); if (pid == me) return true; string n = ""; try { n = Process.GetProcessById((int)pid).ProcessName; } catch { }
+        N.RECT r; N.GetWindowRect(h, out r); if (r.R - r.L < 60 || r.B - r.T < 40) return true;
+        l.Add(R("h", h.ToInt64(), "title", s.ToString(), "proc", n, "cls", c.ToString(), "pid", pid, "min", N.IsIconic(h), "admin", Admin(pid), "x", r.L, "y", r.T, "w", r.R - r.L, "hh", r.B - r.T)); return true;
+      }, IntPtr.Zero); return l;
+    }
+
+    static Dictionary<string, object> Shot(IntPtr h, int width) {
+      if (!N.IsWindow(h)) return R("error", "That window is closed."); if (N.IsIconic(h)) return R("error", "That window is minimized.");
+      N.RECT r; N.GetWindowRect(h, out r); int w = r.R - r.L, hh = r.B - r.T;
+      using (Bitmap b = new Bitmap(w, hh, PixelFormat.Format32bppRgb)) {
+        using (Graphics g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); bool done = N.PrintWindow(h, dc, 2); g.ReleaseHdc(dc); if (!done) return R("error", "Windows gave no picture of that window."); }
+        int tw = Math.Min(width, w), th = Math.Max(1, (int)((long)hh * tw / w));
+        using (Bitmap s = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) { using (Graphics g = Graphics.FromImage(s)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(b, 0, 0, tw, th); }
+          using (MemoryStream m = new MemoryStream()) { s.Save(m, ImageFormat.Png); return R("png", Convert.ToBase64String(m.ToArray()), "w", tw, "hh", th); } }
+      }
+    }
+
+    static Dictionary<string, object> Items(IntPtr h, int max) {
+      if (!N.IsWindow(h)) return R("error", "That window is closed."); if (max < 1) max = 150;
+      CacheRequest c = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full, TreeFilter = Automation.ControlViewCondition };
+      foreach (AutomationProperty p in new AutomationProperty[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsOffscreenProperty, AutomationElement.IsPasswordProperty, AutomationElement.HelpTextProperty, AutomationElement.AutomationIdProperty, AutomationElement.IsValuePatternAvailableProperty, ValuePattern.ValueProperty }) c.Add(p);
+      List<object> l = new List<object>(); List<AutomationElement> keep = new List<AutomationElement>(); List<string> nm = new List<string>(); string url = ""; bool pw = false; Exception err = null; bool full = false;
+      Thread t = new Thread(delegate() { // UI Automation can hang on a window that doesn't answer
+        try {
+          N.SetThreadDpiAwarenessContext(new IntPtr(-4));
+          using (c.Activate()) {
+            AutomationElement root = AutomationElement.FromHandle(h); Queue<AutomationElement> todo = new Queue<AutomationElement>(); todo.Enqueue(root); int seen = 0; TreeWalker tw = TreeWalker.ControlViewWalker;
+            while (todo.Count > 0 && seen < 4000 && !full) {
+              AutomationElement parent = todo.Dequeue(); AutomationElement e = tw.GetFirstChild(parent, c);
+              while (e != null) {
+                seen++; string type = e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", ""), name = e.Cached.Name ?? ""; System.Windows.Rect b = e.Cached.BoundingRectangle; if (name.Length == 0) name = e.Cached.HelpText ?? "";
+                if (e.Cached.IsPassword) pw = true;
+                object v = e.GetCachedPropertyValue(ValuePattern.ValueProperty, true); string val = v == AutomationElement.NotSupported || e.Cached.IsPassword ? null : v as string;
+                if (type == "Edit" && url.Length == 0 && name.IndexOf("ddress", StringComparison.Ordinal) >= 0) url = val ?? "";
+                if (type == "Document" && val != null && val.IndexOf("://", StringComparison.Ordinal) > 0) url = val;
+                bool can = type == "Button" || type == "Edit" || type == "Hyperlink" || type == "MenuItem" || type == "ListItem" || type == "TabItem" || type == "CheckBox" || type == "RadioButton" || type == "ComboBox" || type == "TreeItem" || type == "SplitButton" || type == "Document" || type == "DataItem" || type == "Slider";
+                if (!e.Cached.IsOffscreen && !b.IsEmpty && b.Width > 1 && b.Height > 1 && (can || (type == "Text" && name.Length > 1)) && (name.Length > 0 || type == "Edit" || type == "Document")) {
+                  if (l.Count >= max) { full = true; break; }
+                  l.Add(R("i", l.Count, "type", type, "name", Cut(name, 160), "value", type == "Edit" || type == "ComboBox" || type == "Document" ? Cut(val, 400) : null, "can", can && e.Cached.IsEnabled, "pw", e.Cached.IsPassword, "x", (int)b.X, "y", (int)b.Y, "w", (int)b.Width, "hh", (int)b.Height)); keep.Add(e); nm.Add(name);
+                }
+                todo.Enqueue(e); e = tw.GetNextSibling(e, c);
+              }
+            }
+          }
+        } catch (Exception x) { err = x; }
+      }); t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();
+      if (!t.Join(12000) && l.Count == 0) return R("error", "That window didn't answer."); if (err != null && l.Count == 0) return R("error", "That window can't be read: " + err.Message);
+      lock (keep) { els = keep.ToArray(); names = nm.ToArray(); elsOf = h.ToInt64(); }
+      object[] outl; lock (l) outl = l.ToArray(); return R("items", outl, "url", url, "password", pw, "more", full);
+    }
+    // The item from the last list, only if it is still the same one.
+    static AutomationElement El(IntPtr h, Dictionary<string, object> q) {
+      int i = (int)I(q, "i"); if (elsOf != h.ToInt64() || i < 0 || i >= els.Length) throw new Exception("The list is old.");
+      AutomationElement e = els[i]; string n = e.Current.Name; if (string.IsNullOrEmpty(n)) n = e.Current.HelpText ?? ""; if (n != names[i]) throw new Exception("That item changed meanwhile."); return e;
+    }
+    // Some programs jump to the front when a button is used this way. The person's own window gets its place back.
+    static Dictionary<string, object> Kept(IntPtr h, Dictionary<string, object> q) {
+      IntPtr was = N.GetForegroundWindow(); Dictionary<string, object> r;
+      try { r = Act(h, q); } finally {
+        if (!B(q, "borrow") && was != IntPtr.Zero && was != h) { Thread.Sleep(60); if (N.GetForegroundWindow() == h) { N.SetForegroundWindow(was); Thread.Sleep(30); } }
+        N.LASTINPUT l = new N.LASTINPUT { cb = 8 }; N.GetLastInputInfo(ref l); if (unchecked((uint)Environment.TickCount - l.t) < 1500) ownInput = l.t; // Windows counts the jump as input
+      }
+      r["front"] = N.GetForegroundWindow() == was; return r;
+    }
+    static Dictionary<string, object> Act(IntPtr h, Dictionary<string, object> q) {
+      AutomationElement e = El(h, q); object p; bool borrow = B(q, "borrow"); string text = S(q, "text");
+      if (e.Current.IsPassword) return R("error", "That is a password field."); if (!e.Current.IsEnabled) return R("error", "That item is switched off right now.");
+      if (S(q, "how") == "type") {
+        bool add = B(q, "add"); string was = null;
+        if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) {
+          was = ((ValuePattern)p).Current.Value ?? ""; ((ValuePattern)p).SetValue(add && was.Length > 0 ? was.TrimEnd('\r', '\n') + "\r\n" + text : text); Thread.Sleep(150);
+          string now = ((ValuePattern)p).Current.Value ?? ""; if (Norm(now).Contains(Norm(text))) return R("by", "value", "was", Cut(was, 20000));
+          return R("error", "The text didn't stay in the field.");
+        }
+        if (!borrow) return R("need", "keyboard");
+        Front(h); e.SetFocus(); Thread.Sleep(120); if (AutomationElement.FocusedElement == null || N.GetForegroundWindow() != h) return R("error", "The window didn't take the keyboard.");
+        if (AutomationElement.FocusedElement.Current.IsPassword) return R("error", "That is a password field.");
+        if (add) Tap(0x23, true); else Tap(0x41, true); Type(text); return R("by", "keyboard");
+      }
+      if (e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { ((InvokePattern)p).Invoke(); return R("by", "invoke"); }
+      if (e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return R("by", "toggle"); }
+      if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return R("by", "select"); }
+      if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) { ExpandCollapsePattern x = (ExpandCollapsePattern)p; if (x.Current.ExpandCollapseState == ExpandCollapseState.Expanded) x.Collapse(); else x.Expand(); return R("by", "expand"); }
+      if (!borrow) return R("need", "mouse");
+      Front(h); System.Windows.Rect b = e.Current.BoundingRectangle; int cx = (int)(b.X + b.Width / 2), cy = (int)(b.Y + b.Height / 2); if (N.GetForegroundWindow() != h) return R("error", "The window didn't come to the front.");
+      N.POINT old; N.GetCursorPos(out old); N.SetCursorPos(cx, cy); Thread.Sleep(40);
+      N.INPUT[] m = { new N.INPUT(), new N.INPUT() }; m[0].u.m.flags = 2; m[1].u.m.flags = 4; N.SendInput(2, m, Marshal.SizeOf(typeof(N.INPUT))); Thread.Sleep(60); N.SetCursorPos(old.X, old.Y); ownInput = (uint)Environment.TickCount; return R("by", "mouse");
+    }
+    static string Norm(string s) { return (s ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Trim(); }
+    static void Front(IntPtr h) { if (N.IsIconic(h)) N.ShowWindow(h, 9); N.SetForegroundWindow(h); for (int i = 0; i < 20 && N.GetForegroundWindow() != h; i++) Thread.Sleep(30); }
+    static N.INPUT K(ushort vk, ushort sc, uint f) { N.INPUT i = new N.INPUT { type = 1 }; i.u.k.vk = vk; i.u.k.scan = sc; i.u.k.flags = f; return i; }
+    static void Send(params N.INPUT[] a) { N.SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(N.INPUT))); ownInput = (uint)Environment.TickCount; }
+    static void Tap(ushort vk, bool ctrl) { if (ctrl) Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); else Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
+    static void Type(string s) { foreach (char ch in s.Replace("\r\n", "\n")) { if (ch == '\n') { Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); } else Send(K(0, ch, 4), K(0, ch, 6)); Thread.Sleep(4); } }
+    // Only these keys exist for him. No Windows key, no Alt, nothing that closes or starts a program.
+    static readonly Dictionary<string, ushort> KEYS = new Dictionary<string, ushort> { { "enter", 0x0D }, { "tab", 0x09 }, { "esc", 0x1B }, { "up", 0x26 }, { "down", 0x28 }, { "left", 0x25 }, { "right", 0x27 }, { "home", 0x24 }, { "end", 0x23 }, { "pageup", 0x21 }, { "pagedown", 0x22 }, { "ctrl+a", 0x41 }, { "ctrl+b", 0x42 }, { "ctrl+i", 0x49 }, { "ctrl+u", 0x55 }, { "ctrl+z", 0x5A }, { "ctrl+y", 0x59 }, { "ctrl+s", 0x53 }, { "ctrl+f", 0x46 }, { "ctrl+home", 0x24 }, { "ctrl+end", 0x23 } };
+    static Dictionary<string, object> Key(IntPtr h, string keys) {
+      ushort vk; keys = keys.ToLowerInvariant(); if (!KEYS.TryGetValue(keys, out vk)) return R("error", "That key isn't on the list."); Front(h); if (N.GetForegroundWindow() != h) return R("error", "The window didn't take the keyboard.");
+      if (AutomationElement.FocusedElement != null && AutomationElement.FocusedElement.Current.IsPassword) return R("error", "That is a password field."); Tap(vk, keys.StartsWith("ctrl+")); return R("by", "keyboard");
+    }
+  }
+}

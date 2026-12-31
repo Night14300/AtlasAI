@@ -481,7 +481,7 @@
   }
 
   /* ---------------- tabs ---------------- */
-  var TABS = [["core", "Core"], ["mission", "Mission"], ["memory", "Memory"], ["board", "Board"], ["sandbox", "Sandbox"]];
+  var TABS = [["core", "Core"], ["mission", "Mission"], ["memory", "Memory"], ["board", "Board"], ["sandbox", "Sandbox"], ["copilot", "Copilot"]];
   function mount(o) {
     var panes = {}, ctl = {}, btns = {}, cur = "core";
     o.tabs.classList.add("av-tabs"); o.tabs.setAttribute("role", "tablist"); o.tabs.setAttribute("aria-label", "Views");
@@ -500,6 +500,7 @@
     // device to open it (a "sandbox" {open} event), and this switches to the tab.
     if (window.AtlasSandbox) ctl.sandbox = window.AtlasSandbox(panes.sandbox, { onOpen: function () { go("sandbox"); } });
     else { btns.sandbox.hidden = true; }
+    if (window.AtlasDesk) ctl.copilot = window.AtlasDesk(panes.copilot); else btns.copilot.hidden = true; // README 103
     o.tabs.addEventListener("keydown", function (e) {
       var i = TABS.findIndex(function (t) { return t[0] === cur; });
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); var n = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0]; go(n); btns[n].focus(); }

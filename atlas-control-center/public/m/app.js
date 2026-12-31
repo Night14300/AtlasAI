@@ -458,7 +458,7 @@
       var sw = hubBtn(mine === "hub" ? "Use Composio" : "Use Atlas Hub", true, function (b) {
         hubCall("/api/hub/phone/mode", { toolkit: s.toolkit, mode: mine === "hub" ? "composio" : "hub" }, function () { hubNote(s.name + " now runs through " + (mine === "hub" ? "Composio." : "Atlas Hub.")); }, b);
       });
-      sw.disabled = !!v.backup || (mine !== "hub" && s.state !== "active"); btns.appendChild(sw);
+      sw.disabled = !!v.backup || (mine !== "hub" && s.state !== "active"); if (!s.hubOnly) btns.appendChild(sw);
       box.appendChild(row);
     });
   }

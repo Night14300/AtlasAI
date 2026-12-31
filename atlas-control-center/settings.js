@@ -173,6 +173,15 @@ const DEFAULTS = {
     watchMinutes: 10              // the HUD counts as watched this long after the app last asked; only then are feeds refreshed
   },
   // Atlas speaking on a Cast speaker at home (speaker.js + cast.js, README 85). Pick the speaker in the Home panel.
+  // The Copilot (desk/, README 103): Atlas on the screen. It is switched on in the Copilot tab, not here.
+  desk: {
+    stopKey: "ctrl+alt+x",        // stops him from anywhere (after changing a key: switch the Copilot off and on)
+    lookKey: "ctrl+alt+l",        // "look at this window"
+    maxSteps: 12,                 // most steps in one plan
+    maxMinutes: 20,               // a job that takes longer is stopped
+    pauseMs: 500,                 // wait between steps, so you can follow along
+    searchUrl: "https://duckduckgo.com/?q=" // the search page his own browser uses
+  },
   speaker: {
     on: true,                     // false: Atlas never speaks on the speaker
     device: "",                   // the speaker's name as it shows in Google Home (chosen in the Home panel)

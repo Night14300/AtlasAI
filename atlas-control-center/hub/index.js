@@ -53,8 +53,9 @@ module.exports = function createHub(o) {
 
   // The backup switch (README 91) sends every service through Composio without forgetting each one's own choice:
   // turning it off puts each service back where it was.
-  const own = (tk) => (BY_TOOLKIT.has(tk) && st.modes[tk] === "hub" ? "hub" : "composio");
-  const mode = (tk) => (st.backup ? "composio" : own(tk));
+  const only = (tk) => !!(BY_TOOLKIT.get(tk) || {}).hubOnly; // Google Docs: there is no Composio version of it here
+  const own = (tk) => (only(tk) || (BY_TOOLKIT.has(tk) && st.modes[tk] === "hub") ? "hub" : "composio");
+  const mode = (tk) => (st.backup && !only(tk) ? "composio" : own(tk));
   const owns = (tk) => mode(tk) === "hub";
   const connectorOf = (slug) => BY_SLUG.get(String(slug || "").toUpperCase()) || null;
   const handles = (slug) => { const c = connectorOf(slug); return !!(c && owns(c.toolkit)); };
@@ -151,14 +152,14 @@ module.exports = function createHub(o) {
   function view() {
     return {
       backup: !!st.backup, requirePQ: !!S().requirePQ, pq: net.pq(), pqGroup: net.PQ_GROUP, googleClient: google.hasClient(), spotifyClient: spotify.hasClient(), spotifyRedirect: "http://127.0.0.1:" + o.port() + "/api/hub/oauth/spotify", secretsDir: "%LOCALAPPDATA%\\AtlasHub\\secrets",
-      services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, secret: c.secret || null, mode: mode(c.toolkit), own: own(c.toolkit), state: authState(c),
+      services: CONNECTORS.map((c) => ({ toolkit: c.toolkit, name: c.name, about: c.description, auth: c.auth, secret: c.secret || null, mode: mode(c.toolkit), own: own(c.toolkit), hubOnly: !!c.hubOnly, state: authState(c),
         actions: Object.keys(c.actions).map((s) => ({ slug: s, name: c.actions[s].name, tier: c.actions[s].tier })) }))
     };
   }
   function setMode(tk, m) {
     if (!BY_TOOLKIT.has(tk)) throw new Error("The Hub has no connector for " + tk + ".");
     if (m !== "hub" && m !== "composio") throw new Error("The switch is hub or composio.");
-    st.modes[tk] = m; save(); changed();
+    if (only(tk)) throw new Error(BY_TOOLKIT.get(tk).name + " only works through Atlas Hub."); st.modes[tk] = m; save(); changed();
   }
   function setBackup(on) { st.backup = !!on; save(); changed(); }
   // Paste-in secrets. Only these names, never read back out.

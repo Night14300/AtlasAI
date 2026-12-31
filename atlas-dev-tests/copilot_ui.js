@@ -103,7 +103,7 @@ let srv = null, out = "";
     hb = await req("GET", "/api/heartbeat");
     ok("'Back to every 30 minutes' resets it", Math.abs(hb.everyMinutes - 30) < 0.01, hb.everyMinutes);
     const sk = await pc.$$eval("#skGrid .sk-item", (x) => x.length);
-    ok("Skills and trust shows four skills with trust off", sk === 4 && /off/.test(await pc.$eval("#skTrust", (e) => e.textContent)), sk);
+    ok("Autonomy shows four skills, and the Trust list with a level for each kind (README 102)", sk === 4 && (await pc.$$eval("#trKinds .tr-row", (x) => x.length)) > 5 && !(await pc.$("#skTrust")), sk);
     await pc.click("#viewTabs button:has-text('Core')").catch(() => {});
     await req("POST", "/api/heartbeat", { action: "tick" });
     const pulse = await pc.waitForFunction(() => window.AtlasHolo && window.AtlasHolo.beating() && document.documentElement.dataset.beat, null, { timeout: 8000 }).then(() => true).catch(() => false);

@@ -42,7 +42,7 @@
         var row = el("div", "connRow hubRow"), info = el("div", "connInfo"), right = el("div", "connRight");
         info.appendChild(el("strong", null, s.name));
         info.appendChild(el("small", null, s.about));
-        info.appendChild(el("small", "connLegacy", v.backup ? "Runs through Composio for now (backup switch). Its own choice: " + (s.own === "hub" ? "Atlas Hub." : "Composio.") : s.mode === "hub" ? "Runs through Atlas Hub." : "Runs through Composio. Switch when it is signed in here."));
+        info.appendChild(el("small", "connLegacy", s.hubOnly ? "Only through Atlas Hub. Before signing in, switch on the Google Docs API in your Google Cloud project (README section 103)." : v.backup ? "Runs through Composio for now (backup switch). Its own choice: " + (s.own === "hub" ? "Atlas Hub." : "Composio.") : s.mode === "hub" ? "Runs through Atlas Hub." : "Runs through Composio. Switch when it is signed in here."));
         var det = el("details"), sum = el("summary", null, "What Atlas can do (" + s.actions.length + ")");
         det.appendChild(sum);
         s.actions.forEach(function (a) { det.appendChild(el("small", null, a.name + ": " + (TIER[a.tier] || a.tier))); });
@@ -66,7 +66,7 @@
         }));
         if (s.state !== "not connected") right.appendChild(btn("Sign out", function () { if (window.confirm("Sign " + s.name + " out of Atlas Hub? Atlas forgets its sign-in" + (s.auth === "google" ? " and asks Google to cancel it." : s.auth === "spotify" ? ". To cancel it at Spotify too, remove the app at spotify.com/account/apps." : "."))) post("/api/hub/disconnect", { toolkit: s.toolkit }, "Signing out..."); }));
         var sw = btn(s.own === "hub" ? "Use Composio" : "Use Atlas Hub", function () { post("/api/hub/mode", { toolkit: s.toolkit, mode: s.own === "hub" ? "composio" : "hub" }, "Switching..."); });
-        sw.disabled = !!v.backup; if (v.backup) sw.title = "Turn the Composio backup off first."; right.appendChild(sw);
+        sw.disabled = !!v.backup; if (v.backup) sw.title = "Turn the Composio backup off first."; if (!s.hubOnly) right.appendChild(sw);
         row.appendChild(info); row.appendChild(right); list.appendChild(row);
       });
       google.appendChild(el("p", "note", v.googleClient ? "Google client: saved. (Gmail and Calendar sign in with it. To replace it, paste new values.)" : "Gmail, Calendar and Maps need a Google Cloud project first (README section 87). Paste its OAuth client ID and secret here:"));

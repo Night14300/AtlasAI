@@ -32,3 +32,7 @@ __pycache__/
 # Atlas's code workspace (its own files, personal)
 /atlas-workspace/
 /atlas-dev-tests/sandbox-shots/
+
+# The Copilot phone app is built on this PC (phone-copilot/build.js)
+/atlas-control-center/desk/atlas-copilot.apk
+/phone-copilot/build/

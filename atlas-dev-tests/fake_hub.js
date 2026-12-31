@@ -11,6 +11,7 @@ const SPOTIFY_CLIENT = "0123456789abcdef0123456789abcdef";
 const GITHUB_TOKEN = "github_pat_11FAKEFAKE0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456";
 const SCOPES = {
   gmail: "https://www.googleapis.com/auth/gmail.modify",
+  docs: "https://www.googleapis.com/auth/documents",
   cal: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 };
 const b64url = (s) => Buffer.from(s, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -20,7 +21,7 @@ const iso = (dayK, h, m) => { const d = new Date(); const x = new Date(d.getFull
 function fresh() {
   return {
     sp: { playing: true, i: 0, vol: 40, premium: true, device: true, refresh: { "rt-sp-1": true }, access: {}, n: 1, scope: null },
-    log: [], sent: [], drafts: [], codeScope: null, refreshGood: { "rt-gmail": true, "rt-cal": true }, accessGood: { "at-gmail-1": "gmail", "at-cal-1": "cal" },
+    docs: { "1FakeDocumentIdForTests0001": { title: "Garden proposal", text: "Garden proposal\nThe garden will have three raised beds.\nThe total cost is 400 dollars.\n" } }, log: [], sent: [], drafts: [], codeScope: null, refreshGood: { "rt-gmail": true, "rt-cal": true, "rt-docs": true }, accessGood: { "at-gmail-1": "gmail", "at-cal-1": "cal", "at-docs-1": "docs" },
     tasks: [
       { id: "6Xq1", content: "Pay the made-up water bill", description: "", due: { date: iso(0, 0).slice(0, 10), string: "today", is_recurring: false }, priority: 3, project_id: "p1", labels: [], checked: false },
       { id: "6Xq2", content: "Return library books", description: "", due: { date: iso(-1, 0).slice(0, 10), string: "yesterday", is_recurring: false }, priority: 1, project_id: "p1", labels: [], checked: false },
@@ -127,6 +128,7 @@ function handle(req, res, body) {
     if (f.get("grant_type") === "authorization_code") {
       if (!f.get("code_verifier") || f.get("code_verifier").length < 43) return send(400, { error: "invalid_grant", error_description: "Missing code verifier." });
       if (f.get("code") === "code-gmail") return send(200, { access_token: "at-gmail-1", expires_in: 3599, refresh_token: "rt-gmail", scope: S.codeScope || SCOPES.gmail, token_type: "Bearer" });
+      if (f.get("code") === "code-docs") return send(200, { access_token: "at-docs-1", expires_in: 3599, refresh_token: "rt-docs", scope: S.codeScope || SCOPES.docs, token_type: "Bearer" });
       if (f.get("code") === "code-cal") return send(200, { access_token: "at-cal-1", expires_in: 3599, refresh_token: "rt-cal", scope: S.codeScope || SCOPES.cal, token_type: "Bearer" });
       return send(400, { error: "invalid_grant" });
     }
@@ -134,7 +136,7 @@ function handle(req, res, body) {
       const rt = f.get("refresh_token");
       if (!S.refreshGood[rt]) return send(400, { error: "invalid_grant", error_description: "Token has been expired or revoked." });
       const at = "at-" + (rt === "rt-gmail" ? "gmail" : "cal") + "-" + (++S.nextId);
-      S.accessGood[at] = rt === "rt-gmail" ? "gmail" : "cal";
+      S.accessGood[at] = rt === "rt-gmail" ? "gmail" : rt === "rt-docs" ? "docs" : "cal";
       return send(200, { access_token: at, expires_in: 3599, token_type: "Bearer" });
     }
     return send(400, { error: "unsupported_grant_type" });
@@ -165,6 +167,19 @@ function handle(req, res, body) {
     return err(404, "no such endpoint");
   }
 
+  if (host === "docs.googleapis.com") { // a document is its text, which starts at index 1, as at Google
+    if (S.accessGood[auth.replace(/^Bearer /, "")] !== "docs") return send(401, { error: { message: "Invalid Credentials" } });
+    const m = /^\/v1\/documents\/([\w-]+)(:batchUpdate)?$/.exec(p);
+    if (p === "/v1/documents" && req.method === "POST") { const id = "1NewDocumentIdForTests" + String(S.nextId++).padStart(4, "0"); S.docs[id] = { title: JSON.parse(body).title, text: "\n" }; return send(200, { documentId: id, title: S.docs[id].title }); }
+    const d = m && S.docs[m[1]]; if (!d) return send(404, { error: { message: "Requested entity was not found." } });
+    if (!m[2]) { let at = 1; const content = d.text.split(/(?<=\n)/).filter(Boolean).map((t) => { const e = { startIndex: at, endIndex: at + t.length, paragraph: { elements: [{ startIndex: at, endIndex: at + t.length, textRun: { content: t } }] } }; at += t.length; return e; }); return send(200, { documentId: m[1], title: d.title, tabs: [{ tabProperties: { tabId: "t.0" }, documentTab: { body: { content } } }] }); }
+    for (const r of JSON.parse(body).requests) {
+      if (r.insertText) { const i = r.insertText.location ? r.insertText.location.index - 1 : d.text.length - 1; if (i < 0 || i >= d.text.length) return send(400, { error: { message: "Invalid index" } }); d.text = d.text.slice(0, i) + r.insertText.text + d.text.slice(i); }
+      else if (r.deleteContentRange) { const g = r.deleteContentRange.range; if (g.startIndex < 1 || g.endIndex > d.text.length || g.endIndex <= g.startIndex) return send(400, { error: { message: "Invalid range" } }); d.text = d.text.slice(0, g.startIndex - 1) + d.text.slice(g.endIndex - 1); }
+      else return send(400, { error: { message: "Unknown request" } });
+    }
+    return send(200, { documentId: m[1], replies: [] });
+  }
   if (host === "gmail.googleapis.com" || host === "www.googleapis.com") {
     const tok = auth.replace(/^Bearer /, ""), who = S.accessGood[tok];
     if (!who) return err(401, "Request had invalid authentication credentials.");
