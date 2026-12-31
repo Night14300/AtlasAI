@@ -201,6 +201,7 @@ namespace AtlasDesk {
   }
 
   public static class Helper {
+    static Keys2 keysWindow; // kept here: a window nobody refers to is cleaned up within seconds, and its shortcut keys with it
     static readonly object gate = new object(); static StreamWriter o; static Form ui; static Pointer ptr;
     static readonly JavaScriptSerializer J = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 20 };
     static AutomationElement[] els = new AutomationElement[0]; static string[] names = new string[0]; static long elsOf = 0;
@@ -211,7 +212,7 @@ namespace AtlasDesk {
       o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); ManualResetEvent ready = new ManualResetEvent(false); bool k1 = false, k2 = false, k3 = false;
       Thread t = new Thread(delegate() {
         N.SetThreadDpiAwarenessContext(new IntPtr(-4)); ui = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None }; IntPtr x = ui.Handle; ptr = new Pointer(); x = ptr.Handle;
-        Keys2 k = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); k3 = k.Add(3, askKey ?? ""); ready.Set(); Application.Run();
+        Keys2 k = keysWindow = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); k3 = k.Add(3, askKey ?? ""); ready.Set(); Application.Run();
       }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); ready.WaitOne();
       Thread w = new Thread(delegate() {
         N.SetThreadDpiAwarenessContext(new IntPtr(-4)); StreamReader r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string line;

@@ -41,6 +41,7 @@ suite heartbeat      heartbeat_run.sh  240 ''
 suite ask-gate       gate_run.sh       180 ''
 suite trust          trust_run.sh      180 ''
 suite desk           desk_run.sh       200 ''
+suite deskkeys       keys_run.sh       70 "all passed"
 suite honesty        honesty_run.sh    180 ''
 suite safeguards     safeguards_run.sh 240 ''
 suite phone-dot      phone_dot_ui_run.sh 120 ''
