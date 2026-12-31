@@ -1737,3 +1737,16 @@ result and end up at a page for downloading their browser. Now:
  - With a braveKey or tavilyKey in config.json he uses that search first, so no search page is needed.
 Wikipedia is good for facts, not for news, prices or shops. Setting (atlas-settings.json, desk): searchBackup.
 NOT tested: research with a real search key.
+
+108. THE MICROPHONE KEY (2026-12-31)
+------------------------------------
+Press the Pause key (top right on most full-size keyboards), talk, and stop talking: Atlas does it. It works in every program while the
+Copilot is on, and Atlas's page doesn't have to be open.
+ - A beep and "Atlas is listening" on the small card mean the microphone is on. He sends it after a pause of about a second. Press the
+   key again to send sooner, or before you have said anything to switch it off. Cancel on the card, or ctrl+alt+F1, throws it away.
+ - It behaves like the Ask Atlas card (section 105): "this" is the window you were in, and the answer shows on a card. "Atlas, clip that"
+   and "open Blender" work too. Approvals still need a click.
+ - The microphone is on only between the key and the pause, 30 seconds at most. The sound is turned into words on this PC and thrown away.
+ - "Hey Atlas" still exists (section 27), but isn't needed for this. With both on, he may hear you twice, so switch it off.
+Setting (atlas-settings.json, desk): micKey. Pause and scrolllock may be used alone; other keys need ctrl, alt or shift.
+It uses the microphone chosen in Windows (Settings, System, Sound, Input). NOT tested: your own voice and room, and music playing.

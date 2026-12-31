@@ -176,6 +176,7 @@ const DEFAULTS = {
   // The Copilot (desk/, README 103): Atlas on the screen. It is switched on in the Copilot tab, not here.
   desk: {
     // Shortcut keys: ctrl, alt, shift plus a letter, digit or F1-F12. After changing one, switch the Copilot off and on.
+    micKey: "pause",              // the microphone: press, talk, pause (pause and scrolllock may be used alone, other keys not)
     askKey: "ctrl+alt+f10",       // a card to ask Atlas something from anywhere
     lookKey: "ctrl+alt+f11",      // "look at this window"
     stopKey: "ctrl+alt+f1",       // stops him from anywhere

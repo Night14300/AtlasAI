@@ -2,4 +2,4 @@
 # Atlas ends. All of its code is helper.cs next to this file.
 $ErrorActionPreference = "Stop"
 Add-Type -Path (Join-Path $PSScriptRoot "helper.cs") -ReferencedAssemblies System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase, System.Web.Extensions
-[AtlasDesk.Helper]::Run([string]$args[0], [string]$args[1], [string]$args[2])
+[AtlasDesk.Helper]::Run([string]$args[0], [string]$args[1], [string]$args[2], [string]$args[3])

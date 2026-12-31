@@ -11,6 +11,8 @@ const WANTS = new RegExp("^[\\s\"']*(?:(?:hey|hi|ok|okay|yo)[\\s,]+)?(?:atlas[\\
 const wants = (t) => { t = String(t || "").trim(); return t.length < 90 && WANTS.test(t); };
 const LINES = ["Clipped. That one's going in the highlight reel.", "Clipped. The replay judges are speechless.", "Got it. Chat would be losing its mind right now.", "Clipped, and nobody can say it didn't happen.",
   "Clipped. Instant classic.", "Got it. History will thank us.", "Clipped. I'd watch that again.", "Clipped. Evidence secured."];
+// What the hearing makes of it when it is said: "Alice, click that", "Atlas, clip back".
+const HEARD = /^[\s"'.,!?-]*(?:(?:hey|hay|hi|okay|ok|yo)[\s,.!?-]+)?(?:atlas|atlass|atlus|adlas|alas|alice|at\s+las[st]?)[\s,.!?:;-]+(?:(?:clip|click|clipped)\s+(?:that|this|it|dat)|clip ?back)[\s.!?]*$/i, meant = (t) => (HEARD.test(String(t || "").slice(0, 80)) ? "Atlas, clip that." : t);
 let last = -1; const line = () => { let i; do i = Math.floor(Math.random() * LINES.length); while (i === last); last = i; return LINES[i]; };
 
 let busy = null; // the phone and the PC may both hear it: that is one clip
@@ -28,4 +30,4 @@ function take(s) {
   });
   busy = { at: Date.now(), p }; p.catch(() => { busy = null; }); return p;
 }
-module.exports = { wants, take, line };
+module.exports = { meant, wants, take, line };

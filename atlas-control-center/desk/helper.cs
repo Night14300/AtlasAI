@@ -191,12 +191,65 @@ namespace AtlasDesk {
       N.SetForegroundWindow(box.Handle); box.Activate(); box.t.Focus(); box.t.SelectionStart = box.t.TextLength;
     }
   }
+  // The microphone key: press, talk, and it is sent when the person pauses (or presses again). The microphone is open only in between, and
+  // the sound goes to Atlas's own hearing on this PC, never to a file.
+  static class Mic {
+    [StructLayout(LayoutKind.Sequential, Pack = 2)] struct FMT { public short tag, ch; public int rate, bytes; public short align, bits, extra; }
+    [StructLayout(LayoutKind.Sequential)] struct HDR { public IntPtr data; public int len, got; public IntPtr user; public int flags, loops; public IntPtr next, res; }
+    [DllImport("winmm.dll")] static extern int waveInOpen(out IntPtr h, int dev, ref FMT f, IntPtr cb, IntPtr inst, int flags);
+    [DllImport("winmm.dll")] static extern int waveInPrepareHeader(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveInAddBuffer(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveInUnprepareHeader(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveInStart(IntPtr h); [DllImport("winmm.dll")] static extern int waveInReset(IntPtr h); [DllImport("winmm.dll")] static extern int waveInClose(IntPtr h);
+    const int RATE = 16000, N1 = 1600; // pieces of a tenth of a second
+    static int on; static volatile int want; // want: 1 = that's all, send it; 2 = never mind
+    public static void Toggle() { if (Interlocked.CompareExchange(ref on, 1, 0) == 1) { want = 1; return; } want = 0; Thread t = new Thread(Run) { IsBackground = true }; t.Start(); }
+    public static void Cancel() { want = 2; }
+    static void Tell(string state, params object[] kv) { Dictionary<string, object> d = new Dictionary<string, object> { { "event", "mic" }, { "state", state } }; for (int i = 0; i + 1 < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; Helper.Say(d); }
+    static void Beep(int a, int b) { if (Environment.GetEnvironmentVariable("ATLAS_DESK_MIC_FILE") != null) return; try { Console.Beep(a, 60); Console.Beep(b, 70); } catch (Exception) { } }
+    static void Run() {
+      List<short[]> all = new List<short[]>(); bool spoke = false; string why = ""; long front = N.GetForegroundWindow().ToInt64();
+      try {
+        Beep(660, 880); Tell("on"); double noise = -1, top = 0; int talked = 0, loud = 0, quiet = 0, first = 0;
+        foreach (short[] p in Pieces()) {
+          all.Add(p); double s = 0; foreach (short v in p) s += (double)v * v; double r = Math.Sqrt(s / p.Length) / 32768; top = Math.Max(top, r);
+          if (noise < 0) noise = Math.Min(r, 0.01); bool talk = r > Math.Max(0.0012, noise * 3.5); if (talk) talked++; // many microphones are faint: speech is what stands out from the room if (!talk) noise = noise * 0.9 + r * 0.1;
+          if (!spoke) { loud = talk ? loud + 1 : 0; if (loud >= 2) { spoke = true; first = Math.Max(0, all.Count - 6); quiet = 0; } } else quiet = talk ? 0 : quiet + 1;
+          if (want == 2) { why = "cancelled"; break; } if (want == 1) { if (!spoke && top < 0.0012) why = "cancelled"; break; }
+          if (spoke && quiet >= 13) { if (talked >= 4) break; spoke = false; talked = loud = 0; } /* a click or a cough isn't speech */ if (!spoke && all.Count >= 80) { why = "nothing"; break; } if (all.Count >= 300) break; // a pause, 8 s of silence, 30 s at most
+        }
+        if (why == "") Tell("done", "wav", Wav(all, first), "h", front); else Tell(why, "level", Math.Round(top, 4));
+      } catch (Exception e) { Tell("error", "text", e.Message); }
+      Interlocked.Exchange(ref on, 0); Beep(880, 660);
+    }
+    static string Wav(List<short[]> all, int first) { // brought to a normal loudness: this way in has no automatic volume
+      int n = 0, peak = 1; for (int i = first; i < all.Count; i++) { n += all[i].Length; foreach (short v in all[i]) peak = Math.Max(peak, Math.Abs((int)v)); } double gain = Math.Min(80, 23000.0 / peak);
+      MemoryStream m = new MemoryStream(); BinaryWriter w = new BinaryWriter(m); w.Write(0x46464952); w.Write(36 + n * 2); w.Write(0x45564157); w.Write(0x20746D66); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(RATE); w.Write(RATE * 2); w.Write((short)2); w.Write((short)16); w.Write(0x61746164); w.Write(n * 2);
+      for (int i = first; i < all.Count; i++) foreach (short v in all[i]) w.Write((short)(v * gain)); w.Flush(); return Convert.ToBase64String(m.ToArray());
+    }
+    static IEnumerable<short[]> Pieces() {
+      string file = Environment.GetEnvironmentVariable("ATLAS_DESK_MIC_FILE"); // tests: a sound file instead of the microphone
+      if (file != null) { byte[] b = File.ReadAllBytes(file); for (int at = 44; ; at += N1 * 2) { short[] p = new short[N1]; if (at < b.Length) Buffer.BlockCopy(b, at, p, 0, Math.Min(N1 * 2, b.Length - at)); Thread.Sleep(100); yield return p; } }
+      FMT f = new FMT { tag = 1, ch = 1, rate = RATE, bytes = RATE * 2, align = 2, bits = 16 }; IntPtr h; int size = Marshal.SizeOf(typeof(HDR));
+      using (AutoResetEvent ev = new AutoResetEvent(false)) {
+        int bad = waveInOpen(out h, -1, ref f, ev.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, 0x50000); if (bad != 0) throw new Exception(bad == 2 || bad == 6 ? "Windows has no microphone for me." : "The microphone didn't open (Windows error " + bad + ").");
+        IntPtr[] hs = new IntPtr[6]; try {
+          for (int i = 0; i < hs.Length; i++) { hs[i] = Marshal.AllocHGlobal(size); Marshal.StructureToPtr(new HDR { data = Marshal.AllocHGlobal(N1 * 2), len = N1 * 2 }, hs[i], false); waveInPrepareHeader(h, hs[i], size); waveInAddBuffer(h, hs[i], size); }
+          if (waveInStart(h) != 0) throw new Exception("The microphone didn't start.");
+          for (int i = 0; ; i = (i + 1) % hs.Length) {
+            HDR x; for (int k = 0; ((x = (HDR)Marshal.PtrToStructure(hs[i], typeof(HDR))).flags & 1) == 0; k++) { if (k > 30) throw new Exception("The microphone gives no sound."); ev.WaitOne(100); }
+            short[] p = new short[N1]; Marshal.Copy(x.data, p, 0, Math.Min(N1, x.got / 2)); waveInUnprepareHeader(h, hs[i], size); x.flags = 0; x.got = 0; Marshal.StructureToPtr(x, hs[i], false); waveInPrepareHeader(h, hs[i], size); waveInAddBuffer(h, hs[i], size); yield return p;
+          }
+        } finally { waveInReset(h); foreach (IntPtr q in hs) if (q != IntPtr.Zero) { waveInUnprepareHeader(h, q, size); Marshal.FreeHGlobal(((HDR)Marshal.PtrToStructure(q, typeof(HDR))).data); Marshal.FreeHGlobal(q); } waveInClose(h); }
+      }
+    }
+  }
   class Keys2 : NativeWindow { // the shortcut keys
     public Keys2() { CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && m.WParam.ToInt32() == 3) AskBox.Open(); else if (m.Msg == 0x312) Helper.Say(new Dictionary<string, object> { { "event", m.WParam.ToInt32() == 1 ? "stop" : "look" } }); base.WndProc(ref m); }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && m.WParam.ToInt32() == 3) AskBox.Open(); else if (m.Msg == 0x312 && m.WParam.ToInt32() == 4) Mic.Toggle(); else if (m.Msg == 0x312) Helper.Say(new Dictionary<string, object> { { "event", m.WParam.ToInt32() == 1 ? "stop" : "look" } }); base.WndProc(ref m); }
     public bool Add(int id, string combo) {
-      uint mod = 0x4000; uint vk = 0; foreach (string p in combo.ToLowerInvariant().Split('+')) { string k = p.Trim(); if (k == "ctrl") mod |= 2; else if (k == "alt") mod |= 1; else if (k == "shift") mod |= 4; else if (k.Length == 1) vk = (uint)char.ToUpperInvariant(k[0]); else { int n; if (k.Length > 1 && k[0] == 'f' && int.TryParse(k.Substring(1), out n) && n >= 1 && n <= 12) vk = (uint)(0x6F + n); } }
-      return vk != 0 && (mod & 7) != 0 && N.RegisterHotKey(Handle, id, mod, vk);
+      uint mod = 0x4000; uint vk = 0; bool alone = false; /* keys nobody types with may be used by themselves */ foreach (string p in combo.ToLowerInvariant().Split('+')) { string k = p.Trim(); if (k == "ctrl") mod |= 2; else if (k == "alt") mod |= 1; else if (k == "shift") mod |= 4; else if (k.Length == 1) vk = (uint)char.ToUpperInvariant(k[0]); else if (k == "pause") { vk = 0x13; alone = true; } else if (k == "scrolllock") { vk = 0x91; alone = true; } else { int n; if (k.Length > 1 && k[0] == 'f' && int.TryParse(k.Substring(1), out n) && n >= 1 && n <= 12) vk = (uint)(0x6F + n); } }
+      return vk != 0 && (alone || (mod & 7) != 0) && N.RegisterHotKey(Handle, id, mod, vk);
     }
   }
 
@@ -208,15 +261,15 @@ namespace AtlasDesk {
     static uint ownInput = 0; // when this program itself last used the real mouse or keyboard
     public static void Say(object x) { lock (gate) { o.WriteLine(J.Serialize(x)); o.Flush(); } }
 
-    public static void Run(string stopKey, string lookKey, string askKey) {
-      o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); ManualResetEvent ready = new ManualResetEvent(false); bool k1 = false, k2 = false, k3 = false;
+    public static void Run(string stopKey, string lookKey, string askKey, string micKey) {
+      o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); ManualResetEvent ready = new ManualResetEvent(false); bool k1 = false, k2 = false, k3 = false, k4 = false;
       Thread t = new Thread(delegate() {
         N.SetThreadDpiAwarenessContext(new IntPtr(-4)); ui = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None }; IntPtr x = ui.Handle; ptr = new Pointer(); x = ptr.Handle;
-        Keys2 k = keysWindow = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); k3 = k.Add(3, askKey ?? ""); ready.Set(); Application.Run();
+        Keys2 k = keysWindow = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); k3 = k.Add(3, askKey ?? ""); k4 = k.Add(4, micKey ?? ""); ready.Set(); Application.Run();
       }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); ready.WaitOne();
       Thread w = new Thread(delegate() {
         N.SetThreadDpiAwarenessContext(new IntPtr(-4)); StreamReader r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string line;
-        Say(new Dictionary<string, object> { { "event", "ready" }, { "stopKey", k1 }, { "lookKey", k2 }, { "askKey", k3 } });
+        Say(new Dictionary<string, object> { { "event", "ready" }, { "stopKey", k1 }, { "lookKey", k2 }, { "askKey", k3 }, { "micKey", k4 } });
         while ((line = r.ReadLine()) != null) {
           if (line.Trim().Length == 0) continue; Dictionary<string, object> q = null, a;
           try { q = J.Deserialize<Dictionary<string, object>>(line); a = Do(q); a["ok"] = !a.ContainsKey("error"); }
@@ -238,6 +291,7 @@ namespace AtlasDesk {
       switch (S(q, "cmd")) {
         case "windows": return R("windows", Windows());
         case "shot": return Shot(h, (int)Math.Max(320, I(q, "width")), B(q, "sig"));
+        case "mic": if (B(q, "cancel")) Mic.Cancel(); else Mic.Toggle(); return R();
         case "askbox": ui.BeginInvoke(new MethodInvoker(delegate { AskBox.Open(); })); return R();
         case "card": { Dictionary<string, object> w = Sub(q, "watch"), a = Sub(q, "ask"), pos = Sub(q, "at"); bool up = false; ui.Invoke(new MethodInvoker(delegate { Card.Set(w, a, pos); up = Card.Watch != null && N.IsWindowVisible(Card.Watch.Handle); })); return up || w == null ? R() : R("error", "The card couldn't be shown."); }
         case "items": return Items(h, (int)I(q, "max"));

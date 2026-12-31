@@ -48,13 +48,13 @@ function pickApp(list, name) {
 
 module.exports = function createWindows(o) {
   // o.settings() -> the desk settings; o.onKey("stop"|"look"); o.log(text)
-  let proc = null, buf = "", n = 0, starting = null, apps = null; const wait = new Map(), keys = { stop: false, look: false, ask: false };
+  let proc = null, buf = "", n = 0, starting = null, apps = null; const wait = new Map(), keys = { stop: false, look: false, ask: false, mic: false };
   function start() {
     if (starting) return starting;
     starting = new Promise((resolve, reject) => {
       const fake = process.env.ATLAS_DESK_HELPER, s = o.settings();
       proc = fake ? spawn(process.execPath, [fake], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
-        : spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "helper.ps1"), s.stopKey || "", s.lookKey || "", s.askKey || ""], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+        : spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "helper.ps1"), s.stopKey || "", s.lookKey || "", s.askKey || "", s.micKey || ""], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       const me = proc; let err = ""; const timer = setTimeout(() => { reject(new Error("The Windows helper didn't start.")); try { me.kill(); } catch (e) { /* gone */ } }, 30000);
       if (proc.stderr) proc.stderr.on("data", (d) => { err = (err + d).slice(-600); });
       proc.stdin.on("error", () => {}); proc.stdout.setEncoding("utf8"); buf = "";
@@ -62,7 +62,7 @@ module.exports = function createWindows(o) {
         buf += d; let i;
         while ((i = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1); let j; try { j = JSON.parse(line); } catch (e) { continue; }
-          if (j.event === "ready") { clearTimeout(timer); keys.stop = !!j.stopKey; keys.look = !!j.lookKey; keys.ask = !!j.askKey; if (o.onKey) o.onKey("ready", j); resolve(); }
+          if (j.event === "ready") { clearTimeout(timer); keys.stop = !!j.stopKey; keys.look = !!j.lookKey; keys.ask = !!j.askKey; keys.mic = !!j.micKey; if (o.onKey) o.onKey("ready", j); resolve(); }
           else if (j.event) { if (o.onKey) o.onKey(j.event, j); } else { const w = wait.get(j.id); if (w) { wait.delete(j.id); clearTimeout(w.timer); w.done(j); } }
         }
       });
