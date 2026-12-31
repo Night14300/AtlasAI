@@ -1696,8 +1696,8 @@ programs, several screens, and whether every browser's private windows are recog
 ----------------------------------------------------------------
 While the Copilot is on, these keys work in every program:
    ctrl+alt+F10   Ask Atlas: a card to type what he should do
-   ctrl+alt+F11   look at the window in front
-   ctrl+alt+F1    stop
+   ctrl+alt+F11   look at the window in front; what he sees shows in a card, and in the chat
+   ctrl+alt+F1    stop: his answer, the job, or the watching, whichever is going on. A card says what was stopped
  - The old keys (ctrl+alt+x and ctrl+alt+l) are used by Illustrator and other programs, so they are gone. The new ones were free in
    Windows on this PC and aren't in the standard shortcut lists of Illustrator, VS Code, Blender and Android Studio.
  - In the card: Enter sends, Shift+Enter makes a new line, Esc closes and keeps what you typed. It takes the keyboard, because you

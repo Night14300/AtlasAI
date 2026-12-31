@@ -24,7 +24,7 @@ module.exports = function createDesk(o) {
   try { st = Object.assign(st, JSON.parse(fs.readFileSync(file, "utf8"))); if (!Array.isArray(st.jobs)) st.jobs = []; if (st.on !== true) st.on = false; } catch (e) { /* first run: off */ }
   const save = () => { try { fs.writeFileSync(file + ".tmp", JSON.stringify({ on: st.on, watch: !!st.watch, ideas: st.ideas, cardAt: st.cardAt, jobs: st.jobs.slice(-20).map((j) => Object.assign({}, j, { win: undefined, notes: undefined, before: undefined, undo: undefined })) })); fs.renameSync(file + ".tmp", file); } catch (e) { console.warn("Could not save desk.json: " + e.message); } };
   let looking = "", job = null, asking = null, planning = false; const S = () => o.settings() || {};
-  const win = createWindows({ settings: S, log: o.log, onKey: (k, x) => { if (k === "ready") sent = ""; else if (k === "request") request(x.text, x.h); else if (k === "watch") { if (asked) o.stopAsk(); else if (job) stop("the card on the screen"); else if (st.on) watch.set(!st.watch); } else if (k === "answer") fromCard(x); else if (k === "moved") { st.cardAt = { x: x.x | 0, y: x.y | 0 }; save(); } else if (k === "stop") stop("the shortcut key"); else if (k === "look" && st.on && !job) lookAndTell().catch((e) => o.addMessage("event", "Copilot: " + e.message)); } });
+  const win = createWindows({ settings: S, log: o.log, onKey: (k, x) => { if (k === "ready") sent = ""; else if (k === "request") request(x.text, x.h); else if (k === "watch") { if (asked) quit(); else if (job) stop("the card on the screen"); else if (st.on) watch.set(!st.watch); } else if (k === "answer") fromCard(x); else if (k === "moved") { st.cardAt = { x: x.x | 0, y: x.y | 0 }; save(); } else if (k === "stop") stopKey(); else if (k === "look") lookKey(); } });
   const web = createChrome({ profile: o.profileDir, log: o.log });
   const phone = createPhone({ file: path.join(o.dataDir, "desk-phone.json"), on: () => st.on, log: o.log, changed: () => push(), onStop: () => stop("the phone") });
   // A restart ends whatever was waiting or running; it is never picked up again.
@@ -49,6 +49,17 @@ module.exports = function createDesk(o) {
   function fromCard(x) { const s = cardState().ask; if (!s || s.id !== x.of) return; if (said && s.id === said.id) { said = null; push(); if (x.yes === true) win.ask("askbox"); return; }
     if (s.id === extra) { extra = ""; return follow(s, x.yes === true ? s.yes : s.no); } o.answer(s.id, x.yes === true ? s.yes : s.no); }
   async function follow(s, choice) { asked = s.head; push(); let r = null; try { r = await o.answerOn(s.id, choice, from); } catch (e) { r = { text: "That didn't work: " + e.message }; } asked = ""; if (!r) return push(); extra = (r.pings || [])[0] || ""; show(s.head, r.text); }
+  // The look and stop keys answer on the screen, where the person is: a key that seems to do nothing looks broken.
+  let looks = 0; const quit = () => { if (looks) { looks = 0; asked = ""; show("Look at this window", STOPPED); } else o.stopAsk(); };
+  function stopKey() {
+    if (asked) return quit(); if (job) return stop("the shortcut key");
+    if (st.on && st.watch) { watch.set(false); return show("Stop", "I've stopped watching. Press Start on the small card when you want me back."); } if (st.on) show("Stop", "Nothing was running.");
+  }
+  async function lookKey() {
+    if (!st.on) return; if (asked || job) return show("Look at this window", "I'm still busy with something. Try again in a moment."); const me = (looks = Date.now()); asked = "Looking at this window"; said = null; push(); let text;
+    try { const f = await win.ask("idle", {}, 5000), w = (await win.list()).find((x) => x.h === f.front); text = (await lookAndTell({ h: w && !/own page/.test(offLimits(w)) ? w.h : undefined })).text; } catch (e) { text = e.message; } // the window in front, never the one behind an off-limits one
+    if (looks !== me) return; looks = 0; asked = ""; show("Look at this window", text);
+  }
   // Typed into the "Ask Atlas" card: an ordinary chat message, and what comes back shows as a card too.
   async function request(text, h) {
     text = String(text || "").trim().slice(0, 4000); if (!text || !st.on) return; if (asked) return show(text, "I'm still on your last question. Ask me again in a moment."); asked = text; said = null; push(); let r;
