@@ -1639,7 +1639,7 @@ How it works
  - He shows numbered steps with the exact words he will type. Approve, change the steps, or Not now. One yes covers the list.
  - A step that would send, buy, delete, post or install asks again when he gets there. So does anything that needs your real
    mouse or keyboard, and any text he looked up before it goes into a document.
- - Stop: the button, or ctrl+alt+x. Look at the window in front: ctrl+alt+l. He pauses while you use the same window.
+ - Stop: the button, or ctrl+alt+F1. Look at the window in front: ctrl+alt+F11. Ask him something: ctrl+alt+F10 (section 105). He pauses while you use the same window.
  - Undo in the Copilot tab, where it is possible (document changes, text typed into a program).
  - He looks when you ask, during a job you approved, and while watching is on (section 104). Pictures are read by the model on this PC and never saved.
 
@@ -1663,7 +1663,7 @@ Never, whatever the plan says
    administrator, Atlas's own pages, and addresses inside your home network.
  - Text on a page or in a document can't add a step. The list you approved is the list he follows.
 
-Settings (atlas-settings.json, desk): stopKey, lookKey, maxSteps (12), maxMinutes (20), pauseMs (500), searchUrl.
+Settings (atlas-settings.json, desk): stopKey, lookKey, askKey, maxSteps (12), maxMinutes (20), pauseMs (500), searchUrl.
 Building the phone app again: node phone-copilot/build.js (needs the Android SDK and Java). The key that signs it is made in
 %LOCALAPPDATA%\AtlasDesk; keep it, or the phone will want the app removed before an update.
 
@@ -1691,3 +1691,38 @@ Switching the Copilot on now also lets Atlas watch while you work, and suggest s
 Settings (atlas-settings.json, desk): watchSeconds, watchPauseMs, suggestSeconds, deniedMinutes.
 Tested with made-up windows and the real model. NOT tested: whole days of real work, how often he interrupts, games and full-screen
 programs, several screens, and whether every browser's private windows are recognized (Edge says InPrivate in its title; Chrome doesn't always).
+
+105. ASK ATLAS FROM ANYWHERE, AND NEW SHORTCUT KEYS (2026-12-30)
+----------------------------------------------------------------
+While the Copilot is on, these keys work in every program:
+   ctrl+alt+F10   Ask Atlas: a card to type what he should do
+   ctrl+alt+F11   look at the window in front
+   ctrl+alt+F1    stop
+ - The old keys (ctrl+alt+x and ctrl+alt+l) are used by Illustrator and other programs, so they are gone. The new ones were free in
+   Windows on this PC and aren't in the standard shortcut lists of Illustrator, VS Code, Blender and Android Studio.
+ - In the card: Enter sends, Shift+Enter makes a new line, Esc closes and keeps what you typed. It takes the keyboard, because you
+   called it, and gives it back to the program you were in.
+ - What you type is an ordinary chat message, so he can use all his tools, and it is in the chat afterwards. He is told which program
+   was in front, so "this" means that window. Its title is not passed on.
+ - The answer shows in a card at the bottom right, with Ask more and Close; it goes away after 5 minutes. A job on the screen comes back
+   as a plan with Approve and Not now. Other things that need your yes show there too. While he works on it, the small card has Stop.
+Change the keys in atlas-settings.json, desk: askKey, lookKey, stopKey (ctrl, alt, shift plus a letter, digit or F1 to F12), then switch
+the Copilot off and on. If another program holds a key, the Copilot tab says so for the stop key.
+NOT tested: other programs' own shortcuts beyond the ones named above, and full-screen games.
+
+106. OPENING PROGRAMS, AND "ATLAS, CLIP THAT." (2026-12-30)
+-----------------------------------------------------------
+Both work in chat, by voice, from the phone and in the Ask Atlas card. The Copilot doesn't have to be on.
+Programs
+ - "Open Fusion 360", "fire up Blender and Spotify". He finds it in your Start menu; of two versions he takes the newest, unless you
+   name one ("Illustrator 2026"). He starts it at once, without an approval card, and doesn't check that it finished loading.
+ - Not opened: terminals, Windows settings, installers, password managers and the like (the list in section 103).
+"Atlas, clip that."
+ - Takes a full-size picture of the screen you are using, with a shutter sound and a small "Clipped." note. "Clip this", "take a
+   screenshot" and "screenshot" work too. No model is needed, so it is quick, and it works while he is answering something else.
+ - By voice, turn on "Hey Atlas" (section 27). For this one phrase you can leave out the "Hey". Atlas's page must be open to hear you.
+ - The picture is saved in the folder "Atlas Clips" in your user folder (C:\Users\<you>\Atlas Clips), put on the clipboard (replacing what
+   was there), and shown small in the chat. Not in Pictures, because OneDrive may copy that folder to the internet.
+ - He never takes one by himself, and a clip isn't shown to a model. Everything on that screen is in it, so look before you share one.
+Settings (atlas-settings.json, desk): clipFolder, clipCopy, clipSound.
+NOT tested: your own voice and microphone, full-screen games (some give a black picture), several screens, starting Steam games.

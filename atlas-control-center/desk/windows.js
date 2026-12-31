@@ -34,15 +34,27 @@ function offLimits(w, url) {
 }
 function parse(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : "https://" + u); } catch (e) { return null; } }
 
+// The program meant by "Fusion360", "vs code" or "illustrator": every word must be in its name (or its id: Fusion's says Fusion360). The
+// closest name wins, and of two versions the newest.
+const plain = (s) => String(s || "").toLowerCase().replace(/three[- ]sixty/g, "360").replace(/\bvs ?code\b/g, "visual studio code").replace(/([a-z])(\d)/g, "$1 $2").replace(/[^a-z0-9]+/g, " ").trim();
+function pickApp(list, name) {
+  const w = plain(name).replace(/\b(the|my|app|program|application|please)\b/g, " ").trim().split(/\s+/).filter(Boolean), want = w.join(" "), one = w.join(""); if (one.length < 2) return null;
+  const rate = (a) => {
+    const n = plain(a.name), id = plain(String(a.id).split("\\").pop().replace(/\.exe$/i, "")), has = (t, soft) => { const k = t.split(" "); return w.every((x) => k.includes(x) || (soft && x.length > 3 && k.some((y) => y.startsWith(x)))); };
+    return n === want || n.replace(/ /g, "") === one ? 6 : n.replace(/( \d+)+$/, "") === want ? 5 : has(n) ? 4 : has(n + " " + id) ? 3 : n.replace(/ /g, "").includes(one) && one.length > 3 ? 2 : has(n, true) ? 1 : 0;
+  }, v = (a) => Number((a.name.match(/\d+(?:\.\d+)?/g) || []).pop() || 0);
+  return list.map((a) => [rate(a), a]).filter((x) => x[0]).sort((x, y) => y[0] - x[0] || (plain(x[1].name).replace(/ \d+/g, "") === plain(y[1].name).replace(/ \d+/g, "") ? v(y[1]) - v(x[1]) : x[1].name.length - y[1].name.length)).map((x) => x[1])[0] || null;
+}
+
 module.exports = function createWindows(o) {
   // o.settings() -> the desk settings; o.onKey("stop"|"look"); o.log(text)
-  let proc = null, buf = "", n = 0, starting = null, apps = null; const wait = new Map(), keys = { stop: false, look: false };
+  let proc = null, buf = "", n = 0, starting = null, apps = null; const wait = new Map(), keys = { stop: false, look: false, ask: false };
   function start() {
     if (starting) return starting;
     starting = new Promise((resolve, reject) => {
       const fake = process.env.ATLAS_DESK_HELPER, s = o.settings();
       proc = fake ? spawn(process.execPath, [fake], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
-        : spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "helper.ps1"), s.stopKey || "", s.lookKey || ""], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+        : spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "helper.ps1"), s.stopKey || "", s.lookKey || "", s.askKey || ""], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       const me = proc; let err = ""; const timer = setTimeout(() => { reject(new Error("The Windows helper didn't start.")); try { me.kill(); } catch (e) { /* gone */ } }, 30000);
       if (proc.stderr) proc.stderr.on("data", (d) => { err = (err + d).slice(-600); });
       proc.stdin.on("error", () => {}); proc.stdout.setEncoding("utf8"); buf = "";
@@ -50,7 +62,7 @@ module.exports = function createWindows(o) {
         buf += d; let i;
         while ((i = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1); let j; try { j = JSON.parse(line); } catch (e) { continue; }
-          if (j.event === "ready") { clearTimeout(timer); keys.stop = !!j.stopKey; keys.look = !!j.lookKey; if (o.onKey) o.onKey("ready", j); resolve(); }
+          if (j.event === "ready") { clearTimeout(timer); keys.stop = !!j.stopKey; keys.look = !!j.lookKey; keys.ask = !!j.askKey; if (o.onKey) o.onKey("ready", j); resolve(); }
           else if (j.event) { if (o.onKey) o.onKey(j.event, j); } else { const w = wait.get(j.id); if (w) { wait.delete(j.id); clearTimeout(w.timer); w.done(j); } }
         }
       });
@@ -72,16 +84,18 @@ module.exports = function createWindows(o) {
     if (apps && Date.now() - apps.at < 600000) return Promise.resolve(apps.list);
     return new Promise((resolve) => execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress"], { windowsHide: true, timeout: 30000, maxBuffer: 4e6 }, (e, out) => { let l = []; try { l = [].concat(JSON.parse(out)).map((x) => ({ name: x.Name, id: x.AppID })); } catch (x) { /* none */ } if (l.length) apps = { at: Date.now(), list: l }; resolve(l); }));
   }
+  async function findApp(name) { const hit = pickApp((await startApps()).filter((a) => a.id && !APP_BLOCK.test(a.name) && !/^https?:|\.(bat|cmd|ps1|vbs|msc|chm|url|html?|txt)$/i.test(a.id)), name); if (!hit) throw new Error("There is no program called \"" + name + "\" that Atlas may open."); return hit; }
+  const start1 = async (hit) => { if (process.env.ATLAS_DESK_HELPER) await must("launch", { app: hit.id }); else spawn("explorer.exe", ["shell:AppsFolder\\" + hit.id], { stdio: "ignore", detached: true, windowsHide: false }).unref(); };
+  // Asked for in chat: it is started and that's it. Big programs take half a minute to show a window, so nobody waits for one.
+  async function launch(name) { const hit = await findApp(name); await start1(hit); return hit.name; }
   async function openApp(name) {
-    const l = (await startApps()).filter((a) => a.id && !APP_BLOCK.test(a.name) && !/^https?:|\.(bat|cmd|ps1|vbs|msc|chm|url|html?|txt)$/i.test(a.id));
-    const want = String(name).toLowerCase().trim(), hit = l.find((a) => a.name.toLowerCase() === want) || l.find((a) => a.name.toLowerCase().startsWith(want)) || l.find((a) => a.name.toLowerCase().includes(want));
-    if (!hit) throw new Error("There is no program called \"" + name + "\" that Atlas may open.");
+    const hit = await findApp(name);
     const before = new Set((await list()).map((w) => w.h));
-    if (process.env.ATLAS_DESK_HELPER) await must("launch", { app: hit.id }); else spawn("explorer.exe", ["shell:AppsFolder\\" + hit.id], { stdio: "ignore", detached: true, windowsHide: false }).unref();
+    await start1(hit);
     for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 350)); const w = (await list()).find((x) => !before.has(x.h) && !x.min); if (w) { await new Promise((r) => setTimeout(r, 700)); return { app: hit.name, win: w }; } }
     const words = hit.name.toLowerCase().split(/\s+/).filter((x) => x.length > 3), w = (await list()).find((x) => words.some((y) => (x.title + " " + x.proc).toLowerCase().includes(y))); // it was open already
     if (w) { await ask("front", { h: w.h }); return { app: hit.name, win: w }; } throw new Error(hit.name + " didn't open a window.");
   }
-  return { ask, must, list, current, startApps, openApp, start, keys: () => Object.assign({ running: !!proc }, keys), stop() { if (proc) { try { proc.stdin.end(); } catch (e) { /* gone */ } const p = proc; setTimeout(() => { try { p.kill(); } catch (e) { /* gone */ } }, 1500).unref(); proc = null; starting = null; } } };
+  return { ask, must, list, current, startApps, openApp, launch, start, keys: () => Object.assign({ running: !!proc }, keys), stop() { if (proc) { try { proc.stdin.end(); } catch (e) { /* gone */ } const p = proc; setTimeout(() => { try { p.kill(); } catch (e) { /* gone */ } }, 1500).unref(); proc = null; starting = null; } } };
 };
-Object.assign(module.exports, { APP_BLOCK, offLimits, privateHost, MONEY, BROWSER, parse });
+Object.assign(module.exports, { pickApp, APP_BLOCK, offLimits, privateHost, MONEY, BROWSER, parse });

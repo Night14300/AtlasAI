@@ -175,8 +175,13 @@ const DEFAULTS = {
   // Atlas speaking on a Cast speaker at home (speaker.js + cast.js, README 85). Pick the speaker in the Home panel.
   // The Copilot (desk/, README 103): Atlas on the screen. It is switched on in the Copilot tab, not here.
   desk: {
-    stopKey: "ctrl+alt+x",        // stops him from anywhere (after changing a key: switch the Copilot off and on)
-    lookKey: "ctrl+alt+l",        // "look at this window"
+    // Shortcut keys: ctrl, alt, shift plus a letter, digit or F1-F12. After changing one, switch the Copilot off and on.
+    askKey: "ctrl+alt+f10",       // a card to ask Atlas something from anywhere
+    lookKey: "ctrl+alt+f11",      // "look at this window"
+    stopKey: "ctrl+alt+f1",       // stops him from anywhere
+    clipFolder: "",               // where "Atlas, clip that" saves pictures; empty = the folder Atlas Clips in your user folder
+    clipCopy: true,               // also put the picture on the clipboard
+    clipSound: true,              // the shutter sound
     maxSteps: 12,                 // most steps in one plan
     maxMinutes: 20,               // a job that takes longer is stopped
     pauseMs: 500,                 // wait between steps, so you can follow along

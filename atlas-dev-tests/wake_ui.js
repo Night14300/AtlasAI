@@ -8,7 +8,7 @@ const path = require("path");
   const reqs = []; p.on("request", r => { const u = r.url(); if (u.includes("/api/send")) reqs.push(r.postData()); });
   const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto("http://localhost:3117/"); await p.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true);
-  console.log("match tests:", JSON.stringify(await p.evaluate(() => ["Hey Atlas, what time is it?", "hey, alice what's up", "Okay Atlas", "hello atlas", "tell Atlas hi", "I said hey to the dog", "Atlas what time"].map(t => window.AtlasTalk.wakeMatch(t)))));
+  console.log("clip tests:", JSON.stringify(await p.evaluate(() => ["Atlas, clip that.", "Alice, clip that", "atlas click that", "hey atlas clip this", "clip that", "Atlas, clip that coupon", "we should clip that"].map(t => window.AtlasTalk.clipMatch(t))))); console.log("match tests:", JSON.stringify(await p.evaluate(() => ["Hey Atlas, what time is it?", "hey, alice what's up", "Okay Atlas", "hello atlas", "tell Atlas hi", "I said hey to the dog", "Atlas what time"].map(t => window.AtlasTalk.wakeMatch(t)))));
   await p.evaluate(() => { window.__states = []; window.AtlasTalk.onchange(t => { const l = window.__states; if (l[l.length - 1] !== t.state) l.push(t.state); }); });
   await p.check("#wakeOn", { force: true }).catch(async () => { await p.evaluate(() => window.AtlasTalk.setWake(true)); });
   await p.waitForTimeout(700);

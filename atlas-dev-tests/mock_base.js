@@ -25,8 +25,8 @@ module.exports = function fakeOllama(o) {
       ctx.raw = (t) => put({ message: { role: "assistant", content: t } });
       ctx.say = (t) => ctx.raw("[state:neutral]\n" + t);
       ctx.call = (name, args) => put({ message: { role: "assistant", content: "", tool_calls: [{ function: { name, arguments: args || {} } }] } });
-      if (o.stream) o.stream(b, ctx); else ctx.say("ok");
-      put({ done: true }); r.end();
+      const w = o.stream ? o.stream(b, ctx) : ctx.say("ok"), end = () => { if (!r.destroyed) { put({ done: true }); r.end(); } };
+      if (w && typeof w.then === "function") w.then(end); else end(); // stream() may return a promise (a slow answer)
     });
   });
   server.listen(o.port || 11499, "127.0.0.1");

@@ -166,11 +166,36 @@ namespace AtlasDesk {
     public static List<Card> Away(int x, int y) { List<Card> l = new List<Card>(); foreach (Card c in new Card[] { Watch, Ask }) if (c != null && c.Visible && c.Bounds.Contains(x, y)) { c.Hide(); l.Add(c); } return l; }
     public static void Back(List<Card> l) { foreach (Card c in l) if (c == Watch || c == Ask) c.Up(); }
   }
+  // "Ask Atlas": the one card that does take the keyboard, because the person called it. It gives it back when it closes.
+  class AskBox : Form {
+    static AskBox box; static IntPtr was; static string draft = ""; readonly TextBox t; readonly float k;
+    int U(double v) { return (int)Math.Round(v * k); }
+    AskBox() {
+      Color bg = Color.FromArgb(20, 16, 14); Text = "Ask Atlas"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = bg; KeyPreview = true;
+      Rectangle r = Screen.FromPoint(Cursor.Position).WorkingArea; Location = r.Location; IntPtr h = Handle; k = Math.Max(1f, N.GetDpiForWindow(h) / 96f); int pad = U(16), wide = U(480), inner = wide - 2 * pad;
+      Label top = new Label { Text = "ASK ATLAS", ForeColor = Color.FromArgb(255, 130, 40), Font = new Font("Segoe UI", 12 * k, FontStyle.Bold, GraphicsUnit.Pixel) }; top.SetBounds(pad, U(12), inner, U(20));
+      t = new TextBox { Multiline = true, MaxLength = 4000, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(34, 27, 23), ForeColor = Color.FromArgb(236, 227, 218), Font = new Font("Segoe UI", 15 * k, GraphicsUnit.Pixel), Text = draft, AccessibleName = "What should Atlas do?" }; t.SetBounds(pad, U(36), inner, U(92));
+      Label tip = new Label { Text = "Enter sends. Shift+Enter: new line. Esc closes.", ForeColor = Color.FromArgb(178, 160, 146), Font = new Font("Segoe UI", 12 * k, GraphicsUnit.Pixel), TextAlign = ContentAlignment.MiddleLeft }; tip.SetBounds(pad, U(138), U(270), U(34));
+      Btn no = new Btn("Close", k), go = new Btn("Send", k) { Strong = true }; go.SetBounds(wide - pad - U(80), U(138), U(80), U(34)); no.SetBounds(wide - pad - U(168), U(138), U(80), U(34)); go.Click += delegate { Done(true); }; no.Click += delegate { Done(false); };
+      Controls.AddRange(new Control[] { t, top, tip, no, go }); Size = new Size(wide, U(184)); Location = new Point(r.X + (r.Width - Width) / 2, r.Y + (r.Height - Height) / 3);
+    }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80; return c; } }
+    protected override void OnPaint(PaintEventArgs e) { using (Pen p = new Pen(Color.FromArgb(226, 100, 20), Math.Max(1, U(1)))) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1); }
+    protected override bool ProcessCmdKey(ref Message m, Keys key) { if (key == Keys.Escape) { Done(false); return true; } if (key == Keys.Enter) { Done(true); return true; } return base.ProcessCmdKey(ref m, key); }
+    void Done(bool send) {
+      string s = t.Text.Trim(); if (send && s.Length == 0) return; draft = send ? "" : t.Text; IntPtr back = was; box = null; Close(); if (back != IntPtr.Zero && N.IsWindow(back)) N.SetForegroundWindow(back);
+      if (send) Helper.Say(new Dictionary<string, object> { { "event", "request" }, { "text", s }, { "h", back.ToInt64() } });
+    }
+    public static void Open() { // pressed again while it is open: it comes to the front
+      if (box == null) { IntPtr f = N.GetForegroundWindow(); uint pid; N.GetWindowThreadProcessId(f, out pid); if (pid != (uint)Process.GetCurrentProcess().Id) was = f; box = new AskBox(); box.Show(); }
+      N.SetForegroundWindow(box.Handle); box.Activate(); box.t.Focus(); box.t.SelectionStart = box.t.TextLength;
+    }
+  }
   class Keys2 : NativeWindow { // the shortcut keys
     public Keys2() { CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Helper.Say(new Dictionary<string, object> { { "event", m.WParam.ToInt32() == 1 ? "stop" : "look" } }); base.WndProc(ref m); }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && m.WParam.ToInt32() == 3) AskBox.Open(); else if (m.Msg == 0x312) Helper.Say(new Dictionary<string, object> { { "event", m.WParam.ToInt32() == 1 ? "stop" : "look" } }); base.WndProc(ref m); }
     public bool Add(int id, string combo) {
-      uint mod = 0x4000; uint vk = 0; foreach (string p in combo.ToLowerInvariant().Split('+')) { string k = p.Trim(); if (k == "ctrl") mod |= 2; else if (k == "alt") mod |= 1; else if (k == "shift") mod |= 4; else if (k.Length == 1) vk = (uint)char.ToUpperInvariant(k[0]); }
+      uint mod = 0x4000; uint vk = 0; foreach (string p in combo.ToLowerInvariant().Split('+')) { string k = p.Trim(); if (k == "ctrl") mod |= 2; else if (k == "alt") mod |= 1; else if (k == "shift") mod |= 4; else if (k.Length == 1) vk = (uint)char.ToUpperInvariant(k[0]); else { int n; if (k.Length > 1 && k[0] == 'f' && int.TryParse(k.Substring(1), out n) && n >= 1 && n <= 12) vk = (uint)(0x6F + n); } }
       return vk != 0 && (mod & 7) != 0 && N.RegisterHotKey(Handle, id, mod, vk);
     }
   }
@@ -182,15 +207,15 @@ namespace AtlasDesk {
     static uint ownInput = 0; // when this program itself last used the real mouse or keyboard
     public static void Say(object x) { lock (gate) { o.WriteLine(J.Serialize(x)); o.Flush(); } }
 
-    public static void Run(string stopKey, string lookKey) {
-      o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); ManualResetEvent ready = new ManualResetEvent(false); bool k1 = false, k2 = false;
+    public static void Run(string stopKey, string lookKey, string askKey) {
+      o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); ManualResetEvent ready = new ManualResetEvent(false); bool k1 = false, k2 = false, k3 = false;
       Thread t = new Thread(delegate() {
         N.SetThreadDpiAwarenessContext(new IntPtr(-4)); ui = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None }; IntPtr x = ui.Handle; ptr = new Pointer(); x = ptr.Handle;
-        Keys2 k = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); ready.Set(); Application.Run();
+        Keys2 k = new Keys2(); k1 = k.Add(1, stopKey ?? ""); k2 = k.Add(2, lookKey ?? ""); k3 = k.Add(3, askKey ?? ""); ready.Set(); Application.Run();
       }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); ready.WaitOne();
       Thread w = new Thread(delegate() {
         N.SetThreadDpiAwarenessContext(new IntPtr(-4)); StreamReader r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string line;
-        Say(new Dictionary<string, object> { { "event", "ready" }, { "stopKey", k1 }, { "lookKey", k2 } });
+        Say(new Dictionary<string, object> { { "event", "ready" }, { "stopKey", k1 }, { "lookKey", k2 }, { "askKey", k3 } });
         while ((line = r.ReadLine()) != null) {
           if (line.Trim().Length == 0) continue; Dictionary<string, object> q = null, a;
           try { q = J.Deserialize<Dictionary<string, object>>(line); a = Do(q); a["ok"] = !a.ContainsKey("error"); }
@@ -212,6 +237,7 @@ namespace AtlasDesk {
       switch (S(q, "cmd")) {
         case "windows": return R("windows", Windows());
         case "shot": return Shot(h, (int)Math.Max(320, I(q, "width")), B(q, "sig"));
+        case "askbox": ui.BeginInvoke(new MethodInvoker(delegate { AskBox.Open(); })); return R();
         case "card": { Dictionary<string, object> w = Sub(q, "watch"), a = Sub(q, "ask"), pos = Sub(q, "at"); bool up = false; ui.Invoke(new MethodInvoker(delegate { Card.Set(w, a, pos); up = Card.Watch != null && N.IsWindowVisible(Card.Watch.Handle); })); return up || w == null ? R() : R("error", "The card couldn't be shown."); }
         case "items": return Items(h, (int)I(q, "max"));
         case "act": return Kept(h, q);

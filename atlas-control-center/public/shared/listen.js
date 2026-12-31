@@ -28,6 +28,9 @@
 
   // "Hey Atlas" (the hearing model sometimes writes Alice or Alas). Returns the words after it, or null.
   var WAKE_RE = /^[\s"'.,!?-]*(?:hey|hay|hi|hello|okay|ok|yo)[\s,.!?-]+(?:atlas|atlass|atlus|adlas|alas|alice|at\s+las|at\s+lass|a\s+atlas)\b[\s,.!?:;-]*([\s\S]*)$/i;
+  // "Atlas, clip that" needs no "Hey": nobody has time for that when something happens on the screen.
+  var CLIP_RE = /^[\s"'.,!?-]*(?:(?:hey|hay|hi|okay|ok|yo)[\s,.!?-]+)?(?:atlas|atlass|atlus|adlas|alas|alice|at\s+las[st]?)[\s,.!?:;-]+(?:(?:clip|click|clipped)\s+(?:that|this|it|dat)|clip ?back)[\s.!?]*$/i;
+  T.clipMatch = function (text) { return CLIP_RE.test(String(text || "").slice(0, 80)); };
   T.wakeMatch = function (text) { var m = WAKE_RE.exec(String(text || "").slice(0, 400)); return m ? m[1].trim() : null; };
   function chime() {
     try {
@@ -109,12 +112,14 @@
         if (!text) { changed(); refreshState(); return; }
         if (wakeMode) {
           if (!T.wakeOnly) return; // talking was started by hand while this was being heard
+          if (T.clipMatch(text)) return A.send("Atlas, clip that.", { spoken: true }).catch(function (e) { T.error = e.message; changed(); }); // and goes on waiting
           var rest = T.wakeMatch(text);
           if (rest === null) return; // ordinary talk in the room: ignored, nothing kept
           setWakeOnly(false); chime();
           if (rest.split(/\s+/).filter(Boolean).length >= 2) return A.send(rest, { spoken: true }).catch(function (e) { T.error = e.message; changed(); });
           holdUntil = now() + 500; return;
         }
+        if (T.clipMatch(text)) text = "Atlas, clip that.";
         return A.send(text, { spoken: true }).catch(function (e) { T.error = e.message; changed(); });
       })
       .catch(function (e) {
