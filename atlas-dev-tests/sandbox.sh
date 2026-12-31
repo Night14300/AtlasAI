@@ -61,6 +61,9 @@ fi
 
 (cd "$BOX" && node make_fixtures.js)
 
+# Tests never see the real sign-ins of Atlas Hub (Gmail, Docs...), only an empty store of their own.
+export ATLAS_HUB_SECRETS_DIR="$(cygpath -m "$BOX")/hub-secrets"; mkdir -p "$BOX/hub-secrets"
+
 echo "Sandbox ready: $BOX"
 if [ $# -gt 0 ]; then
   runner=$1; shift

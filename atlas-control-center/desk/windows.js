@@ -50,8 +50,8 @@ module.exports = function createWindows(o) {
         buf += d; let i;
         while ((i = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1); let j; try { j = JSON.parse(line); } catch (e) { continue; }
-          if (j.event === "ready") { clearTimeout(timer); keys.stop = !!j.stopKey; keys.look = !!j.lookKey; resolve(); }
-          else if (j.event) { if (o.onKey) o.onKey(j.event); } else { const w = wait.get(j.id); if (w) { wait.delete(j.id); clearTimeout(w.timer); w.done(j); } }
+          if (j.event === "ready") { clearTimeout(timer); keys.stop = !!j.stopKey; keys.look = !!j.lookKey; if (o.onKey) o.onKey("ready", j); resolve(); }
+          else if (j.event) { if (o.onKey) o.onKey(j.event, j); } else { const w = wait.get(j.id); if (w) { wait.delete(j.id); clearTimeout(w.timer); w.done(j); } }
         }
       });
       const gone = () => { clearTimeout(timer); if (proc === me) { proc = null; starting = null; } for (const w of wait.values()) { clearTimeout(w.timer); w.done({ ok: false, error: "The Windows helper stopped." }); } wait.clear(); reject(new Error("The Windows helper didn't start." + (err ? " " + err.replace(/\s+/g, " ").slice(0, 200) : ""))); };

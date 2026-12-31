@@ -15,3 +15,4 @@
 .dk li.now::before { color: rgb(var(--o)); font-weight: 700; } .dk li.now > div { color: #fff; } .dk li.done::before { content: "\2713"; color: #7fc08a; } .dk li.failed::before { content: "\2715"; color: #f0a09a; } .dk li small { display: block; color: var(--dm); } .dk li.failed small { color: #f0a09a; }
 .dk .er { color: #f0a09a; } .dk .lk { border: 1px solid var(--ln); padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dk details > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: #cdbfb2; } .dk details[open] { display: grid; gap: 8px; }
+.dk .wt { flex: 1 1 200px; min-width: 0; }

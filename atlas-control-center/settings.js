@@ -180,6 +180,10 @@ const DEFAULTS = {
     maxSteps: 12,                 // most steps in one plan
     maxMinutes: 20,               // a job that takes longer is stopped
     pauseMs: 500,                 // wait between steps, so you can follow along
+    watchSeconds: 12,             // while watching: at least this long between two looks
+    watchPauseMs: 1500,           // he looks when you haven't touched anything for this long
+    suggestSeconds: 90,           // quiet time after a suggestion
+    deniedMinutes: 10,            // quiet time after two suggestions in a row were denied
     searchUrl: "https://duckduckgo.com/?q=" // the search page his own browser uses
   },
   speaker: {

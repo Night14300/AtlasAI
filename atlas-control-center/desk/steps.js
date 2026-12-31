@@ -20,6 +20,7 @@ const KINDS = {
   app_click: { where: "app", need: ["target"], say: (s) => "Click " + q(s.target) + " in the program", help: "click one button, menu or item in the program's window; target = its words" },
   app_type: { where: "app", need: ["target", "text"], say: (s) => (s.add ? "Add to " : "Replace what is in ") + q(s.target) + " in the program" + (s.add ? ": " : " with ") + q(s.text, 4000), help: "type into a field of the program; target = the field, text = exactly what to type, add = true to keep what is there and put the text on a new line at the end (no keys needed), false only when everything in the field should be replaced" },
   app_key: { where: "app", need: ["text"], say: (s) => "Press " + s.text + " in the program", help: "press keys; text = one of: enter, tab, esc, up, down, home, end, ctrl+a, ctrl+b, ctrl+i, ctrl+u, ctrl+z, ctrl+y, ctrl+s (save), ctrl+f (find)" },
+  app_replace: { where: "app", need: ["target", "find", "text"], say: (s) => "In " + q(s.target) + ", change " + q(s.find, 4000) + " to " + q(s.text, 4000), help: "change some words in a text field of the program and leave the rest alone (best for corrections; one step per place); target = the field, find = words copied exactly from it that appear only once, text = those same words after the change" },
   phone_open: { where: "phone", need: ["target"], say: (s) => "Open " + q(s.target) + " on the phone", help: "open an app on the phone; target = its name" },
   phone_tap: { where: "phone", need: ["target"], say: (s) => "Tap " + q(s.target) + " on the phone", help: "tap one thing on the phone's screen; target = its words" },
   phone_type: { where: "phone", need: ["target", "text"], say: (s) => "Type into " + q(s.target) + " on the phone: " + q(s.text, 4000), help: "fill one field on the phone; target = the field, text = exactly what to type" },
@@ -53,16 +54,23 @@ function clean(list, ctx) {
     if (x.do === "app_open" && APP_BLOCK.test(s.target)) throw new Error(n + s.target + " is off limits (it could run anything, or holds safety settings).");
     if (x.do === "app_key") { s.text = s.text.toLowerCase().replace(/\s+/g, "").replace("escape", "esc"); if (!APP_KEYS.has(s.text)) throw new Error(n + "that key isn't allowed."); }
     if (x.do === "app_type" && x.add) s.add = true;
+    const f = /^app_(type|replace)$/.test(x.do) && ctx.fields && ctx.fields.find((y) => y.name.toLowerCase() === s.target.toLowerCase());
+    if (f && x.do === "app_type" && !s.add && !f.all) throw new Error(n + "the text in " + q(s.target) + " is too long to replace as a whole. Change only the words that need it (app_replace), or add to the end.");
+    if (f && x.do === "app_replace" && f.all) { const c = f.text.split(s.find).length - 1; if (c !== 1) throw new Error(n + (c ? "the words " + q(s.find) + " are in " + q(s.target) + " " + c + " times; use more words around them." : "the words " + q(s.find) + " aren't in " + q(s.target) + " exactly like that.")); }
     if (/^web_(click|type|enter|read)$/.test(x.do) && !web) throw new Error(n + "no web page is open at that point. Open one first."); if (/^web_/.test(x.do)) web = true;
     if (s.text && s.text.includes(FOUND)) { if (!found) throw new Error(n + "nothing has been looked up at that point."); if (!/^doc_(append|new)$/.test(x.do)) throw new Error(n + "findings can only go into a document."); s.text = FOUND; }
     if (/^web_(research|read)$/.test(x.do)) found = true;
     if (/^doc_(replace|insert|delete)$/.test(x.do) && ctx.docText != null) { const c = ctx.docText.split(s.find).length - 1; if (c !== 1) throw new Error(n + (c ? "the words " + q(s.find) + " are in the document " + c + " times; use more words around them." : "the words " + q(s.find) + " aren't in the document exactly like that.")); }
-    if (/password|passcode|card number|cvv|social security/i.test(s.target || "") && /_type$/.test(x.do)) throw new Error(n + "password and card fields are off limits.");
+    if (/password|passcode|card number|cvv|social security/i.test(s.target || "") && /_(type|replace)$/.test(x.do)) throw new Error(n + "password and card fields are off limits.");
     // Typing finds its field by itself; a click into it first would only ask for the real mouse.
     const last = out[out.length - 1]; if (/_type$/.test(s.do) && last && /_(click|tap)$/.test(last.do) && KINDS[last.do].where === k.where && last.target.toLowerCase() === s.target.toLowerCase()) out.pop();
     out.push(s);
   });
   return out;
 }
+// What he may offer by himself while watching. Nothing that sends, buys or deletes, no address a page could have given him, no phone.
+function mild(list, fields) { list.forEach((s) => {
+  if (s.do === "app_type" && !s.add) { const f = (fields || []).find((y) => y.name.toLowerCase() === s.target.toLowerCase()); if (!f || f.text.trim()) throw new Error("A suggestion can't replace everything in a field. Use app_replace for the words that should change."); }
+  if (/^(web_open|web_click|web_type|web_enter|phone_\w+)$/.test(s.do) || risky(s.target || "") || (s.do === "app_key" && s.text === "enter")) throw new Error("A suggestion can't have the step \"" + s.do + " " + (s.target || s.url || s.text || "") + "\"."); }); }
 const NOT_READY = { web: "the web isn't available right now.", doc: "no Google document is open, or Google Docs isn't connected (Connections).", newdoc: "Google Docs isn't connected (Connections).", app: "Windows control isn't available.", phone: "the phone isn't connected to the Copilot." };
-module.exports = { KINDS, FOUND, clean, risky, formFor, helpFor, say: (s) => KINDS[s.do].say(s), offLimits, NOT_READY };
+module.exports = { KINDS, FOUND, mild, clean, risky, formFor, helpFor, say: (s) => KINDS[s.do].say(s), offLimits, NOT_READY };

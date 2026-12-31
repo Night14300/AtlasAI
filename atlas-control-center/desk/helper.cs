@@ -56,6 +56,7 @@ namespace AtlasDesk {
     [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
     [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int cb);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, uint pid);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
     [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
@@ -96,6 +97,75 @@ namespace AtlasDesk {
       x = tx; y = ty; Put();
     }
   }
+  // A button that can't take the keyboard, so a card never interrupts typing and Enter or Space can never press it.
+  class Btn : Control {
+    public bool Strong, Armed = true; bool hot; readonly float k;
+    public Btn(string t, float s) { k = s; Text = t; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); SetStyle(ControlStyles.Selectable, false); Cursor = Cursors.Hand; AccessibleName = t; AccessibleRole = AccessibleRole.PushButton; }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnPaint(PaintEventArgs e) {
+      Color back = Strong ? Color.FromArgb(226, 100, 20) : Color.FromArgb(44, 34, 28), fore = Strong ? Color.Black : Color.FromArgb(236, 227, 218); if (hot && Armed) back = ControlPaint.Light(back, 0.25f); if (!Armed) fore = Color.FromArgb(130, fore);
+      e.Graphics.Clear(back); using (Pen p = new Pen(Color.FromArgb(226, 100, 20))) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+      using (Font f = new Font("Segoe UI", 13 * k, FontStyle.Bold, GraphicsUnit.Pixel)) TextRenderer.DrawText(e.Graphics, Text, f, ClientRectangle, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+  }
+  // The two small cards: "Atlas is watching" and "Atlas suggests". On top, out of the taskbar, never active.
+  class Card : Form {
+    public static Card Watch, Ask; static Point? at; static string askId = "";
+    float k = 1; bool on; Label sub; string title = ""; Btn b1, b2; Point grab; bool drag, movable; Panel box; System.Windows.Forms.Timer arm;
+    static readonly Color BG = Color.FromArgb(20, 16, 14), INK = Color.FromArgb(236, 227, 218), DIM = Color.FromArgb(178, 160, 146), ORANGE = Color.FromArgb(255, 130, 40);
+    Card() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = BG; DoubleBuffered = true; Location = Screen.PrimaryScreen.WorkingArea.Location; IntPtr h = Handle; k = Math.Max(1f, N.GetDpiForWindow(h) / 96f); }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80 | 0x8 | 0x08000000; return c; } }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } base.WndProc(ref m); } // a click doesn't make it the active window
+    int U(double v) { return (int)Math.Round(v * k); }
+    Font F(float px, bool bold) { return new Font("Segoe UI", px * k, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
+    Label L(string t, Font f, Color c) { return new Label { Text = t, Font = f, ForeColor = c, BackColor = BG, UseMnemonic = false, AutoSize = false }; }
+    protected override void OnPaint(PaintEventArgs e) {
+      using (Pen p = new Pen(movable && !on ? Color.FromArgb(80, 62, 50) : Color.FromArgb(226, 100, 20), Math.Max(1, U(1)))) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+      if (!movable) return; e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; Rectangle r = new Rectangle(U(14), U(17), U(10), U(10));
+      if (on) using (Brush b = new SolidBrush(ORANGE)) e.Graphics.FillEllipse(b, r); else using (Pen p = new Pen(DIM, U(2))) e.Graphics.DrawEllipse(p, r);
+      using (Font f = F(14, true)) TextRenderer.DrawText(e.Graphics, title, f, new Rectangle(U(32), U(10), Width - U(32 + 84), U(24)), INK, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) { if (movable) { drag = true; grab = e.Location; } }
+    protected override void OnMouseMove(MouseEventArgs e) { if (drag) { Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y); if (Ask != null) Ask.Place(); } }
+    protected override void OnMouseUp(MouseEventArgs e) { if (!drag) return; drag = false; Location = Inside(Location, Size); at = Location; if (Ask != null) Ask.Place(); Helper.Say(new Dictionary<string, object> { { "event", "moved" }, { "x", Left }, { "y", Top } }); }
+    static Point Inside(Point p, Size s) { Rectangle r = Screen.FromPoint(p).WorkingArea; return new Point(Math.Max(r.Left, Math.Min(p.X, r.Right - s.Width)), Math.Max(r.Top, Math.Min(p.Y, r.Bottom - s.Height))); }
+    void Up() { if (!Visible) Show(); N.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+    public void Place() { // the suggestion sits above the watching card, or below it when there is no room
+      if (Watch == null) return; Rectangle r = Screen.FromControl(Watch).WorkingArea; int x = Watch.Right - Width, y = Watch.Top - Height - U(8); if (y < r.Top) y = Watch.Bottom + U(8); Location = Inside(new Point(x, y), Size);
+    }
+    static string G(Dictionary<string, object> d, string n) { object v; return d.TryGetValue(n, out v) && v != null ? v.ToString() : ""; }
+    public static void Set(Dictionary<string, object> w, Dictionary<string, object> a, Dictionary<string, object> pos) {
+      if (at == null && pos != null) at = new Point(int.Parse(G(pos, "x")), int.Parse(G(pos, "y")));
+      if (w == null) { if (Watch != null) { Watch.Close(); Watch = null; } }
+      else {
+        if (Watch == null) {
+          Card c = new Card { movable = true }; c.Text = "Atlas watching"; c.Size = new Size(c.U(310), c.U(64)); c.sub = c.L("", c.F(12, false), DIM); c.sub.AutoEllipsis = true; c.sub.SetBounds(c.U(32), c.U(35), c.U(194), c.U(20)); c.Controls.Add(c.sub);
+          c.sub.MouseDown += delegate(object s, MouseEventArgs e) { c.OnMouseDown(new MouseEventArgs(e.Button, 1, e.X + c.sub.Left, e.Y + c.sub.Top, 0)); }; c.sub.MouseMove += delegate(object s, MouseEventArgs e) { c.OnMouseMove(new MouseEventArgs(e.Button, 1, e.X + c.sub.Left, e.Y + c.sub.Top, 0)); }; c.sub.MouseUp += delegate(object s, MouseEventArgs e) { c.OnMouseUp(e); };
+          c.b1 = new Btn("Stop", c.k); c.b1.SetBounds(c.Width - c.U(76), c.U(16), c.U(64), c.U(32)); c.b1.Click += delegate { Helper.Say(new Dictionary<string, object> { { "event", "watch" } }); }; c.Controls.Add(c.b1);
+          Rectangle r = Screen.PrimaryScreen.WorkingArea; c.Location = Inside(at ?? new Point(r.Right - c.Width - c.U(16), r.Bottom - c.Height - c.U(16)), c.Size); Watch = c;
+        }
+        Watch.title = G(w, "title"); Watch.on = G(w, "on") == "True"; Watch.sub.Text = G(w, "sub"); if (Watch.b1.Text != G(w, "btn")) { Watch.b1.Text = Watch.b1.AccessibleName = G(w, "btn"); Watch.b1.Strong = Watch.b1.Text == "Start"; Watch.b1.Invalidate(); } Watch.AccessibleName = Watch.title + ". " + Watch.sub.Text; Watch.Invalidate(); Watch.Up();
+      }
+      if (a == null) { if (Ask != null) { Ask.Close(); Ask = null; askId = ""; } }
+      else if (askId != G(a, "id")) {
+        if (Ask != null) Ask.Close(); Card c = new Card(); string id = askId = G(a, "id"); int pad = c.U(16), wide = c.U(400), inner = wide - 2 * pad, y = c.U(12); c.Text = G(a, "top");
+        TextFormatFlags tf = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl; Font h1 = c.F(12, true), h2 = c.F(15, true), h3 = c.F(13, false); string body = G(a, "body").Replace("\r", "").Replace("\n", "\r\n");
+        Label t = c.L(G(a, "top").ToUpperInvariant(), h1, ORANGE); t.SetBounds(pad, y, inner, c.U(18)); y += c.U(22);
+        Label h = c.L(G(a, "head"), h2, INK); int hh = TextRenderer.MeasureText(h.Text, h2, new Size(inner, 0), tf).Height + c.U(4); hh = Math.Min(hh, c.U(130)); h.SetBounds(pad, y, inner, hh); y += hh + c.U(6);
+        int bar = SystemInformation.VerticalScrollBarWidth + c.U(6), full = TextRenderer.MeasureText(body, h3, new Size(inner - bar, 0), tf).Height + c.U(14), max = Math.Max(c.U(120), Math.Min(c.U(340), Screen.PrimaryScreen.WorkingArea.Height - c.U(330)));
+        c.box = new Panel { AutoScroll = true, BackColor = BG }; c.box.SetBounds(pad, y, inner, Math.Min(full, max)); Label b = c.L(body, h3, Color.FromArgb(214, 200, 188)); b.SetBounds(0, 0, inner - bar, full); c.box.Controls.Add(b); y += c.box.Height + c.U(10);
+        c.b1 = new Btn(G(a, "yes"), c.k) { Strong = true, Armed = false }; c.b2 = new Btn(G(a, "no"), c.k) { Armed = false }; int bw = (inner - c.U(10)) / 2; c.b1.SetBounds(pad, y, bw, c.U(36)); c.b2.SetBounds(pad + bw + c.U(10), y, bw, c.U(36)); y += c.U(36 + 14);
+        EventHandler press = delegate(object s, EventArgs e) { if (!((Btn)s).Armed) return; c.b1.Armed = c.b2.Armed = false; Helper.Say(new Dictionary<string, object> { { "event", "answer" }, { "of", id }, { "yes", s == c.b1 } }); };
+        c.b1.Click += press; c.b2.Click += press; c.Controls.AddRange(new Control[] { t, h, c.box, c.b1, c.b2 }); c.Size = new Size(wide, y); c.AccessibleName = G(a, "top") + ": " + G(a, "head"); Ask = c; c.Place(); c.Up();
+        c.arm = new System.Windows.Forms.Timer { Interval = 900 }; c.arm.Tick += delegate { c.arm.Stop(); c.b1.Armed = c.b2.Armed = true; c.b1.Invalidate(); c.b2.Invalidate(); }; c.arm.Start(); // a click that was on its way to something else doesn't count
+      }
+    }
+    // While the real mouse is borrowed, a card must not be under it.
+    public static List<Card> Away(int x, int y) { List<Card> l = new List<Card>(); foreach (Card c in new Card[] { Watch, Ask }) if (c != null && c.Visible && c.Bounds.Contains(x, y)) { c.Hide(); l.Add(c); } return l; }
+    public static void Back(List<Card> l) { foreach (Card c in l) if (c == Watch || c == Ask) c.Up(); }
+  }
   class Keys2 : NativeWindow { // the shortcut keys
     public Keys2() { CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); }
     protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Helper.Say(new Dictionary<string, object> { { "event", m.WParam.ToInt32() == 1 ? "stop" : "look" } }); base.WndProc(ref m); }
@@ -133,6 +203,7 @@ namespace AtlasDesk {
 
     static string S(Dictionary<string, object> q, string k) { return q.ContainsKey(k) && q[k] != null ? q[k].ToString() : ""; }
     static long I(Dictionary<string, object> q, string k) { long v; return long.TryParse(S(q, k), out v) ? v : 0; }
+    static Dictionary<string, object> Sub(Dictionary<string, object> q, string k) { object v; return q.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
     static bool B(Dictionary<string, object> q, string k) { return S(q, k) == "True"; }
     static Dictionary<string, object> R(params object[] kv) { Dictionary<string, object> d = new Dictionary<string, object>(); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
 
@@ -140,7 +211,8 @@ namespace AtlasDesk {
       IntPtr h = new IntPtr(I(q, "h"));
       switch (S(q, "cmd")) {
         case "windows": return R("windows", Windows());
-        case "shot": return Shot(h, (int)Math.Max(320, I(q, "width")));
+        case "shot": return Shot(h, (int)Math.Max(320, I(q, "width")), B(q, "sig"));
+        case "card": { Dictionary<string, object> w = Sub(q, "watch"), a = Sub(q, "ask"), pos = Sub(q, "at"); bool up = false; ui.Invoke(new MethodInvoker(delegate { Card.Set(w, a, pos); up = Card.Watch != null && N.IsWindowVisible(Card.Watch.Handle); })); return up || w == null ? R() : R("error", "The card couldn't be shown."); }
         case "items": return Items(h, (int)I(q, "max"));
         case "act": return Kept(h, q);
         case "key": return Key(h, S(q, "keys"));
@@ -169,15 +241,21 @@ namespace AtlasDesk {
       }, IntPtr.Zero); return l;
     }
 
-    static Dictionary<string, object> Shot(IntPtr h, int width) {
+    static Dictionary<string, object> Shot(IntPtr h, int width, bool sig) {
       if (!N.IsWindow(h)) return R("error", "That window is closed."); if (N.IsIconic(h)) return R("error", "That window is minimized.");
       N.RECT r; N.GetWindowRect(h, out r); int w = r.R - r.L, hh = r.B - r.T;
       using (Bitmap b = new Bitmap(w, hh, PixelFormat.Format32bppRgb)) {
         using (Graphics g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); bool done = N.PrintWindow(h, dc, 2); g.ReleaseHdc(dc); if (!done) return R("error", "Windows gave no picture of that window."); }
         int tw = Math.Min(width, w), th = Math.Max(1, (int)((long)hh * tw / w));
         using (Bitmap s = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) { using (Graphics g = Graphics.FromImage(s)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(b, 0, 0, tw, th); }
-          using (MemoryStream m = new MemoryStream()) { s.Save(m, ImageFormat.Png); return R("png", Convert.ToBase64String(m.ToArray()), "w", tw, "hh", th); } }
+          using (MemoryStream m = new MemoryStream()) { s.Save(m, ImageFormat.Png); return R("png", Convert.ToBase64String(m.ToArray()), "w", tw, "hh", th, "sig", sig ? Tiny(b) : null); } }
       }
+    }
+
+    static string Tiny(Bitmap b) { // 64 x 36 greys, only to see whether anything changed
+      const int W = 64, H = 36; byte[] o2 = new byte[W * H];
+      using (Bitmap s = new Bitmap(W, H, PixelFormat.Format24bppRgb)) { using (Graphics g = Graphics.FromImage(s)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(b, 0, 0, W, H); } for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { Color c = s.GetPixel(x, y); o2[y * W + x] = (byte)((c.R * 3 + c.G * 6 + c.B) / 10); } }
+      return Convert.ToBase64String(o2);
     }
 
     static Dictionary<string, object> Items(IntPtr h, int max) {
@@ -248,8 +326,9 @@ namespace AtlasDesk {
       if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) { ExpandCollapsePattern x = (ExpandCollapsePattern)p; if (x.Current.ExpandCollapseState == ExpandCollapseState.Expanded) x.Collapse(); else x.Expand(); return R("by", "expand"); }
       if (!borrow) return R("need", "mouse");
       Front(h); System.Windows.Rect b = e.Current.BoundingRectangle; int cx = (int)(b.X + b.Width / 2), cy = (int)(b.Y + b.Height / 2); if (N.GetForegroundWindow() != h) return R("error", "The window didn't come to the front.");
+      List<Card> away = null; ui.Invoke(new MethodInvoker(delegate { away = Card.Away(cx, cy); }));
       N.POINT old; N.GetCursorPos(out old); N.SetCursorPos(cx, cy); Thread.Sleep(40);
-      N.INPUT[] m = { new N.INPUT(), new N.INPUT() }; m[0].u.m.flags = 2; m[1].u.m.flags = 4; N.SendInput(2, m, Marshal.SizeOf(typeof(N.INPUT))); Thread.Sleep(60); N.SetCursorPos(old.X, old.Y); ownInput = (uint)Environment.TickCount; return R("by", "mouse");
+      N.INPUT[] m = { new N.INPUT(), new N.INPUT() }; m[0].u.m.flags = 2; m[1].u.m.flags = 4; N.SendInput(2, m, Marshal.SizeOf(typeof(N.INPUT))); Thread.Sleep(60); N.SetCursorPos(old.X, old.Y); ui.Invoke(new MethodInvoker(delegate { Card.Back(away); })); ownInput = (uint)Environment.TickCount; return R("by", "mouse");
     }
     static string Norm(string s) { return (s ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Trim(); }
     static void Front(IntPtr h) { if (N.IsIconic(h)) N.ShowWindow(h, 9); N.SetForegroundWindow(h); for (int i = 0; i < 20 && N.GetForegroundWindow() != h; i++) Thread.Sleep(30); }

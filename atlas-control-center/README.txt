@@ -1641,7 +1641,7 @@ How it works
    mouse or keyboard, and any text he looked up before it goes into a document.
  - Stop: the button, or ctrl+alt+x. Look at the window in front: ctrl+alt+l. He pauses while you use the same window.
  - Undo in the Copilot tab, where it is possible (document changes, text typed into a program).
- - He looks only when you ask or during a job you approved. Pictures are read by the model on this PC and never saved.
+ - He looks when you ask, during a job you approved, and while watching is on (section 104). Pictures are read by the model on this PC and never saved.
 
 What he can work in
  - The web: his own Chrome window, with its own sign-ins. He searches, reads up to five pages and names his sources. Sign in there
@@ -1669,3 +1669,25 @@ Building the phone app again: node phone-copilot/build.js (needs the Android SDK
 
 Tested: a made-up window with the real model, made-up web pages in real Chrome, a pretend Google Docs, and the phone app on an Android
 emulator. NOT tested: your real Google documents, real websites and search pages, your own phone, Word in the browser, Illustrator.
+
+104. ATLAS WATCHES ALONG (2026-12-30)
+-------------------------------------
+Switching the Copilot on now also lets Atlas watch while you work, and suggest something when he sees he can help.
+ - A small card at the bottom right of your screen says "Atlas is watching", with Stop. Stopped, it says so and has Start. Drag it
+   anywhere; it stays there. The Copilot tab has the same switch. The phone can stop it, not start it.
+ - A suggestion pops up in its own card above it, with the exact steps, Approve and Deny. Approve does those steps; Deny does nothing.
+   The cards never take your keyboard, and a click in the first second after one appears doesn't count. No answer in 3 minutes: it goes away.
+ - Questions during a job ("Really press Send?") show there too. While he works, Stop on the small card stops the job.
+ - "Live" means: he looks at the window in front when it has changed and you pause for a moment, at most every 12 seconds. It isn't video.
+   He pauses while you are away, while he answers you, and while he works.
+ - Never looked at while watching: everything section 103 lists as off limits, pages with a password field, private browser windows, and
+   browser windows whose address he can't read. The card then says he isn't looking.
+ - Nothing he sees is saved or logged, only the suggestions he made. It all stays on this PC.
+ - By himself he suggests only correcting or adding text and researching a question. Never sending, buying, deleting, opening an address
+   from the screen, or replacing a whole text. After a suggestion he is quiet for 90 seconds, after two denials in a row for 10 minutes,
+   and he doesn't repeat himself within a day.
+ - New step for all plans: change only certain words in a program's text field and leave the rest. He now reads long texts in full first,
+   and can't replace a text he hasn't read to its end.
+Settings (atlas-settings.json, desk): watchSeconds, watchPauseMs, suggestSeconds, deniedMinutes.
+Tested with made-up windows and the real model. NOT tested: whole days of real work, how often he interrupts, games and full-screen
+programs, several screens, and whether every browser's private windows are recognized (Edge says InPrivate in its title; Chrome doesn't always).

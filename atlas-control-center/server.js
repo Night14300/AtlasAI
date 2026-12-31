@@ -945,6 +945,7 @@ const desk = require("./desk")({
   chatOnce: (x) => chatOnce(x), model: () => store.settings.model,
   // The chat model looks when it can: visionModelName() prefers the Builds model, and swapping models costs half a minute each way.
   visionModel: () => ((modelInfo[store.settings.model] || {}).vision ? store.settings.model : visionModelName()),
+  busy: () => !!run || !!sess, answer: (id, c) => answerPing(id, c), // a tap on the card on the PC's screen
   createPing: (...a) => createPing(...a), closePing: (...a) => closePing(...a), addMessage: (...a) => addMessage(...a), emit: (e, d) => emit(e, d), log: (t) => activity.log("copilot", t),
   docs: { on: () => connectedTo("googledocs"), read: (url) => deskDocs("GOOGLEDOCS_GET_DOCUMENT", { document: url }), run: deskDocs }
 });
@@ -3474,6 +3475,7 @@ function answerPing(id, choice) {
   const p = store.pings.find((x) => x.id === id);
   if (!p) return { code: 404, error: "Ping not found" };
   if (choice === "Decline" && p.options.indexOf("Decline") < 0 && p.options.indexOf("Not now") >= 0) choice = "Not now"; // older pages and the glasses say Decline
+  if (choice === "Decline" && p.options.indexOf("Decline") < 0 && p.options.indexOf("Deny") >= 0) choice = "Deny";
   if (p.status !== "open") return { code: 409, error: "Already answered", ping: publicPing(p) };
   if (p.options.indexOf(choice) < 0) return { code: 400, error: "Not one of the options" };
   p.status = "answered"; p.answer = choice; p.answeredAt = Date.now(); delete p.detail; persist.pings();
@@ -4177,6 +4179,7 @@ const server = http.createServer((req, res) => {
       try {
         let extra = {};
         if (what === "switch") { if (typeof b.on !== "boolean") return json(res, 400, { error: "Send {on: true} or {on: false}." }); desk.setOn(b.on); }
+        else if (what === "watch") { if (typeof b.on !== "boolean") return json(res, 400, { error: "Send {on: true} or {on: false}." }); if (dev && b.on) return json(res, 403, { error: "Watching is started on the PC. From here you can only stop it." }); desk.watch(b.on); }
         else if (what === "look") extra = { look: await desk.look(b.question, { where: b.where, h: b.h }) };
         else if (what === "plan") extra = { job: (await desk.propose(b.task, { where: b.where, h: b.h, replaces: b.replaces })).id };
         else if (what === "edit") desk.edit(String(b.id || ""), b.steps);
