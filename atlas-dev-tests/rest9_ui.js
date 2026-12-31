@@ -21,7 +21,7 @@ let fails=0;const ok=(n,c)=>{console.log((c?"PASS ":"FAIL ")+n);if(!c)fails++};
  ok("starting state shown while loading",seen.has("Starting"));
  ok("model loaded again",(await snap()).loaded.length===1);
  // 2. tool path (model decides)
- await rq("POST","/api/send",{text:"please rest now"});await sleep(6500);
+ await rq("POST","/api/send",{text:"please rest now"});await sleep(6500);for(let i=0;i<20&&(await snap()).loaded.length;i++)await sleep(500);
  s=await snap();ok("tool path: resting, nothing loaded",s.resting===true&&s.loaded.length===0);
  ok("core shows Rest (tool)",(await name())==="Rest");
  await rq("POST","/api/send",{text:"wake up"});await sleep(2800);

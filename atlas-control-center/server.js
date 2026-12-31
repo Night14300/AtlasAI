@@ -2383,12 +2383,25 @@ function gemmaArgs(body) {
 }
 // Every tool name the chat may call (for recognizing a call the model wrote as text).
 function TOOL_NAMES_ALL() { return TOOLS.concat(WEB_TOOLS, NOTES_TOOLS, WEATHER_TOOLS, COMPOSIO_TOOLS, SESSION_TOOLS, [BUILD_TOOL]).map((t) => t.function.name).concat(Object.keys(EXTRA_TOOLS)); }
+// Or as code on a line of its own: remind_me(message="call the dentist", at="9:00 AM", day="tomorrow") (seen 2026-12-31).
+const TYPED_VALUE = '"(?:[^"\\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\\n]|\\\\.)*\'|-?\\d+(?:\\.\\d+)?|true|false', TYPED_ARG = "[A-Za-z_]\\w*\\s*=\\s*(?:" + TYPED_VALUE + ")";
+const TYPED_CALL = new RegExp("^[ \\t]*`?([a-z]+(?:_[a-z]+)+|remember|forget)\\((\\s*" + TYPED_ARG + "(?:\\s*,\\s*" + TYPED_ARG + ")*\\s*)\\)`?[ \\t]*$", "gm");
+function typedArgs(body) {
+  const out = {};
+  for (const m of body.matchAll(new RegExp("([A-Za-z_]\\w*)\\s*=\\s*(" + TYPED_VALUE + ")", "g"))) out[m[1]] = /^["']/.test(m[2]) ? m[2].slice(1, -1).replace(/\\(["'\\])/g, "$1") : m[2] === "true" ? true : m[2] === "false" ? false : Number(m[2]);
+  return out;
+}
 function gemmaClean(raw) {
   const calls = [];
   // The opening <|tool_call> marker is sometimes missing ("call:run_tool{...}<tool_call|>"), so it is optional here.
   let t = String(raw || "").replace(/(?:<\|tool_call>\s*)?call:([A-Za-z_]\w*)\s*(\{[\s\S]*?\})\s*<tool_call\|>/g, (m, name, body) => {
     const args = gemmaArgs(body); if (args) calls.push({ function: { name, arguments: args } });
     return "";
+  });
+  // Both markers missing, on a line of its own: remind_me{message:<|"|>call the dentist<|"|>} (seen 2026-12-31, 4 of 6 times after "Goodnight, remind me...").
+  t = t.replace(/(^|\n|\])[ \t]*([a-z]+(?:_[a-z]+)+|remember|forget)(\{[^{}\n]*<\|"\|>[^{}\n]*\})[ \t]*(?=\n|$)/g, (m, before, name, body) => {
+    const args = TOOL_NAMES_ALL().indexOf(name) >= 0 ? gemmaArgs(body) : null; if (!args) return m;
+    calls.push({ typed: true, function: { name, arguments: args } }); return before;
   });
   t = t.replace(/<\|channel>[\s\S]*?<channel\|>/g, "").replace(/<\|channel>[\s\S]*$/, "").replace(/<\|tool_call>[\s\S]*$/, "")
     .replace(/<\|?\/?(?:channel|tool_call|tool_response|turn|think|tool|bos|eos)\|?>/g, "")
@@ -2413,6 +2426,11 @@ function gemmaClean(raw) {
       try { calls.push({ function: { name, arguments: JSON.parse(t.slice(start, end)) } }); t = t.slice(end); } catch (e) { /* not JSON: leave the text alone */ }
     }
   }
+  if (t.indexOf("(") > 0) {
+    t = t.replace(TYPED_CALL, (m, name, body) => { if (TOOL_NAMES_ALL().indexOf(name) < 0) return m; calls.push({ typed: true, function: { name, arguments: typedArgs(body) } }); return ""; });
+    t = t.replace(/(^|\n)[ \t]*`?([a-z]+(?:_[a-z]+)+)\([^\n]*$/, (m, nl, name) => (/\)`?[ \t]*$/.test(m) || TOOL_NAMES_ALL().indexOf(name) < 0 ? m : nl)); // not shown while it is still being written
+  }
+  t = t.replace(/^\s*turn(?=\s*\[state:)/, "");
   return { text: t, calls };
 }
 // The model is asked to start with [state:NAME], but small models often drop the brackets, so accept both.
@@ -2765,7 +2783,8 @@ function fireReminders() {
   if (changed) persist.reminders();
 }
 
-const toolGuard = require("./toolguard"), reminderOffer = require("./reminderoffer");
+const toolGuard = require("./toolguard")
+const pleasantry = require("./pleasantry"), reminderOffer = require("./reminderoffer");
 let perToken = 3.2; // characters in one token, corrected by what Ollama really counts
 // The inputs exactly as given: null when they are not valid JSON (parseArgs turns that into {}, which hides the mistake).
 function rawArgs(c) {
@@ -2902,7 +2921,7 @@ function startChat(sessionMode) {
     // Small models sometimes type "call rest_mode" instead of calling it. If it was asked for, make it happen.
     let restNow = pendingRest; pendingRest = false;
     if (text && !r.aborted && !r.untrusted) {
-      const strayRest = /(^|\n)[ \t]*(?:call\s+)?`?rest_mode`?[ \t]*(?:\(\s*\))?[ \t]*(?=\n|$)/gi;
+      const strayRest = /(^|\n)[ \t]*(?:call\s+)?[`\[]?rest_mode[`\]]?[ \t]*(?:\(\s*\))?[ \t]*(?=\n|$)/gi;
       if (strayRest.test(text)) { strayRest.lastIndex = 0; text = text.replace(strayRest, "$1").replace(/^\s+/, ""); restNow = true; }
       else if (!restNow && wantsRest(lastUserText())) restNow = true;
       if (restNow && !text.trim()) text = "Going to rest. Send me a message when you want me back.";
@@ -3247,7 +3266,9 @@ function startChat(sessionMode) {
   function asksOnly(text) { const t = text.replace(/\[state:[a-z]+\]/gi, "").trim(); return t.length < 250 && /\?/.test(t) && !STATES_SCHEDULE.test(t); }
   // An action that really ran (a reminder, a saved fact) backs a reply about it; a claim about the calendar or a list still needs its own call.
   const actedOnly = (text, r) => toolGuard.okCalls(r.extra).some((c) => TOOL_HANDLERS[c.name]) && !/\b(?:calendar|events?|meetings?|appointments?|to-?dos?|todoist|tasks?|e-?mails?|inbox)\b/i.test(text);
-  function ungrounded(text, r) { return aboutCalTodo() && !actedOnly(text, r) && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !asksOnly(text); }
+  // A goodbye or praise asks nothing, and a question about Atlas himself isn't about the calendar, so a reply to it is only checked when it states something about the schedule itself.
+  const onlyNice = (text) => (pleasantry.only(lastUserText()) || pleasantry.aboutHim(lastUserText())) && !STATES_SCHEDULE.test(pleasantry.unwish(text));
+  function ungrounded(text, r) { return !onlyNice(text) && aboutCalTodo() && !actedOnly(text, r) && !r.looked && !r.wrote && !(r.approvals || []).length && text.length > 0 && !asksOnly(text); }
   // "I've checked your calendar and your Todoist tasks, and I also searched your emails" after only a web search (seen
   // 2026-12-20): the reply claims lookups that never happened. A sentence counts only when it says, in the past tense, that
   // Atlas itself checked/searched/looked ("I haven't checked" never matches); each service it names must have a real call in this reply
@@ -3338,6 +3359,8 @@ function startChat(sessionMode) {
         // The model returned nothing at all (it happens now and then), or only punctuation ("//", seen 2026-12-20 after a
         // calendar lookup): ask once more instead of going silent or sending a mark with no words.
         const noWords = !!text && !/[\p{L}\p{N}]/u.test(String(text).replace(/\[state:[a-z]+\]/gi, ""));
+        // He went to rest without a word, or with a scrap in another script (gemma, 2026-12-31): that is no fault to ask about, a goodnight is all that is missing.
+        if (!r.session && pendingRest && (!text || noWords || (!/[a-z]/i.test(text.replace(/\[state:[a-z]+\]/gi, "")) && /[a-z]/i.test(lastUserText()))) && !callsOf(r, text).calls.length && toolGuard.okCalls(r.extra).every((c) => c.name === "rest_mode")) return finish(/\b(?:night|bed|tonight|tomorrow)\b|goodnight/i.test(lastUserText()) ? "Goodnight. Sleep well." : "Going to rest. Send me a message when you want me back.");
         if (!r.session && !r.emptyRetried && (!text || noWords) && !callsOf(r, text).calls.length && r.rounds < maxRounds() - 1) {
           r.emptyRetried = true; r.rounds++; miss("empty_reply", "");
           emit("working", { id: r.id, text: "Thinking again." });
@@ -3477,7 +3500,7 @@ function startChat(sessionMode) {
       res.on("data", (c) => { buf += c; const parts = buf.split("\n"); buf = parts.pop(); parts.forEach(line); });
       res.on("end", () => {
         if (buf.trim()) line(buf);
-        if (!r.toolCalls.length && r.gemmaCalls && r.gemmaCalls.length) r.toolCalls = r.gemmaCalls; // tool calls the model wrote out as text
+        if (!r.toolCalls.length && r.gemmaCalls && r.gemmaCalls.length) r.toolCalls = r.gemmaCalls.filter((c) => !(c.typed && r.untrusted)).map((c) => ({ function: c.function })); // tool calls the model wrote out as text
         if (parseTag(r.raw).pending && r.raw.trim()) { r.text = r.raw.trim(); !r.session && emit("delta", { id: r.id, text: r.text, tag: null }); }
         console.log("Chat " + store.settings.model + ": first words after " + (firstAt ? ((firstAt - t0) / 1000).toFixed(1) + "s" : "n/a") + (stats && stats.load > 0.5 ? ", model load " + stats.load.toFixed(1) + "s" : "") + (thinkChunks && !payload.think ? ", " + thinkChunks + " thinking chunks (thinking is NOT off)" : ""));
         if (process.env.ATLAS_DEBUG_CHAT) console.log("DEBUG reply: " + short(r.rawAll, 300) + " | tool calls: " + short(JSON.stringify(r.toolCalls), 300));

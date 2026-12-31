@@ -5,7 +5,7 @@ node -e 'const c=require("./config.bak.json");c.ollamaUrl="http://127.0.0.1:1149
 node mock3.js & MP=$!
 (cd $D; ATLAS_TEST_ALLOW_PRIVATE=1 ATLAS_DDG_URL=http://127.0.0.1:4555/html/ node server.js >server.log 2>&1 & echo $! > ../srv.pid); sleep 1.3
 say() { curl -s -X POST localhost:3112/api/send -d "{\"text\":\"$1\"}" >/dev/null; sleep ${2:-1.2}; }
-last() { curl -s localhost:3112/api/history | python3 -c 'import sys,json;m=json.load(sys.stdin)["messages"];print("  ",m[-1]["role"]+":",m[-1]["text"])'; }
+last() { curl -s localhost:3112/api/history | "${TEST_PYTHON:-python3}" -c 'import sys,json;m=json.load(sys.stdin)["messages"];print("  ",m[-1]["role"]+":",m[-1]["text"])'; }
 curl -s -N localhost:3112/api/events > events.log & EP=$!; sleep .3
 echo "== plain chat"; say "hi"; last
 echo "== search"; say "search pizza"; last

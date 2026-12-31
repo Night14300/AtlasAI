@@ -1750,3 +1750,13 @@ Copilot is on, and Atlas's page doesn't have to be open.
  - "Hey Atlas" still exists (section 27), but isn't needed for this. With both on, he may hear you twice, so switch it off.
 Setting (atlas-settings.json, desk): micKey. Pause and scrolllock may be used alone; other keys need ctrl, alt or shift.
 It uses the microphone chosen in Windows (Settings, System, Sound, Input). NOT tested: your own voice and room, and music playing.
+
+109. GOODNIGHT IS A GOODNIGHT (2026-12-31)
+------------------------------------------
+"Good work today, Atlas. Goodnight" got the answer "I do not have a specific request to check". A check in the code meant to stop him
+guessing about your calendar saw "today", and "tasks" in his answer before, and sent him off to look. A goodbye, a greeting, thanks or
+praise that asks for nothing is now left alone (pleasantry.js). "Goodnight, what's on tomorrow?" is still looked up, and a goodnight that
+says something about your schedule is still checked. Questions about himself ("How do you like helping me with tasks?") are left alone
+too. When he goes to rest without a word, he now says goodnight instead of apologizing.
+"Goodnight, remind me at 9 tomorrow to call the dentist" set nothing, because he typed the reminder as code in his answer. A tool call
+typed on a line of its own is now really made, with the same approvals as always, and never after he has read a web page or an email.
