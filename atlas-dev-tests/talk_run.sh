@@ -2,7 +2,7 @@ cd "$(dirname "$0")"
 D=atlas-control-center
 cp $D/config.json config.bak; cp config.bak config.bak.json
 rm -rf $D/data; mkdir -p $D/data; rm -f mock4.log
-node -e 'const c=require("./config.bak.json");c.ollamaUrl="http://127.0.0.1:11499";c.port=3117;c.voicePort=5107;c.voicePython="python3";require("fs").writeFileSync("'$D'/config.json",JSON.stringify(c))'
+node -e 'const c=require("./config.bak.json");c.ollamaUrl="http://127.0.0.1:11499";c.port=3117;c.voicePort=5107;c.voicePython=process.env.TEST_PYTHON||"python3";require("fs").writeFileSync("'$D'/config.json",JSON.stringify(c))'
 node mock4.js & MP=$!
 (cd $D; ATLAS_NET=${NET:-up} ATLAS_VOICE_FAKE=1 node server.js >server.log 2>&1 & echo $! > ../srv.pid); sleep 2.2
 echo "== status"; curl -s localhost:3117/api/voice/status; echo
