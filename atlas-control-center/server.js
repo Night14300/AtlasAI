@@ -468,6 +468,7 @@ const LESSONS = {
   false_change_replaced: "You have said you changed the calendar or to-dos without calling a tool. Call find_tools and run_tool first, then report the result.",
   ungrounded: "You have answered about the calendar or to-dos without looking. Look with a tool first, every time.",
   claimed_approval: "You have said an approval was waiting when you never made the call. Call run_tool; the tool itself sends the approval card.",
+  claimed_card: "You have told the person to approve a Copilot card that did not exist. Only desk_plan makes the card: call it first, every time.",
   false_approval_replaced: "You have said an approval was waiting when you never made the call. Call run_tool; the tool itself sends the approval card.",
   gate_sent_back: "You have asked the person things you could do yourself. If they asked for it, do it.",
   gate_lookup_first: "You have asked the person things a quick lookup would answer. Look first.",
@@ -3303,6 +3304,11 @@ function startChat(sessionMode) {
   }
   // "It's waiting for your OK", "I've prepared the email": a pending approval is claimed.
   const PENDING = /\bwaiting (?:for|on) your (?:ok|okay|approval|go-?ahead|confirmation)\b|\bneeds? your (?:ok|okay|approval)\b|\btap approve\b|\b(?:i(?:'|’)ve|i have) (?:prepared|drafted|queued|set up) (?:that|the|an|your|a) (?:email|message|reply|request)\b|\b(?:ready|queued) for your (?:approval|ok|okay)\b|\bsent (?:you )?an approval\b|\b(?:i am|i(?:'|’)m|i will|i(?:'|’)ll)\s+(?:now\s+)?(?:sending|send|submitting|making|asking)\s+(?:you\s+)?(?:a|an|the)\s+(?:request|approval)\b/i;
+  // "Approve the card and I'll start": a Copilot card is claimed. Only desk_plan makes one (README 116).
+  const CARD_SAID = /\b(?:approve|accept|confirm|ok(?:ay)?) (?:the|this|that|my) (?:\w+ )?(?:card|plan|steps?)\b|\b(?:press|hit|tap|click|select|choose) (?:on )?["'\u201c\u2018*]*approve\b|\b(?:once|when|after|as soon as) you(?:['\u2019]ve)? approved? (?:it|this|that|the|my)\b|\b(?:sent|put up|made|created) (?:you )?(?:a|the) (?:\w+ )?card\b|\b(?:card|plan)\b[^.?!]{0,40}\bwaiting (?:for|on) (?:you|your)\b/i;
+  function claimsCard(text, r) {
+    return !r.session && deskOn() && !(r.approvals || []).length && (CARD_SAID.test(String(text || "")) || (PENDING.test(String(text || "")) && /\b(?:copilot|browser|screen|window|game|play|document)\b/i.test(text))) && !desk.waiting().length && !store.pings.some((p) => p.status === "open" && Date.now() - p.ts < 30 * 60000);
+  }
   function claimsPendingApproval(text) { return PENDING.test(String(text || "")); }
   // Changes through Composio: one line from what the gateway really did, so a reply can never overstate it.
   // YELLOW changes are listed as made; RED actions as waiting for approval (never as done).
@@ -3420,6 +3426,19 @@ function startChat(sessionMode) {
           emit("working", { id: r.id, text: "Thinking again." });
           r.extra.push({ role: "user", content: "SYSTEM NOTE: your last reply came back empty. Reply to the person now; if their request needs a tool, call it" + emptyHint(r) + ". Do not mention this note." });
           round(); return;
+        }
+        // He tells them to approve a card that isn't there: he has to make the plan, and if he still only talks, code makes it from their words.
+        if (text && !callsOf(r, text).calls.length && claimsCard(text, r)) {
+          miss("claimed_card", text); emit("working", { id: r.id, text: "Working out the steps." });
+          if (!r.cardNudged && !r.extra.some((m) => m.role === "tool" && m.tool_name === "desk_plan") && r.rounds < maxRounds() - 1) {
+            r.cardNudged = true; r.rounds++; r.extra.push({ role: "assistant", content: r.raw });
+            r.extra.push({ role: "user", content: "SYSTEM CHECK: there is no card. You only talked about it, and nothing has happened. A card exists only after you call desk_plan. Call desk_plan now with the person's whole request. Do not mention this check; the person cannot see it." }); round(); return;
+          }
+          desk.propose(askedFor(), { h: r.desk && r.desk.h, card: !!r.desk, game: gameLately() }).then((j) => {
+            if (r.aborted) { desk.decline(j.id); return finish(""); }
+            r.approvals = (r.approvals || []).concat("Copilot: " + j.goal); finish(changeFacts("I've worked out the steps for this. Approve the card and I'll start.", r));
+          }, (e) => finish(r.aborted ? "" : "I couldn't make a plan for that, so there is no card to approve and nothing was done. " + e.message));
+          return;
         }
         // The model says something is waiting for the person's approval, but no approval request was made. Make it really ask.
         if (!r.session && !r.approvalNudged && composioOn() && !(r.approvals || []).length && r.rounds < maxRounds() - 1 && text && !callsOf(r, text).calls.length && claimsPendingApproval(text)) {

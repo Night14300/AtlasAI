@@ -1854,3 +1854,11 @@ then "Go on anyway".
 Some sites don't allow automated use even after you did their check. That is up to the site's terms.
 Tested on made-up pages. On the demo pages of Google reCAPTCHA and hCaptcha he finds the real box; five ordinary pages gave no false alarm.
 NOT tested: a real full-page check (Cloudflare), and doing a real check in his browser. Some sites may keep showing it, because Chrome is being steered by a program.
+
+116. NO MORE TALK OF A CARD THAT ISN'T THERE (2026-12-31)
+---------------------------------------------------------
+Asked to play a game or do something on the screen, he sometimes answered "Approve the card and I'll start" without making the plan. The answer
+card then only had "Ask more" and "Close", and nothing could be approved. Now that sentence can't stand by itself: he is sent back once to make
+the plan, and if he still only talks, the plan is made from your own words. Either way the card with the steps and "Approve" appears. If no plan
+can be made, he says so and names no card. Nothing starts without your approval, as before.
+Measured with the real model on pretend Windows: atlas-dev-tests/card_live_run.sh.
