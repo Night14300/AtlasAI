@@ -23,8 +23,8 @@ function changed(a, b) { if (!a || !b || a.w !== b.w || a.h !== b.h) return 1; l
 /* ---- cells of a board ---- */
 // The model points at the board roughly. The lines between the cells all have one colour, so slide the grid until it lies on them.
 function snap(f, box, rows, cols) {
-  const one = (a0, a1, n, len, from, to, get) => { // along one direction
-    const span = (a1 - a0) * len, reach = Math.max(3, Math.round(span / n * 0.16)), lines = (p, q) => Array.from({ length: n + 1 }, (_, k) => Math.round(p + (q - p) * k / n)), s0 = a0 * len, s1 = a1 * len; let best = 0, hits = [];
+  const one = (a0, a1, n, len, from, to, get, inner) => { // along one direction
+    const span = (a1 - a0) * len, reach = Math.max(3, Math.round(span / n * 0.16)), lines = (p, q) => Array.from({ length: n + 1 }, (_, k) => Math.round(p + (q - p) * k / n)).slice(inner ? 1 : 0, inner ? n : n + 1), s0 = a0 * len, s1 = a1 * len; let best = 0, hits = [];
     const spots = []; for (let i = 0; i < 40; i++) spots.push(Math.round(from + (to - from) * (0.03 + 0.94 * i / 39)));
     for (let p = Math.round(s0) - reach; p <= s0 + reach; p++) for (let q = Math.round(s1) - reach; q <= s1 + reach; q++) {
       if (p < 0 || q >= len) continue; const v = []; for (const l of lines(p, q)) for (const t of spots) v.push(get(Math.min(len - 1, l), t)); const mid = [0, 1, 2].map((c) => v.map((x) => x[c]).sort((x, y) => x - y)[v.length >> 1]), good = v.filter((x) => Math.abs(x[0] - mid[0]) + Math.abs(x[1] - mid[1]) + Math.abs(x[2] - mid[2]) < 30).length / v.length;
@@ -33,8 +33,15 @@ function snap(f, box, rows, cols) {
     if (best < 0.93 || !hits.length) return null; const avg = (k) => hits.reduce((t, x) => t + x[k], 0) / hits.length; return [avg(0) / len, avg(1) / len];
   };
   const at = (x, y) => { const i = (y * f.w + x) * 3; return [f.px[i], f.px[i + 1], f.px[i + 2]]; };
-  const xs = one(box.x0, box.x1, cols, f.w, box.y0 * f.h, box.y1 * f.h, (l, t) => at(l, Math.min(f.h - 1, t))), ys = one(box.y0, box.y1, rows, f.h, box.x0 * f.w, box.x1 * f.w, (l, t) => at(Math.min(f.w - 1, t), l));
+  // A banner over the edge hides an outer line; then the lines inside have to do (README 112).
+  const fit = (...a) => one(...a) || (a[2] > 2 ? one(...a, true) : null), xs = fit(box.x0, box.x1, cols, f.w, box.y0 * f.h, box.y1 * f.h, (l, t) => at(l, Math.min(f.h - 1, t))), ys = fit(box.y0, box.y1, rows, f.h, box.x0 * f.w, box.x1 * f.w, (l, t) => at(Math.min(f.w - 1, t), l));
   return xs && ys ? { x0: xs[0], x1: xs[1], y0: ys[0], y1: ys[1] } : null;
+}
+// Do the lines between the cells still lie where they were? 1: one colour all along; clearly less: the board has moved, or something covers it.
+function lined(f, rows, cols) {
+  const v = [], at = (x, y) => { const i = (Math.min(f.h - 1, Math.round(y)) * f.w + Math.min(f.w - 1, Math.round(x))) * 3; v.push([f.px[i], f.px[i + 1], f.px[i + 2]]); };
+  for (let i = 0; i < 40; i++) { const t = 0.03 + 0.94 * i / 39; for (let k = 1; k < cols; k++) at(f.w * k / cols, f.h * t); for (let k = 1; k < rows; k++) at(f.w * t, f.h * k / rows); }
+  const mid = [0, 1, 2].map((c) => v.map((x) => x[c]).sort((x, y) => x - y)[v.length >> 1]); return v.filter((x) => Math.abs(x[0] - mid[0]) + Math.abs(x[1] - mid[1]) + Math.abs(x[2] - mid[2]) < 30).length / v.length;
 }
 // What one cell looks like, whatever its exact place: its main colour and the shape of what is drawn on it.
 const GW = 16, GH = 12;
@@ -53,4 +60,4 @@ function unlike(a, b) {
   let s = 0; for (let i = 0; i < a.mask.length; i++) s += Math.abs(a.mask[i] - b.mask[i]); return Math.max(c, s / a.mask.length / 0.17, Math.abs(a.w - b.w) / 0.09, Math.abs(a.h - b.h) / 0.09);
 }
 function cells(f, rows, cols) { const out = []; for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) out.push(cell(f, x * f.w / cols, y * f.h / rows, (x + 1) * f.w / cols, (y + 1) * f.h / rows)); return out; }
-module.exports = { encode, decode, changed, snap, cells, unlike };
+module.exports = { encode, decode, changed, snap, lined, cells, unlike };

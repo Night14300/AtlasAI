@@ -1796,3 +1796,16 @@ the website, then said he can't play games and offered to write a script. The pl
    to write a script, it is sent back to make the plan.
 He still starts only after your yes. Tested with his real model on play2048.co, in his own browser: three short games in a row.
 NOT tested: the site's own message after a game is won there.
+
+112. 2048: WHEN THE PAGE MOVES UNDER HIM (2026-12-31)
+-----------------------------------------------------
+A game in his own browser was lost after 202 moves with 128 as the biggest tile. He looked for the board once, at the start. If the page moved
+after that (a banner, an advert, somebody scrolling), he saw the tiles half cut off, took a 32 for a 256 or a 16, and played on from that.
+ - After every move he now checks that the lines between the cells are where they were. If not, he finds the board again and goes on; the
+   card says "The board moved. Finding it again."
+ - A second reading that still breaks the rules of the game is no longer believed. He looks for the board again first.
+ - If the board is gone, he stops and says that he lost sight of it, instead of pressing keys blindly.
+ - A banner over the edge of the board (play2048.co shows "Welcome to 2048" there) no longer keeps him from finding the exact lines.
+ - The end of every round is in the server window: moves, biggest tile, misreads, how often he had to find the board.
+He can still lose: with every tile read right, the look-ahead reached 2048 in 23 of 24 pretend games.
+NOT known for certain: what moved in the game that was lost; no pictures are kept. A shift of 30 pixels gave the same kind of misreading.

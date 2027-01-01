@@ -171,7 +171,7 @@ async function boot(fakePort) {
     await ans(p, "Not now"); await sleep(150); ok("Not now: nothing happens", W0().windows[1].items[0].value === "milk" && (await D()).jobs[0].status === "declined");
     let j = await go("add eggs", plans["add eggs"]); ok("Approve: exactly those steps, with the pointer moved to each", j.status === "done" && W0().windows[1].items[0].value === "milk\neggs" && W0().windows[1].items[1].pressed === 1 && W0().log.filter((x) => x.cmd === "point").length === 2, j);
     ok("nothing else was touched", !W0().windows[0].items[0].pressed && !W0().windows[1].items[2].pressed); r = await post("undo", { id: j.id }); ok("undo puts the text back", W0().windows[1].items[0].value === "milk" && /Undone: 1/.test(r.json.jobs[0].result), r.text);
-    j = await go("add eggs", plans["add eggs"]); change((w) => { w.windows[1].items[0].value = "mine now"; }); r = await post("undo", { id: j.id }); ok("undo leaves text alone that was changed since", W0().windows[1].items[0].value === "mine now"); world();
+    j = await go("add eggs", plans["add eggs"]); change((w) => { w.windows[1].items[0].value = "mine now"; }); r = await post("undo", { id: j.id }); ok("undo leaves text alone that was changed since", W0().windows[1].items[0].value === "mine now", [W0().windows[1].items[0].value, r, W0().log.slice(-4)]); world();
 
     /* second yes */
     r = await plan("send it", [{ do: "app_click", target: "Send now" }]); await ans({ id: r.job.ping }, "Approve"); p = await card("Send now"); ok("a send button asks again by its real name", !!p && !W0().windows[1].items[2].pressed); await ans(p, "No, stop"); j = await finish(r.job.id); ok("no: it isn't pressed", j.status === "failed" && !W0().windows[1].items[2].pressed, j);
