@@ -7,7 +7,13 @@ function run(q) {
   if (q.cmd === "mic") { if (q.cancel) say({ event: "mic", state: "cancelled" }); return {}; }
   if (q.cmd === "askbox") { fs.writeFileSync(F + ".box", "1"); return {}; }
   if (q.cmd === "card") { if (get().noCard) return { error: "no card" }; fs.writeFileSync(F + ".card", JSON.stringify(q)); return {}; }
-  const w = get(), win = w.windows.find((x) => x.h === q.h); if (q.cmd !== "idle" && q.cmd !== "windows" && (q.cmd !== "items" || w.logItems)) { w.log.push(q); put(w); }
+  const w = get(), win = w.windows.find((x) => x.h === q.h), GF = F + ".game"; // the game has its own file, which only this program writes, so the test can change the windows meanwhile
+  if (q.cmd === "frame" || q.cmd === "tap") {
+    if (w.front !== q.h) return { front: false, title: win.title, ww: 800, wh: 600 }; const B = require("./fake_board.js"); let g = null; try { g = JSON.parse(fs.readFileSync(GF, "utf8")); } catch (e) { /* not begun */ } if (!g || g.id !== win.game) g = { id: win.game, b: [[0, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0], [0, 0, 0, 0]], keys: [] };
+    if (q.cmd === "frame") { const f = B.frame(g.b, { x0: q.x / 800, y0: q.y / 600, x1: (q.x + q.w) / 800, y1: (q.y + q.hh) / 600 }, q.width, Math.round(q.width * q.hh / q.w)); if (!g.keys.length) fs.writeFileSync(GF, JSON.stringify(g)); return { front: true, title: win.title, w: f.w, hh: f.h, ww: 800, wh: 600, bgr: f.px.toString("base64") }; }
+    const m = require("./atlas-control-center/desk/games.js").move(g.b, q.keys); g.keys.push(q.keys); if (m.ok) g.b = B.add(m.b); fs.writeFileSync(GF, JSON.stringify(g)); return { front: true };
+  }
+  if (q.cmd !== "idle" && q.cmd !== "windows" && (q.cmd !== "items" || w.logItems)) { w.log.push(q); put(w); }
   if (q.cmd === "windows") return { windows: w.windows.filter((x) => !x.closed).map((x) => Object.assign({ min: false, admin: false, x: 0, y: 0, w: 800, hh: 600 }, x, { items: undefined })) };
   if (q.cmd === "items") return { items: win.items.map((x, i) => Object.assign({ i, can: true, pw: false, x: 10, y: 10 + i * 30, w: 100, hh: 20 }, x, typeof x.value === "string" ? { value: x.value.slice(0, 400) } : {})), url: win.url || "", password: win.items.some((x) => x.pw), more: false };
   if (q.cmd === "shot") return { png: "aGk=", w: 1, hh: 1, sig: Buffer.from(win.look || [1, 2, 3]).toString("base64") };

@@ -28,7 +28,7 @@
       if (on) r.appendChild(btn("Stop", "st", function () { post("stop"); }));
       if (j.status === "waiting" && j.ping) {
         if (editing && editing.id === j.id) { r.appendChild(btn("Save changes", "", function () { var e = editing; editing = null; post("edit", { id: e.id, steps: e.steps }, "Checking the steps..."); })); r.appendChild(btn("Cancel", "pl", function () { editing = null; load(); })); }
-        else { r.appendChild(btn("Approve", "", function (x) { x.disabled = true; answer(j.ping, "Approve"); })); r.appendChild(btn("Change the steps", "pl", function () { editing = { id: j.id, steps: j.steps.map(function (s) { var o = {}; ["do", "target", "text", "find", "url", "pages", "add"].forEach(function (k) { if (s[k] != null) o[k] = s[k]; }); return o; }) }; draw(); })); r.appendChild(btn(j.idea ? "Deny" : "Not now", "pl", function () { answer(j.ping, j.idea ? "Deny" : "Not now"); })); }
+        else { r.appendChild(btn("Approve", "", function (x) { x.disabled = true; answer(j.ping, "Approve"); })); r.appendChild(btn("Change the steps", "pl", function () { editing = { id: j.id, steps: j.steps.map(function (s) { var o = {}; ["do", "target", "text", "find", "url", "pages", "minutes", "add"].forEach(function (k) { if (s[k] != null) o[k] = s[k]; }); return o; }) }; draw(); })); r.appendChild(btn(j.idea ? "Deny" : "Not now", "pl", function () { answer(j.ping, j.idea ? "Deny" : "Not now"); })); }
       }
       if (j.canUndo) r.appendChild(btn("Undo", "pl", function () { post("undo", { id: j.id }, "Undoing..."); }));
       if (r.firstChild) b.appendChild(r); return b;

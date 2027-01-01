@@ -36,6 +36,8 @@ function chromePath() {
 // Why an address is off limits, or "".
 function badUrl(u) { const x = parse(u); if (!x || !/^https?:$/.test(x.protocol)) return "only http and https pages can be opened"; if (x.username || x.password) return "that address carries a sign-in"; if (!TEST_OK(x) && privateHost(x.hostname)) return "addresses on this PC or the home network are off limits"; if (MONEY.test(x.hostname.replace(/[.-]/g, " "))) return "banks, payments and money pages are off limits"; return ""; }
 const TEST_OK = (x) => !!process.env.ATLAS_DESK_TEST_HOST && process.env.ATLAS_DESK_TEST_HOST.split(",").includes(x.host); // tests only
+// The same addresses once more, where Chrome looks addresses up: that also stops WebSockets, which the block on requests never sees.
+const RESOLVE = () => { const test = (process.env.ATLAS_DESK_TEST_HOST || "").split(",").map((x) => x.replace(/:\d+$/, "")).filter(Boolean); return PRIVATE.map((h) => h.replace("\\[", "[")).filter((h) => !test.some((t) => new RegExp("^" + h.replace(/[.[\]]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$").test(t))).map((h) => "MAP " + h + " ~NOTFOUND").join(","); };
 
 module.exports = function createChrome(o) {
   // o.profile: the folder of his own profile; o.log(text)
@@ -52,7 +54,9 @@ module.exports = function createChrome(o) {
       // Sent in this order without waiting in between: a paused page only answers some of these once it runs. The block comes first.
       const block = send("Fetch.enable", { patterns: PRIVATE.flatMap((h) => ["http://", "https://", "ws://", "wss://"].flatMap((s) => [{ urlPattern: s + h + "/*" }, { urlPattern: s + h + ":*" }])) }, sid);
       const rest = [send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sid), send("Page.enable", {}, sid)].map((x) => x.catch(() => {}));
-      await block; await send("Runtime.runIfWaitingForDebugger", {}, sid); await Promise.all(rest);
+      // An ordinary worker has no block of its own: its requests go through the page's. Every other kind stays paused when it can't be blocked.
+      if (info.type === "worker") await block.catch((e) => { if (!/wasn't found/.test(e.message)) throw e; }); else await block;
+      await send("Runtime.runIfWaitingForDebugger", {}, sid); await Promise.all(rest);
       if (info.type === "page") { session = sid; target = info.targetId; world = 0; }
     } catch (e) { /* closed already */ }
   }
@@ -69,7 +73,7 @@ module.exports = function createChrome(o) {
     if (proc && session) return Promise.resolve(); if (opening) return opening;
     return (opening = (async () => {
       const exe = chromePath(); if (!exe) throw new Error("Chrome isn't installed on this PC."); fs.mkdirSync(o.profile, { recursive: true });
-      const args = ["--remote-debugging-pipe", "--user-data-dir=" + o.profile, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=1280,860", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"];
+      const args = ["--remote-debugging-pipe", "--user-data-dir=" + o.profile, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=1280,860", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--host-resolver-rules=" + RESOLVE()];
       if (process.env.ATLAS_DESK_HEADLESS) args.push("--headless=new"); args.push("about:blank");
       proc = spawn(exe, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: false }); const me = proc; w = proc.stdio[3]; r = proc.stdio[4]; buf = [];
       w.on("error", () => {}); proc.on("exit", () => { if (proc === me) gone(); }); proc.on("error", () => { if (proc === me) gone(); });
@@ -119,10 +123,15 @@ module.exports = function createChrome(o) {
   const links = () => js(`(() => { const seen = new Set(), out = [], ddg = /(^|\\.)duckduckgo\\.com$/.test(location.hostname), wiki = /\\.wikipedia\\.org$/.test(location.hostname); for (const a of document.querySelectorAll(ddg ? "a[data-testid=result-title-a],a.result__a" : wiki ? ".mw-search-result-heading a" : "a[href]")) { if (!/^https?:/.test(a.href) || /duckduckgo\\.com\\/y\\.js/.test(a.href) || (!ddg && !wiki && a.closest("nav,header,footer,aside,[role=navigation],[role=menu],[role=banner],[role=contentinfo]"))) continue; const u = new URL(a.href); const real = u.searchParams.get("uddg") || u.searchParams.get("url") || a.href; let h; try { h = new URL(real).hostname; } catch (e) { continue; } const t = (a.innerText || "").replace(/\\s+/g, " ").trim(); if ((!wiki && (h === location.hostname || h.endsWith("." + location.hostname.split(".").slice(-2).join(".")))) || t.length < (wiki ? 2 : 12) || seen.has(real.split("#")[0])) continue; seen.add(real.split("#")[0]); out.push({ url: real, host: h, title: t.slice(0, 160) }); if (out.length >= 25) break; } return out; })()`);
   // The page wants proof that a person is there. That is for the person to give, never for Atlas.
   const human = () => js(`/bots use DuckDuckGo too|complete the following challenge|(?:confirm|verify|prove)[^.]{0,40}\\bhuman\\b|unusual traffic|(?:are|you're) not a robot/i.test(document.body.innerText.slice(0, 20000))`);
+  // The live feed (README 110): a part of the page as PNG, and one arrow key. The page is asked for its size once per call to size().
+  async function size() { return js("({ w: innerWidth, h: innerHeight, k: devicePixelRatio })"); }
+  async function picture(box, width) { const v = box && (await size()), c = box && { x: box.x0 * v.w, y: box.y0 * v.h, width: (box.x1 - box.x0) * v.w, height: (box.y1 - box.y0) * v.h }; return Buffer.from((await page("Page.captureScreenshot", Object.assign({ format: "png" }, c ? { clip: Object.assign(c, { scale: Math.min(1, width / (c.width * v.k)) }) } : {}))).data, "base64"); }
+  const active = (on) => page("Emulation.setFocusEmulationEnabled", { enabled: !!on }).catch(() => {}); // many games pause when their window isn't the active one
+  async function arrow(k) { const key = { up: ["ArrowUp", 38], down: ["ArrowDown", 40], left: ["ArrowLeft", 37], right: ["ArrowRight", 39] }[k]; if (!key) throw new Error("That key isn't on the list."); for (const type of ["rawKeyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key: key[0], code: key[0], windowsVirtualKeyCode: key[1] }); }
   async function shot() { await check(); return (await page("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data; }
   const unpoint = () => js(`(() => { const h = document.getElementById("__atlas_pointer"); if (h) h.remove(); })()`).catch(() => {});
   function close() { const p = proc; if (!p) return; send("Browser.close").catch(() => {}); setTimeout(() => { try { p.kill(); } catch (e) { /* gone */ } }, 2500).unref(); gone(); }
   const front = async () => { await open(); await page("Page.bringToFront"); };
-  return { open, go, items, click, type, enter, focused, text, scroll, links, human, shot, unpoint, close, front, settle, isOpen: () => !!(proc && session), pid: () => proc && proc.pid, url: async () => (proc && session ? check() : ""), dialogs: () => dialogs.splice(0) };
+  return { picture, arrow, active, open, go, items, click, type, enter, focused, text, scroll, links, human, shot, unpoint, close, front, settle, isOpen: () => !!(proc && session), pid: () => proc && proc.pid, url: async () => (proc && session ? check() : ""), dialogs: () => dialogs.splice(0) };
 };
 Object.assign(module.exports, { badUrl, chromePath });

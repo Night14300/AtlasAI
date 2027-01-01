@@ -1008,7 +1008,7 @@ EXTRA_TOOLS.desk_plan = {
   on: deskOn,
   def: { type: "function", function: {
     name: "desk_plan",
-    description: "Do something on the person's screen for them: edit the Google document they have open, research the web in your own browser window (reading several pages in depth), click and type in a program, or use their phone. This only makes a list of steps and sends it to them for approval; nothing happens until they press Approve. Use it when they ask you to do, change, write, fill in or research something \"on my screen\", \"in this document\", \"in this program\", \"on my phone\", or say Copilot. For a quick fact use web_search instead.",
+    description: "Do something on the person's screen for them: edit the Google document they have open, research the web in your own browser window (reading several pages in depth), click and type in a program, play a game that works with the arrow keys (like 2048) live, or use their phone. This only makes a list of steps and sends it to them for approval; nothing happens until they press Approve. Use it when they ask you to do, change, write, fill in or research something \"on my screen\", \"in this document\", \"in this program\", \"on my phone\", or say Copilot. For a quick fact use web_search instead.",
     parameters: { type: "object", properties: { task: { type: "string", description: "The whole job in the person's own words, with every name, text and detail they gave" }, where: { type: "string", enum: ["pc", "phone"], description: "phone only when it should happen on the phone" } }, required: ["task"] }
   } },
   run: async (a, r) => {

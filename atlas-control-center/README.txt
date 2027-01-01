@@ -1760,3 +1760,24 @@ says something about your schedule is still checked. Questions about himself ("H
 too. When he goes to rest without a word, he now says goodnight instead of apologizing.
 "Goodnight, remind me at 9 tomorrow to call the dentist" set nothing, because he typed the reminder as code in his answer. A tool call
 typed on a line of its own is now really made, with the same approvals as always, and never after he has read a web page or an email.
+
+110. PLAYING LIVE (2026-12-31)
+------------------------------
+The Copilot can now watch one place many times a second and press the arrow keys by himself, as in a game of 2048. Open the game, press
+the Ask Atlas key or the Pause key and say "Play 2048". You get one card for the whole round. Approve it, and he plays until he has the
+2048 tile, the game is over, the time is up (20 minutes unless you say otherwise, 30 at most) or you stop him.
+ - "Get to the 512 tile" and "play for 5 minutes" work. "Play 2048 in your own browser" plays in his Chrome, so you can go on working.
+ - In your own window he plays only while that window is in front. Use the mouse or keyboard and he waits; look at another window and the
+   card says "Paused". Your stop key and Stop on the card end it at once.
+ - One yes covers only the arrow keys, only in that window, only on that page. A page that is off limits (section 103) ends the round, and
+   so does another page or a changed window size. He never suggests playing by himself.
+How he does it: his model finds the board and reads the tiles once. After that code recognizes each tile, about 14 looks a second, and asks
+the model only about new ones. After every move the board has to be what the rules say, or he looks again.
+The moves in 2048 come from a look-ahead in code, not from his model. Say "Play 2048 by yourself" and he chooses every move with his own
+judgement. That is slower and usually ends around 256 or 512.
+Other games: he presses only arrow keys, and without a rule book (desk/games.js) his model decides from the picture, once or twice a second.
+Fine for slow puzzles, too slow for Snake or anything that doesn't wait.
+Pages in his own browser that work in the background ("workers") now run; before, they stayed frozen and some games had no tiles. His
+browser also can't reach this PC or your home network through WebSockets any more, which the old block missed.
+Tested on play2048.co in a real Chrome window: the 2048 tile after 947 moves in 7 minutes. Setting (atlas-settings.json, desk): liveMinutes.
+NOT tested: other 2048 sites and apps, games in full screen, several screens, and a game without known rules on a real page.

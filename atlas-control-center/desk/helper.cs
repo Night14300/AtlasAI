@@ -10,6 +10,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
@@ -45,12 +46,15 @@ namespace AtlasDesk {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] i, int cb);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint c, uint t);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref POINT p, ref SIZE s, IntPtr src, ref POINT sp, int key, ref BLEND b, int f);
+    [DllImport("gdi32.dll")] public static extern int SetStretchBltMode(IntPtr dc, int m);
+    [DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int sw, int sh, int op);
     [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
@@ -291,6 +295,8 @@ namespace AtlasDesk {
       switch (S(q, "cmd")) {
         case "windows": return R("windows", Windows());
         case "shot": return Shot(h, (int)Math.Max(320, I(q, "width")), B(q, "sig"));
+        case "frame": return Frame(h, q);
+        case "tap": return Live(h, S(q, "keys"));
         case "mic": if (B(q, "cancel")) Mic.Cancel(); else Mic.Toggle(); return R();
         case "askbox": ui.BeginInvoke(new MethodInvoker(delegate { AskBox.Open(); })); return R();
         case "card": { Dictionary<string, object> w = Sub(q, "watch"), a = Sub(q, "ask"), pos = Sub(q, "at"); bool up = false; ui.Invoke(new MethodInvoker(delegate { Card.Set(w, a, pos); up = Card.Watch != null && N.IsWindowVisible(Card.Watch.Handle); })); return up || w == null ? R() : R("error", "The card couldn't be shown."); }
@@ -333,6 +339,24 @@ namespace AtlasDesk {
       }
     }
 
+    // One picture of the live feed (README 110): only the asked part of the window, straight from the screen, as raw colours. Atlas's own cards
+    // aren't in it. Only while that window is in front, so nothing else is ever in the picture.
+    static Dictionary<string, object> Frame(IntPtr h, Dictionary<string, object> q) {
+      if (!N.IsWindow(h)) return R("error", "That window is closed."); IntPtr f = N.GetForegroundWindow(); StringBuilder t = new StringBuilder(400); N.GetWindowText(h, t, 400); if (f != h) return R("front", false, "title", t.ToString());
+      N.RECT r; N.GetWindowRect(h, out r); int x = r.L + (int)I(q, "x"), y = r.T + (int)I(q, "y"), w = Math.Min((int)I(q, "w"), r.R - x), hh = Math.Min((int)I(q, "hh"), r.B - y); if (w < 8 || hh < 8) return R("error", "The window changed its size.");
+      int tw = Math.Min(w, (int)Math.Max(32, I(q, "width"))), th = Math.Max(1, (int)((long)hh * tw / w));
+      using (Bitmap s = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) {
+        using (Graphics g = Graphics.FromImage(s)) { IntPtr dc = g.GetHdc(), sc = N.GetDC(IntPtr.Zero); N.SetStretchBltMode(dc, 4); N.StretchBlt(dc, 0, 0, tw, th, sc, x, y, w, hh, 0x00CC0020); N.ReleaseDC(IntPtr.Zero, sc); g.ReleaseHdc(dc); }
+        BitmapData d = s.LockBits(new Rectangle(0, 0, tw, th), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb); byte[] o2 = new byte[tw * th * 3]; for (int i = 0; i < th; i++) Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)i * d.Stride), o2, i * tw * 3, tw * 3); s.UnlockBits(d);
+        return R("front", N.GetForegroundWindow() == h, "title", t.ToString(), "bgr", Convert.ToBase64String(o2), "w", tw, "hh", th, "ww", r.R - r.L, "wh", r.B - r.T);
+      }
+    }
+    // A key of the live feed: only arrows, and only when that window is in front already. It never pulls a window to the front.
+    static Dictionary<string, object> Live(IntPtr h, string key) {
+      ushort vk; if (!Regex.IsMatch(key, "^(up|down|left|right)$") || !KEYS.TryGetValue(key, out vk)) return R("error", "That key isn't on the list."); if (N.GetForegroundWindow() != h) return R("front", false);
+      Send(K(vk, 0, 0)); Thread.Sleep(35); Send(K(vk, 0, 2)); return R("front", true); // held for a moment: some games look at the keys only once per picture
+    }
+
     static string Tiny(Bitmap b) { // 64 x 36 greys, only to see whether anything changed
       const int W = 64, H = 36; byte[] o2 = new byte[W * H];
       using (Bitmap s = new Bitmap(W, H, PixelFormat.Format24bppRgb)) { using (Graphics g = Graphics.FromImage(s)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(b, 0, 0, W, H); } for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { Color c = s.GetPixel(x, y); o2[y * W + x] = (byte)((c.R * 3 + c.G * 6 + c.B) / 10); } }
@@ -343,7 +367,7 @@ namespace AtlasDesk {
       if (!N.IsWindow(h)) return R("error", "That window is closed."); if (max < 1) max = 150;
       CacheRequest c = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full, TreeFilter = Automation.ControlViewCondition };
       foreach (AutomationProperty p in new AutomationProperty[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsOffscreenProperty, AutomationElement.IsPasswordProperty, AutomationElement.HelpTextProperty, AutomationElement.AutomationIdProperty, AutomationElement.IsValuePatternAvailableProperty, ValuePattern.ValueProperty }) c.Add(p);
-      List<object> l = new List<object>(); List<AutomationElement> keep = new List<AutomationElement>(); List<string> nm = new List<string>(); string url = ""; bool pw = false; Exception err = null; bool full = false;
+      List<object> l = new List<object>(); List<AutomationElement> keep = new List<AutomationElement>(); List<string> nm = new List<string>(); string url = ""; bool page = false, pw = false; Exception err = null; bool full = false;
       Thread t = new Thread(delegate() { // UI Automation can hang on a window that doesn't answer
         try {
           N.SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -356,7 +380,7 @@ namespace AtlasDesk {
                 if (e.Cached.IsPassword) pw = true;
                 object v = e.GetCachedPropertyValue(ValuePattern.ValueProperty, true); string val = v == AutomationElement.NotSupported || e.Cached.IsPassword ? null : v as string;
                 if (type == "Edit" && url.Length == 0 && name.IndexOf("ddress", StringComparison.Ordinal) >= 0) url = val ?? "";
-                if (type == "Document" && val != null && val.IndexOf("://", StringComparison.Ordinal) > 0) url = val;
+                if (type == "Document" && !page && val != null && val.IndexOf("://", StringComparison.Ordinal) > 0) { url = val; page = true; } // the first one is the page itself, the others are ads and frames inside it
                 bool can = type == "Button" || type == "Edit" || type == "Hyperlink" || type == "MenuItem" || type == "ListItem" || type == "TabItem" || type == "CheckBox" || type == "RadioButton" || type == "ComboBox" || type == "TreeItem" || type == "SplitButton" || type == "Document" || type == "DataItem" || type == "Slider";
                 if (!e.Cached.IsOffscreen && !b.IsEmpty && b.Width > 1 && b.Height > 1 && (can || (type == "Text" && name.Length > 1)) && (name.Length > 0 || type == "Edit" || type == "Document")) {
                   if (l.Count >= max) { full = true; break; }
@@ -413,7 +437,8 @@ namespace AtlasDesk {
     }
     static string Norm(string s) { return (s ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Trim(); }
     static void Front(IntPtr h) { if (N.IsIconic(h)) N.ShowWindow(h, 9); N.SetForegroundWindow(h); for (int i = 0; i < 20 && N.GetForegroundWindow() != h; i++) Thread.Sleep(30); }
-    static N.INPUT K(ushort vk, ushort sc, uint f) { N.INPUT i = new N.INPUT { type = 1 }; i.u.k.vk = vk; i.u.k.scan = sc; i.u.k.flags = f; return i; }
+    // As a real keyboard does it: with the place of the key on the keyboard, and arrows and the like marked as the separate keys they are.
+    static N.INPUT K(ushort vk, ushort sc, uint f) { if (vk != 0 && sc == 0) { sc = (ushort)N.MapVirtualKey(vk, 0); if (vk >= 0x21 && vk <= 0x28) f |= 1; } N.INPUT i = new N.INPUT { type = 1 }; i.u.k.vk = vk; i.u.k.scan = sc; i.u.k.flags = f; return i; }
     static void Send(params N.INPUT[] a) { N.SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(N.INPUT))); ownInput = (uint)Environment.TickCount; }
     static void Tap(ushort vk, bool ctrl) { if (ctrl) Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); else Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
     static void Type(string s) { foreach (char ch in s.Replace("\r\n", "\n")) { if (ch == '\n') { Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); } else Send(K(0, ch, 4), K(0, ch, 6)); Thread.Sleep(4); } }
