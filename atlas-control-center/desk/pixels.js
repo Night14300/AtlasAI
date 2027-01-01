@@ -17,6 +17,12 @@ function decode(b) {
   for (let y = 0; y < h; y++) { const f = raw[y * (row + 1)], s = y * (row + 1) + 1, o = y * row; for (let x = 0; x < row; x++) { const a = x >= n ? out[o + x - n] : 0, u = y ? out[o + x - row] : 0, c = y && x >= n ? out[o + x - row - n] : 0; let p = 0; if (f === 1) p = a; else if (f === 2) p = u; else if (f === 3) p = (a + u) >> 1; else if (f === 4) { const q = a + u - c, pa = Math.abs(q - a), pb = Math.abs(q - u), pc = Math.abs(q - c); p = pa <= pb && pa <= pc ? a : pb <= pc ? u : c; } out[o + x] = raw[s + x] + p; } }
   if (n === 3) return { w, h, px: out }; const px = Buffer.alloc(w * h * 3); for (let i = 0, k = 0; i < out.length; i += 4) { px[k++] = out[i]; px[k++] = out[i + 1]; px[k++] = out[i + 2]; } return { w, h, px };
 }
+// A part of a picture (0 to 1), made smaller to at most this width: every new pixel is the average of the old ones under it.
+function cut(f, box, width) {
+  const x0 = Math.max(0, Math.round(box.x0 * f.w)), y0 = Math.max(0, Math.round(box.y0 * f.h)), sw = Math.max(1, Math.min(f.w, Math.round(box.x1 * f.w)) - x0), sh = Math.max(1, Math.min(f.h, Math.round(box.y1 * f.h)) - y0), k = Math.max(1, sw / width), w = Math.max(1, Math.round(sw / k)), h = Math.max(1, Math.round(sh / k)), px = Buffer.alloc(w * h * 3);
+  for (let y = 0, o = 0; y < h; y++) { const a = y0 + Math.floor(y * sh / h), b = Math.max(a + 1, y0 + Math.floor((y + 1) * sh / h)); for (let x = 0; x < w; x++) { const c = x0 + Math.floor(x * sw / w), d = Math.max(c + 1, x0 + Math.floor((x + 1) * sw / w)); let r = 0, g = 0, q = 0, n = 0; for (let j = a; j < b; j++) for (let i = (j * f.w + c) * 3, e = (j * f.w + d) * 3; i < e; i += 3) { r += f.px[i]; g += f.px[i + 1]; q += f.px[i + 2]; n++; } px[o++] = r / n; px[o++] = g / n; px[o++] = q / n; } }
+  return f.bgr ? { w, h, px, bgr: true } : { w, h, px };
+}
 // How much of the picture differs, 0 to 1.
 function changed(a, b) { if (!a || !b || a.w !== b.w || a.h !== b.h) return 1; let n = 0; const p = a.px, q = b.px; for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 36) n++; return n / (p.length / 3); }
 
@@ -60,4 +66,4 @@ function unlike(a, b) {
   let s = 0; for (let i = 0; i < a.mask.length; i++) s += Math.abs(a.mask[i] - b.mask[i]); return Math.max(c, s / a.mask.length / 0.17, Math.abs(a.w - b.w) / 0.09, Math.abs(a.h - b.h) / 0.09);
 }
 function cells(f, rows, cols) { const out = []; for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) out.push(cell(f, x * f.w / cols, y * f.h / rows, (x + 1) * f.w / cols, (y + 1) * f.h / rows)); return out; }
-module.exports = { encode, decode, changed, snap, lined, cells, unlike };
+module.exports = { encode, decode, cut, changed, snap, lined, cells, unlike };

@@ -51,7 +51,8 @@ module.exports = function createLive(o) {
     let last = null, dead = new Set(), expect = null, before = null, line = [], stuck = 0;
     for (;;) {
       job.check(); if (Date.now() > job.until) { stat.why = "time"; break; } await s.clear(); job.check();
-      const r = await rest(s, box, job, before, width); if (!r.f) continue; stat.looks += r.n; const f = r.f; let text = "", board = null;
+      // Where the rules say that the key does something, a slow page gets more time.
+      const r = await rest(s, box, job, before, width, expect ? 1200 : 350); if (!r.f) continue; stat.looks += r.n; const f = r.f; let text = "", board = null;
       if (grid) {
         if (lines > 0.9 && P.lined(f, rows, cols) < lines - 0.1) { const g = (await rest(s, box, job, null, width)).f; if (!g) continue; if (P.lined(g, rows, cols) < lines - 0.1) { const old = box; await refind(); before = null; if (stat.exact && !["x0", "x1"].some((k) => Math.abs(old[k] - box[k]) * cols > (old.x1 - old.x0) * 0.08) && !["y0", "y1"].some((k) => Math.abs(old[k] - box[k]) * rows > (old.y1 - old.y0) * 0.08)) { steady = false; lines = 0; } continue; } } // it hadn't moved at all: the lines on this page are no help, so only the rules check him // twice, so that a tile still sliding doesn't count
         let c = P.cells(f, rows, cols), t = name(c); if (t.includes(null)) { t = await read(f, c, rows, cols, stat); job.check(); }
@@ -93,11 +94,11 @@ module.exports = function createLive(o) {
 
   // Waits until the picture has come to rest. before: the picture when the last key was pressed; first something has to happen, or a moment
   // passes in which nothing does.
-  async function rest(s, box, job, before, width) {
+  async function rest(s, box, job, before, width, patience) {
     const t0 = Date.now(); let a = null, still = 0, n = 0, begun = !before;
     for (;;) {
       job.check(); const f = await s.frame(box, width); if (!f.front) return { f: null, n }; n++; if (!begun && P.changed(before, f) > MOVED) begun = true;
-      if (a && P.changed(a, f) <= MOVED / 4) still++; else still = 0; a = f; const t = Date.now() - t0; if ((begun && still >= 2) || (!begun && t > 350) || t > 2500) return { f, n }; await sleep(LOOK_MS);
+      if (a && P.changed(a, f) <= MOVED / 4) still++; else still = 0; a = f; const t = Date.now() - t0; if ((begun && still >= 2) || (!begun && t > (patience || 350)) || t > 2500) return { f, n }; await sleep(LOOK_MS);
     }
   }
   return { play };

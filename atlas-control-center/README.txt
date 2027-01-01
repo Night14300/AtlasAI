@@ -1809,3 +1809,16 @@ after that (a banner, an advert, somebody scrolling), he saw the tiles half cut 
  - The end of every round is in the server window: moves, biggest tile, misreads, how often he had to find the board.
 He can still lose: with every tile read right, the look-ahead reached 2048 in 23 of 24 pretend games.
 NOT known for certain: what moved in the game that was lost; no pictures are kept. A shift of 30 pixels gave the same kind of misreading.
+
+113. NO MORE FLASHING WHILE HE PLAYS (2026-12-31)
+-------------------------------------------------
+While he played in his own browser, its window flashed about ten times a second: for every picture of the board Chrome showed just that piece in
+the corner and left the rest white. Now Chrome sends him every new picture of the page by itself, and he cuts the board out. The window
+stays as it is, so it can be filmed. He also plays faster, because he sees a change after about 20 ms.
+ - When a page is slow to answer a key, he waits up to 1.2 seconds for it where the rules say that something must happen. Before, he pressed
+   another key after a third of a second and then had to find his way back.
+Checked from outside, on photographs of a real window during play: the old way flashed in 91 of 198, the new one in none of 192.
+For a video: close the bar at the top of his browser ("unsupported command-line flag") with its X first, and mind that
+play2048.co shows adverts beside the game.
+Two full games in real windows with this: 2048 after 962 and 1026 moves, in about 8 minutes each. At the end the site shows "You Win".
+NOT tested: recording programs themselves, and playing with his window minimized.

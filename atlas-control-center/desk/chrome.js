@@ -3,7 +3,7 @@
 // program can use it). He can only reach public web pages: this PC, the home network and the tailnet are blocked in the browser itself,
 // because Atlas's own Approve buttons live there. Clicks and typing go straight to the page; the real mouse is never used.
 const fs = require("fs"), path = require("path"), { spawn } = require("child_process");
-const { privateHost, MONEY, parse } = require("./windows");
+const { privateHost, MONEY, parse } = require("./windows"), P = require("./pixels");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PRIVATE = ["localhost", "*.localhost", "127.*", "0.0.0.0", "10.*", "192.168.*", "169.254.*", "172.1?.*", "172.2?.*", "172.3?.*", "100.*", "\\[*", "*.ts.net", "*.local", "*.lan", "*.home.arpa", "*.internal"];
 
@@ -42,7 +42,7 @@ const RESOLVE = () => { const test = (process.env.ATLAS_DESK_TEST_HOST || "").sp
 module.exports = function createChrome(o) {
   // o.profile: the folder of his own profile; o.log(text)
   let proc = null, w = null, r = null, buf = [], n = 0, session = "", target = "", world = 0, dialogs = []; const wait = new Map(), sessions = new Map();
-  function gone() { proc = null; w = r = null; session = target = ""; world = 0; sessions.clear(); for (const x of wait.values()) x.no(new Error("Atlas's browser window was closed.")); wait.clear(); }
+  function gone() { proc = null; feed = null; w = r = null; session = target = ""; world = 0; sessions.clear(); for (const x of wait.values()) x.no(new Error("Atlas's browser window was closed.")); wait.clear(); }
   function send(method, params, sid) {
     if (!w) return Promise.reject(new Error("Atlas's browser window was closed."));
     return new Promise((yes, no) => { const id = ++n, t = setTimeout(() => { wait.delete(id); no(new Error("The browser didn't answer.")); }, 30000); wait.set(id, { yes: (v) => { clearTimeout(t); yes(v); }, no: (e) => { clearTimeout(t); no(e); } }); w.write(JSON.stringify(Object.assign({ id, method, params: params || {} }, sid ? { sessionId: sid } : {})) + "\0"); });
@@ -63,6 +63,7 @@ module.exports = function createChrome(o) {
   function onMsg(m) {
     if (m.id) { const x = wait.get(m.id); if (x) { wait.delete(m.id); m.error ? x.no(new Error(m.error.message)) : x.yes(m.result); } return; }
     if (m.method === "Target.attachedToTarget") { const t = m.params.targetInfo; if (t.type === "page" || t.type === "iframe" || /worker/.test(t.type)) attached(m.params.sessionId, t); else send("Runtime.runIfWaitingForDebugger", {}, m.params.sessionId).catch(() => {}); }
+    else if (m.method === "Page.screencastFrame") fed(m);
     else if (m.method === "Target.detachedFromTarget") { sessions.delete(m.params.sessionId); if (m.params.sessionId === session) { const last = [...sessions.keys()].pop(); session = last || ""; target = last ? sessions.get(last) : ""; world = 0; } }
     else if (m.method === "Fetch.requestPaused") { let u = null; try { u = new URL(m.params.request.url); } catch (e) { /* bad */ } const fine = u && TEST_OK(u); send(fine ? "Fetch.continueRequest" : "Fetch.failRequest", fine ? { requestId: m.params.requestId } : { requestId: m.params.requestId, errorReason: "AddressUnreachable" }, m.sessionId).catch(() => {}); }
     else if (m.method === "Page.javascriptDialogOpening") { dialogs.push(String(m.params.message).slice(0, 200)); send("Page.handleJavaScriptDialog", { accept: m.params.type === "alert" }, m.sessionId).catch(() => {}); } // questions are answered with No
@@ -123,15 +124,25 @@ module.exports = function createChrome(o) {
   const links = () => js(`(() => { const seen = new Set(), out = [], ddg = /(^|\\.)duckduckgo\\.com$/.test(location.hostname), wiki = /\\.wikipedia\\.org$/.test(location.hostname); for (const a of document.querySelectorAll(ddg ? "a[data-testid=result-title-a],a.result__a" : wiki ? ".mw-search-result-heading a" : "a[href]")) { if (!/^https?:/.test(a.href) || /duckduckgo\\.com\\/y\\.js/.test(a.href) || (!ddg && !wiki && a.closest("nav,header,footer,aside,[role=navigation],[role=menu],[role=banner],[role=contentinfo]"))) continue; const u = new URL(a.href); const real = u.searchParams.get("uddg") || u.searchParams.get("url") || a.href; let h; try { h = new URL(real).hostname; } catch (e) { continue; } const t = (a.innerText || "").replace(/\\s+/g, " ").trim(); if ((!wiki && (h === location.hostname || h.endsWith("." + location.hostname.split(".").slice(-2).join(".")))) || t.length < (wiki ? 2 : 12) || seen.has(real.split("#")[0])) continue; seen.add(real.split("#")[0]); out.push({ url: real, host: h, title: t.slice(0, 160) }); if (out.length >= 25) break; } return out; })()`);
   // The page wants proof that a person is there. That is for the person to give, never for Atlas.
   const human = () => js(`/bots use DuckDuckGo too|complete the following challenge|(?:confirm|verify|prove)[^.]{0,40}\\bhuman\\b|unusual traffic|(?:are|you're) not a robot/i.test(document.body.innerText.slice(0, 20000))`);
-  // The live feed (README 110): a part of the page as PNG, and one arrow key. The page is asked for its size once per call to size().
-  async function size() { return js("({ w: innerWidth, h: innerHeight, k: devicePixelRatio })"); }
-  async function picture(box, width) { const v = box && (await size()), c = box && { x: box.x0 * v.w, y: box.y0 * v.h, width: (box.x1 - box.x0) * v.w, height: (box.y1 - box.y0) * v.h }; return Buffer.from((await page("Page.captureScreenshot", Object.assign({ format: "png" }, c ? { clip: Object.assign(c, { scale: Math.min(1, width / (c.width * v.k)) }) } : {}))).data, "base64"); }
-  const active = (on) => page("Emulation.setFocusEmulationEnabled", { enabled: !!on }).catch(() => {}); // many games pause when their window isn't the active one
-  async function arrow(k) { const key = { up: ["ArrowUp", 38], down: ["ArrowDown", 40], left: ["ArrowLeft", 37], right: ["ArrowRight", 39] }[k]; if (!key) throw new Error("That key isn't on the list."); for (const type of ["rawKeyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key: key[0], code: key[0], windowsVirtualKeyCode: key[1] }); }
+  // The live feed (README 110, 113). Chrome sends every new picture of the page by itself. Asking it for a picture of only a part makes the
+  // visible window show just that part for a moment: it flashed about ten times a second. So: whole pictures only, and cut here.
+  let feed = null, tapped = 0;
+  const picture = async () => Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64");
+  async function active(on) { // many games pause when their window isn't the active one
+    await page("Emulation.setFocusEmulationEnabled", { enabled: !!on }).catch(() => {}); if (feed) { const s = feed.sid; feed = null; await send("Page.stopScreencast", {}, s).catch(() => {}); }
+    if (on) { feed = { sid: session, at: 0, png: null, f: null }; await page("Page.startScreencast", { format: "png", maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 }).catch(() => { feed = null; }); for (let i = 0; i < 40 && feed && !feed.png; i++) await sleep(25); }
+  }
+  function fed(m) { send("Page.screencastFrameAck", { sessionId: m.params.sessionId }, m.sessionId).catch(() => {}); if (feed && m.sessionId === feed.sid) { feed.png = m.params.data; feed.f = null; feed.at = Date.now(); } }
+  // A part of the page as plain colours. Nothing new since the last key for a while: perhaps the feed stands still, so he looks for himself once.
+  async function frame(box, width) {
+    if (!feed || feed.sid !== session || !feed.png || (feed.at < tapped && Date.now() - tapped > 250)) { const now = Date.now(), d = P.decode(await picture()); if (!feed || feed.sid !== session) return P.cut(d, box, width); if (feed.at <= now) { feed.f = d; feed.png = feed.png || "-"; feed.at = now; } }
+    if (!feed.f) feed.f = P.decode(Buffer.from(feed.png, "base64")); return P.cut(feed.f, box, width);
+  }
+  async function arrow(k) { const key = { up: ["ArrowUp", 38], down: ["ArrowDown", 40], left: ["ArrowLeft", 37], right: ["ArrowRight", 39] }[k]; if (!key) throw new Error("That key isn't on the list."); tapped = Date.now(); for (const type of ["rawKeyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key: key[0], code: key[0], windowsVirtualKeyCode: key[1] }); }
   async function shot() { await check(); return (await page("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data; }
   const unpoint = () => js(`(() => { const h = document.getElementById("__atlas_pointer"); if (h) h.remove(); })()`).catch(() => {});
   function close() { const p = proc; if (!p) return; send("Browser.close").catch(() => {}); setTimeout(() => { try { p.kill(); } catch (e) { /* gone */ } }, 2500).unref(); gone(); }
   const front = async () => { await open(); await page("Page.bringToFront"); };
-  return { picture, arrow, active, open, go, items, click, type, enter, focused, text, scroll, links, human, shot, unpoint, close, front, settle, isOpen: () => !!(proc && session), pid: () => proc && proc.pid, url: async () => (proc && session ? check() : ""), dialogs: () => dialogs.splice(0) };
+  return { picture, frame, arrow, active, open, go, items, click, type, enter, focused, text, scroll, links, human, shot, unpoint, close, front, settle, isOpen: () => !!(proc && session), pid: () => proc && proc.pid, url: async () => (proc && session ? check() : ""), dialogs: () => dialogs.splice(0) };
 };
 Object.assign(module.exports, { badUrl, chromePath });

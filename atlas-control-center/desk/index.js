@@ -285,7 +285,7 @@ module.exports = function createDesk(o) {
   }
   function webLive(j) { // his own browser: the page must stay the one it was
     let url = null, at = 0; const base = (u) => { const x = new URL(u); return x.host + x.pathname; };
-    return { clear: async () => { go(j); if (Date.now() - at < 3000) return; const v = await page(j), u = base(v.url); if (url === null) url = u; else if (u !== url) throw new Error("The page changed to another one, so I stopped."); at = Date.now(); }, whole: () => web.picture(), frame: async (b, width) => Object.assign({ front: true }, pixels.decode(await web.picture(b, width))), tap: async (k) => { await web.arrow(k); return true; } };
+    return { clear: async () => { go(j); if (Date.now() - at < 3000) return; const v = await page(j), u = base(v.url); if (url === null) url = u; else if (u !== url) throw new Error("The page changed to another one, so I stopped."); at = Date.now(); }, whole: () => web.picture(), frame: async (b, width) => Object.assign({ front: true }, await web.frame(b, width)), tap: async (k) => { await web.arrow(k); return true; } };
   }
   const DO = {
     app_live: (j, s) => playLive(j, s, appLive(j)), web_live: async (j, s) => { await page(j); await web.active(true); try { await again(j, games.AGAIN); return await playLive(j, s, webLive(j), async () => (await again(j, games.AGAIN)) || again(j, games.NEW)); } finally { await web.active(false); } },
