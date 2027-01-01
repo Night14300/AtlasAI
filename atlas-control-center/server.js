@@ -31,6 +31,7 @@ const createMailTidy = require("./mailtidy");
 const createTasks = require("./tasks");
 const createMemoryMap = require("./memorymap");
 const createBoard = require("./board");
+const stack = require("./stack");
 
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { console.warn("web-push is not installed, so phone notifications are off. Run: npm install"); }
@@ -204,6 +205,34 @@ setInterval(() => { if (leaveByReady()) leaveBy.tick().catch((e) => activity.log
 const home = require("./homeassistant")({ cfg, settings: () => settings.get().homeAssistant });
 const homeOn = () => settings.get().homeAssistant.on !== false && home.configured();
 const pick = (o, keys) => { const r = {}; keys.forEach((k) => { if (o && o[k] !== undefined) r[k] = o[k]; }); return r; };
+// The Stack tab (stack.js, README 114). The slow checks (Tailscale, Docker, the voice, the phone line) run at most every 20 s
+// in the background; a page that asks meanwhile gets the last answer, or "checking" (null) the first time.
+const stackSlow = { at: 0, tailscale: null, docker: null, voice: null, call: null };
+function stackProbe() {
+  if (Date.now() - stackSlow.at < 20000) return; stackSlow.at = Date.now();
+  const keep = (k, pr) => pr.then((v) => { stackSlow[k] = v; }, () => { /* the last answer stays */ });
+  keep("tailscale", new Promise((r) => tailscaleName((n) => r(!!n))));
+  if (codeOn()) keep("docker", ws.status()); keep("voice", voice.status()); keep("call", phone.status());
+}
+async function stackView() {
+  stackProbe();
+  if (!stackSlow.voice || !stackSlow.call || stackSlow.tailscale === null) await new Promise((r) => setTimeout(r, 1200));
+  const st = caps.state(), g = gateway.status(), d = desk.view(), L = sister.view(), sp = speaker.view(), slow = stackSlow, hubs = hub.view().services, seen = new Set(hubs.map((x) => x.toolkit));
+  const here = new Set(st.connected.map((c) => c.slug)), again = new Set((st.reconnect || []).map((c) => c.slug));
+  const how = (slug, own) => (again.has(slug) || own === "expired" ? "expired" : own === "active" || here.has(slug) ? "connected" : "off");
+  return stack({
+    now: Date.now(), power: atlasOn(), internet: netState.up, thinking: !!run, resting, session: !!sess, autonomy: autonomyOn(), approvals: store.pings.filter((x) => x.status === "open").length,
+    phones: (store.devices || []).length, glasses: glassesApp.view().paired || glasses.view().hasKey, tailscale: slow.tailscale, call: slow.call && { configured: slow.call.configured, active: !!slow.call.active },
+    brain: { on: brainOn(), count: brain.count() }, grow: growOn(), journal: { on: settings.get().journal.on !== false, busy: !!jBusy }, heartbeat: pick(heartbeat.view(), ["on", "running"]), queue: tasks.counts(),
+    models: { online: live.online, loaded: live.loaded.map((m) => m.name), chat: store.settings.model || "", calls: callModelName(), builds: buildModelName() }, voice: slow.voice,
+    calls: usage.recent(20), composio: { configured: g.composio, error: !!(g.composio && st.error) },
+    services: hubs.map((x) => ({ slug: x.toolkit, name: x.name, via: x.mode, state: how(x.toolkit, x.mode === "hub" ? x.state : "") })).concat(st.connected.concat(st.reconnect || []).filter((c) => c.slug && !seen.has(c.slug)).map((c) => ({ slug: c.slug, name: c.name || c.slug, via: "composio", state: how(c.slug) }))),
+    desk: { on: d.on, why: !!d.why, busy: desk.busy(), watching: d.watch.on, chrome: d.chrome, browserOpen: d.browserOpen, phone: pick(d.phone, ["paired", "online"]) },
+    web: { on: cfg.webSearch !== false, search: cfg.braveKey ? "Brave" : cfg.tavilyKey ? "Tavily" : "DuckDuckGo", weather: (store.settings.weather || {}).provider === "google" ? "Google Weather" : "Open-Meteo" },
+    code: codeOn(), docker: slow.docker && pick(slow.docker, ["engine", "image", "building"]), home: { speaker: !!(sp.settings.on && (sp.settings.device || sp.settings.host)), speaking: !!sp.busy, assistant: homeOn() },
+    link: { set: L.set, on: L.on, otherOn: !!L.seen.on, otherUp: !!L.seen.up, otherBusy: !!L.seen.busy }
+  });
+}
 function homeView() {
   return { speaker: speaker.view(), leaveBy: Object.assign(leaveBy.view(), { ready: leaveByReady(), calendar: connectedTo("googlecalendar"), maps: connectedTo("google_maps") }),
     spotify: connectedTo("spotify"), home: { configured: home.configured(), on: settings.get().homeAssistant.on !== false } };
@@ -4285,6 +4314,7 @@ const server = http.createServer((req, res) => {
       gate: askgate.stats()
     });
   })().catch((e) => json(res, 500, { error: e.message }));
+  if (req.method === "GET" && p === "/api/stack") return stackView().then((v) => json(res, 200, v)).catch((e) => json(res, 500, { error: e.message }));
   if (req.method === "GET" && p === "/api/skills") return json(res, 200, { skills: skillStats() });
   // The Copilot (README 103). It is switched on, and a phone is paired with it, on this PC only.
   if (req.method === "GET" && p === "/api/desk") return json(res, 200, Object.assign(desk.view(), { local, app: fs.existsSync(DESK_APK) }));

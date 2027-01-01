@@ -895,7 +895,7 @@
   /* ---------- Ctrl+K: jump to any tab or run a common action ---------- */
   (function () {
     var cmds = [
-      ["Core view", function () { views.go("core"); }], ["Mission Control", function () { views.go("mission"); }], ["Memory map", function () { views.go("memory"); }], ["Board", function () { views.go("board"); }],
+      ["Core view", function () { views.go("core"); }], ["Mission Control", function () { views.go("mission"); }], ["Memory map", function () { views.go("memory"); }], ["Board", function () { views.go("board"); }], ["Stack (how Atlas is connected)", function () { views.go("stack"); }],
       ["Message Atlas", function () { $("msg").focus(); }],
       ["Run a heartbeat now", function () { A.api("/api/heartbeat", { body: { action: "tick" } }).catch(function (e) { addSys(e.message); }); }]
     ];

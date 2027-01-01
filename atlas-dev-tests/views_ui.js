@@ -46,7 +46,7 @@ let srv = null, mock = null, out = "";
     pc.on("pageerror", (e) => errs.push(e.message));
     await pc.goto(BASE + "/"); await pc.waitForFunction(() => window.AtlasClient && window.AtlasClient.link === true, null, { timeout: 20000 });
     const tabs = await pc.$$eval("#viewTabs [role=tab]", (x) => x.map((e) => e.textContent));
-    ok("the PC has Core, Mission, Memory, Board, Sandbox and Copilot tabs above the core", tabs.length === 6 && /^Core/.test(tabs[0]) && /^Mission/.test(tabs[1]) && /^Memory/.test(tabs[2]) && /^Board/.test(tabs[3]) && /^Sandbox/.test(tabs[4]) && /^Copilot/.test(tabs[5]), JSON.stringify(tabs));
+    ok("the PC has Core, Mission, Memory, Board, Sandbox, Copilot and Stack tabs above the core", tabs.length === 7 && /^Core/.test(tabs[0]) && /^Mission/.test(tabs[1]) && /^Memory/.test(tabs[2]) && /^Board/.test(tabs[3]) && /^Sandbox/.test(tabs[4]) && /^Copilot/.test(tabs[5]), JSON.stringify(tabs));
     await pc.waitForTimeout(2000);
     ok("the tabs show counts: 4 queued tasks, 4 board cards (2 emails, 2 to-dos)", /4/.test(await pc.textContent("#avtab-mission")) && /4/.test(await pc.textContent("#avtab-board")), (await pc.textContent("#avtab-mission")) + " " + (await pc.textContent("#avtab-board")));
     await pc.screenshot({ path: "views_pc_core.png" });

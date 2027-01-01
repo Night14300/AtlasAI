@@ -1,6 +1,6 @@
 /* Atlas phone app service worker: keeps the app shell available, and shows notifications from the PC. */
-var CACHE = "atlas-m-86";
-var SHELL = ["/m/", "/m/app.js", "/m/manifest.webmanifest", "/m/icon-192.png", "/shared/holo.js", "/shared/atlas-client.js", "/shared/connections-ui.js", "/shared/voice.js", "/shared/listen.js", "/shared/reservations-ui.js", "/shared/attach.js", "/shared/pages.js", "/shared/days-ui.js", "/shared/views.js", "/shared/views.css", "/shared/sandbox.js", "/shared/sandbox.css", "/shared/desk.js", "/shared/desk.css"];
+var CACHE = "atlas-m-87";
+var SHELL = ["/m/", "/m/app.js", "/m/manifest.webmanifest", "/m/icon-192.png", "/shared/holo.js", "/shared/atlas-client.js", "/shared/connections-ui.js", "/shared/voice.js", "/shared/listen.js", "/shared/reservations-ui.js", "/shared/attach.js", "/shared/pages.js", "/shared/days-ui.js", "/shared/views.js", "/shared/views.css", "/shared/sandbox.js", "/shared/sandbox.css", "/shared/desk.js", "/shared/desk.css", "/shared/stack.js", "/shared/stack.css"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).catch(function () {}).then(function () { return self.skipWaiting(); }));

@@ -1822,3 +1822,16 @@ For a video: close the bar at the top of his browser ("unsupported command-line 
 play2048.co shows adverts beside the game.
 Two full games in real windows with this: 2048 after 962 and 1026 moves, in about 8 minutes each. At the end the site shows "You Win".
 NOT tested: recording programs themselves, and playing with his window minimized.
+
+114. THE STACK TAB: HOW ATLAS IS CONNECTED (2026-12-31)
+-------------------------------------------------------
+A new tab next to Copilot, in the control center and the phone app. It is a live map of everything Atlas is made of:
+ - At the top, where you talk to him: this PC, the phone, the glasses and phone calls, and Tailscale, which the last three come through.
+ - In the middle, Atlas himself (the server) with what lives inside it: memory, personality, journal, heartbeat, task queue and your OK.
+ - Below, a branch for everything he uses: Ollama and its models, the voice, Atlas Hub, Composio, the Copilot, the web, the workshop
+   (Docker), the home and the link to Artisan. Each service hangs on the connector it really uses, Atlas Hub or Composio.
+A green dot means ready, orange working, a ring off or not set up, a red square a problem. A dashed box is a cloud service; everything else
+runs on your own devices. Lines move while something works. Click a part to read what it does and see its connections lit; Escape closes it.
+The map updates by itself while the tab is open, and doesn't ask for anything while it is closed. Tailscale, Docker, the voice and the phone
+line are checked at most every 20 seconds. It shows no keys, addresses or anything from your mail, memory or chat. Ctrl+K "stack" opens it.
+"Connected" means signed in the last time he looked. The map itself never calls your accounts to find out.
