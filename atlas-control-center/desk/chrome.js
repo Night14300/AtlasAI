@@ -1,4 +1,5 @@
 "use strict";
+const robot = require("./robot");
 // Atlas's own Chrome window (README 103), with its own profile and sign-ins, driven over a private pipe (no open port, so no other
 // program can use it). He can only reach public web pages: this PC, the home network and the tailnet are blocked in the browser itself,
 // because Atlas's own Approve buttons live there. Clicks and typing go straight to the page; the real mouse is never used.
@@ -123,7 +124,7 @@ module.exports = function createChrome(o) {
   // links to its own browser, and he once took that for a result).
   const links = () => js(`(() => { const seen = new Set(), out = [], ddg = /(^|\\.)duckduckgo\\.com$/.test(location.hostname), wiki = /\\.wikipedia\\.org$/.test(location.hostname); for (const a of document.querySelectorAll(ddg ? "a[data-testid=result-title-a],a.result__a" : wiki ? ".mw-search-result-heading a" : "a[href]")) { if (!/^https?:/.test(a.href) || /duckduckgo\\.com\\/y\\.js/.test(a.href) || (!ddg && !wiki && a.closest("nav,header,footer,aside,[role=navigation],[role=menu],[role=banner],[role=contentinfo]"))) continue; const u = new URL(a.href); const real = u.searchParams.get("uddg") || u.searchParams.get("url") || a.href; let h; try { h = new URL(real).hostname; } catch (e) { continue; } const t = (a.innerText || "").replace(/\\s+/g, " ").trim(); if ((!wiki && (h === location.hostname || h.endsWith("." + location.hostname.split(".").slice(-2).join(".")))) || t.length < (wiki ? 2 : 12) || seen.has(real.split("#")[0])) continue; seen.add(real.split("#")[0]); out.push({ url: real, host: h, title: t.slice(0, 160) }); if (out.length >= 25) break; } return out; })()`);
   // The page wants proof that a person is there. That is for the person to give, never for Atlas.
-  const human = () => js(`/bots use DuckDuckGo too|complete the following challenge|(?:confirm|verify|prove)[^.]{0,40}\\bhuman\\b|unusual traffic|(?:are|you're) not a robot/i.test(document.body.innerText.slice(0, 20000))`);
+  const human = (i) => js(robot.LOOK(i)); // desk/robot.js
   // The live feed (README 110, 113). Chrome sends every new picture of the page by itself. Asking it for a picture of only a part makes the
   // visible window show just that part for a moment: it flashed about ten times a second. So: whole pictures only, and cut here.
   let feed = null, tapped = 0;

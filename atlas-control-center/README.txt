@@ -1835,3 +1835,22 @@ runs on your own devices. Lines move while something works. Click a part to read
 The map updates by itself while the tab is open, and doesn't ask for anything while it is closed. Tailscale, Docker, the voice and the phone
 line are checked at most every 20 seconds. It shows no keys, addresses or anything from your mail, memory or chat. Ctrl+K "stack" opens it.
 "Connected" means signed in the last time he looked. The map itself never calls your accounts to find out.
+
+115. ROBOT CHECKS: HE ASKS YOU, THEN GOES ON (2026-12-31)
+---------------------------------------------------------
+Some sites want proof that a person is there ("I'm not a robot", "Verify you are human"). Atlas never answers such a check and doesn't hide from
+it. Now he asks you to do it, and carries on:
+ - In a Copilot job he stops at the check, brings his browser window up and pings you, on the PC and on your phone. Do the check in that window.
+   He sees that it is gone and goes on by himself; you don't have to press anything on the card. It has to be done on the PC.
+ - "I've done it" makes him look at once. "Stop" or "Skip this page" goes on without it. He waits 30 minutes (atlas-settings.json, desk:
+   robotMinutes); the waiting doesn't count as working time.
+ - A box inside a form: he fills in the form first and asks you before he presses the button. Sending still needs its own yes.
+ - When he reads a page for a chat answer or a work session and meets a check, he asks whether to open it in his browser ("Open it" or "Skip").
+   That needs the Copilot to be switched on. He waits 10 minutes. He doesn't ask for work he started himself, for jobs from Artisan, or in a work
+   session during your quiet hours.
+ - On the search page he asks too. Only if nobody does it he uses Wikipedia, as in section 107.
+Checks that let the browser in after a few seconds by themselves don't ping you. If he is wrong and there is no check, press "I've done it" and
+then "Go on anyway".
+Some sites don't allow automated use even after you did their check. That is up to the site's terms.
+Tested on made-up pages. On the demo pages of Google reCAPTCHA and hCaptcha he finds the real box; five ordinary pages gave no false alarm.
+NOT tested: a real full-page check (Cloudflare), and doing a real check in his browser. Some sites may keep showing it, because Chrome is being steered by a program.

@@ -185,6 +185,7 @@ const DEFAULTS = {
     clipSound: true,              // the shutter sound
     maxSteps: 12,                 // most steps in one plan
     maxMinutes: 20,               // a job that takes longer is stopped
+    robotMinutes: 30,             // how long a job waits for you to do a robot check
     liveMinutes: 30,              // longest a live step (playing a game) may take
     pauseMs: 500,                 // wait between steps, so you can follow along
     watchSeconds: 12,             // while watching: at least this long between two looks

@@ -6,6 +6,7 @@ const http = require("http");
 const https = require("https");
 const dns = require("dns");
 const net = require("net");
+const robot = require("./desk/robot");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const MAX_BYTES = 1500000;
@@ -153,6 +154,7 @@ function create(cfg) {
   async function readPage(url, maxChars) {
     maxChars = maxChars || 5000;
     const r = await request(String(url || "").trim());
+    if (robot.inHtml(r.status, r.headers, r.body)) throw Object.assign(new Error("That page is behind a robot check, and only a person may do that."), { robotUrl: r.url });
     if (r.status >= 400) throw new Error("That page returned " + r.status + ".");
     const type = String(r.headers["content-type"] || "");
     if (!/text\/|json|xml/i.test(type || "text/html")) throw new Error("That isn't a readable web page (" + type.split(";")[0] + ").");
