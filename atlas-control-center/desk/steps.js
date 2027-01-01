@@ -1,7 +1,7 @@
 "use strict";
 // What a Copilot plan may contain (README 103). The model fills in a form; this file decides what each step may be, how it reads on the
 // card, and which buttons need a second yes. Anything not listed here can't be planned, whatever the model writes.
-const { offLimits, MONEY, APP_BLOCK } = require("./windows"), { badUrl } = require("./chrome");
+const { offLimits, MONEY, APP_BLOCK } = require("./windows"), { badUrl } = require("./chrome"), { HOME } = require("./games");
 const q = (s, n) => "\"" + String(s).replace(/\s+/g, " ").trim().slice(0, n || 90) + "\"", FOUND = "{findings}";
 // need: the fields a step must have. where: what must be ready for it. say: the line on the card, which always shows the exact change.
 const LIVE = "for a game or anything else that needs many quick looks and presses: watch the place live and press only the arrow keys, one after another, until the goal is reached. One such step covers the whole game, never a list of single keys. text = the goal in one sentence, minutes = at most how long (20 unless they said)", liveSay = (s, place) => "Live: " + q(s.text, 200) + ". He watches " + place + " and presses the arrow keys by himself, for up to " + s.minutes + " minute" + (s.minutes === 1 ? "" : "s");
@@ -11,7 +11,7 @@ const KINDS = {
   web_click: { where: "web", need: ["target"], say: (s) => "Click " + q(s.target) + " on the page", help: "click one thing on the open web page; target = its words on the page" },
   web_type: { where: "web", need: ["target", "text"], say: (s) => "Type into " + q(s.target) + " on the page: " + q(s.text, 4000), help: "fill one field on the open web page; target = the field, text = exactly what to type" },
   web_enter: { where: "web", need: [], say: () => "Press Enter on the page", help: "press Enter in the field just filled" },
-  web_live: { where: "web", need: ["text"], say: (s) => liveSay(s, "the page in his browser"), help: "like app_live, but on a page in Atlas's own browser: only when the game isn't in the window in front, or they ask for his browser; open the page first with web_open" },
+  web_live: { where: "web", need: ["text"], say: (s) => liveSay(s, "the page in his browser") + ". If the last game there is finished, he starts a new one", help: "like app_live, but on a page in Atlas's own browser: only when the game isn't in the window in front, or they ask for his browser; open the page first with web_open, and put web_live right after it, with no searching or clicking in between. 2048 is at " + HOME },
   web_read: { where: "web", need: ["text"], say: (s) => "Read the page for " + q(s.text, 160), help: "read the open web page; text = what to look for. Adds to " + FOUND },
   doc_replace: { where: "doc", need: ["find", "text"], say: (s) => "In the Google document, change " + q(s.find, 4000) + " to " + q(s.text, 4000), help: "change words in the open Google document; find = words copied exactly from the document that appear only once (take a few words around it), text = those same words after the change" },
   doc_delete: { where: "doc", need: ["find"], say: (s) => "In the Google document, take out " + q(s.find, 4000), help: "take words, a sentence or a whole section out of the open Google document; find = all of the words to take out, copied exactly" },

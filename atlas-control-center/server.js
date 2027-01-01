@@ -990,6 +990,15 @@ EXTRA_TOOLS.take_screenshot = {
     catch (e) { return { status: "No screenshot.", content: "No picture was taken: " + e.message + " Tell the person that." }; }
   }
 };
+// "Play 2048" (README 111): the card with the plan comes from code at once, like "clip that". Everything else about it goes the usual way.
+const games = require("./desk/games"), gameLately = () => store.history.slice(-8).some((m) => Date.now() - m.ts < 20 * 60000 && /\b2048\b/.test(m.text || "")), wantsGame = (text) => onPC() && games.wants(text, gameLately());
+async function gameFromChat(text, at) {
+  const game = gameLately(); addMessage("user", text); let t;
+  if (!desk.on()) t = "I can play that, but the Copilot is switched off. Switch it on in the Copilot tab on the PC and ask me again.";
+  else try { const j = await desk.propose(text, { h: at && at.h, card: !!at, game }), here = /^app_/.test(j.steps[0].do); t = (here ? "I'll play it in the window you have open" : "I'll play it in my own browser window, so you can keep working") + ", to the " + j.goal.replace(/^.*to the /, "") + ". Approve the card and I'll start."; }
+  catch (e) { t = "I can't start the game right now. " + e.message; }
+  addMessage("assistant", t); return t;
+}
 const deskOn = () => desk.on() && !(run && run.session) && !sess;
 EXTRA_TOOLS.desk_look = {
   on: deskOn, untrusted: true,
@@ -1008,15 +1017,16 @@ EXTRA_TOOLS.desk_plan = {
   on: deskOn,
   def: { type: "function", function: {
     name: "desk_plan",
-    description: "Do something on the person's screen for them: edit the Google document they have open, research the web in your own browser window (reading several pages in depth), click and type in a program, play a game that works with the arrow keys (like 2048) live, or use their phone. This only makes a list of steps and sends it to them for approval; nothing happens until they press Approve. Use it when they ask you to do, change, write, fill in or research something \"on my screen\", \"in this document\", \"in this program\", \"on my phone\", or say Copilot. For a quick fact use web_search instead.",
-    parameters: { type: "object", properties: { task: { type: "string", description: "The whole job in the person's own words, with every name, text and detail they gave" }, where: { type: "string", enum: ["pc", "phone"], description: "phone only when it should happen on the phone" } }, required: ["task"] }
+    description: "Do something on the person's screen for them, or in your own browser window: edit the Google document they have open, research the web in your own browser window (reading several pages in depth), click and type in a program, play a game that works with the arrow keys (like 2048) live, or use their phone. This only makes a list of steps and sends it to them for approval; nothing happens until they press Approve. Use it when they ask you to do, change, write, fill in or research something \"on my screen\", \"in this document\", \"in this program\", \"on my phone\", or say Copilot. For a quick fact use web_search instead.",
+    parameters: { type: "object", properties: { task: { type: "string", description: "The whole job in the person's own words, from start to finish, with every name, text and detail they gave. \"Open 2048 and play until you win\" stays exactly that, never just \"Open 2048\"" }, where: { type: "string", enum: ["pc", "phone"], description: "phone only when it should happen on the phone" } }, required: ["task"] }
   } },
   run: async (a, r) => {
     if (r.session) return { status: "Not available here.", content: "The Copilot only works in chat with the person." };
     emit("working", { id: r.id, text: "Working out the steps." });
     try {
+      const game = gameLately(); if (games.wants(lastUserText(), game)) a.task = lastUserText(); else if (r.gameNudged) a.task = lastUserText(); // he tends to leave out the playing
       const waiting = desk.waiting().filter((j) => Date.now() - j.at < 15 * 60000).pop(), change = waiting && /\b(step|plan|instead|change|not|also|remove|without)\b/i.test(lastUserText());
-      const j = await desk.propose(a.task, { where: a.where === "phone" ? "phone" : "", h: r.desk && r.desk.h, card: !!r.desk, replaces: change ? waiting.id : "" }); (r.approvals = r.approvals || []).push("Copilot: " + j.goal); r.looked = true;
+      const j = await desk.propose(a.task, { where: a.where === "phone" ? "phone" : "", h: r.desk && r.desk.h, card: !!r.desk, replaces: change ? waiting.id : "", game, play: !!r.gameNudged });
       return { status: "Made a plan; waiting for your approval.", content: "Nothing has been done yet. The person has been sent a card with these steps, and it starts only when they press Approve:\n" + j.steps.map((s, i) => (i + 1) + ". " + require("./desk/steps").say(s)).join("\n") + "\nTell them in one or two sentences what you plan to do and that it is waiting for their OK. Never say it is done or started.", approval: "Copilot: " + j.goal };
     } catch (e) { return { status: "No plan.", content: "No plan was made and nothing was done: " + e.message + " Tell the person that plainly." }; }
   }
@@ -2456,6 +2466,7 @@ function buildSystem() {
     "Write your reply on the next line. Never explain this line. Example of a complete reply:\n[state:curious]\nGood question. Here is what I found." +
     "\n\nActions happen only through tool calls. Saying you saved, remembered, added, changed, moved or deleted something does nothing by itself. When the person asks you to remember, save, add, change, move, cancel or delete something, call the tool first in this reply, then say what the tool result says." +
     lessonsBlock() +
+    (deskOn() ? "\n\nYou can work on the person's PC yourself with desk_plan: click and type in programs, use websites, and play arrow-key games such as 2048 live from start to finish, either in the window they have open or in your own browser window. That you can doesn't mean you just did. So never say you can't interact with a game, a website or a program, and never offer to write a script for it: call desk_plan with the whole request. They approve the steps on a card. In your words to them, say \"the Copilot\", not the tool's name." : "") +
     (settings.get().askGate.on && !(run && run.spoken) ? "\n\nSolve problems yourself before handing them back. Before asking the person anything about a task, think of three ways to resolve it with your own tools and try the cheapest; if a tool fails, read the exact error and try a different way. Ask the person only when something can't be undone, costs money, involves another person, or is a preference only they know. Then say what you tried, what failed and what you recommend, and ask one yes/no question." : "") +
     "\n\nReply directly to the person. Never write notes to yourself, reasoning, or lines starting with // or \"Since...\". Never say something is on their calendar, in Todoist, in their notes or in their email unless a tool result in this reply showed it; to compare two sources, look up both first, then answer from what the results say." +
     (netState.up ? "" : "\n\nLIMP MODE: the internet is down right now, so every online function is temporarily disabled: web search, reading web pages, email, Google Calendar, Todoist, finding and booking restaurants, and calls. Chatting, notes, reminders and your memory still work. If the person asks for something online, tell them briefly it is off until the internet is back, which will happen by itself. Do not pretend to do it.") +
@@ -3125,7 +3136,7 @@ function startChat(sessionMode) {
         if (ox.receipt) { (r.changes = r.changes || []).push(ox.receipt); if (ox.kind) (r.acts = r.acts || []).push({ id: trust.did(newId(), ox.kind, ox.receipt), text: ox.receipt }); }
         // A real approval request this tool sent (a drafted tool waiting for the person's OK): counted like a red action's
         // approval, so "it's waiting for your approval" is true and the claimed-approval check leaves it alone.
-        if (ox.approval) { (r.approvals = r.approvals || []).push(ox.approval); r.looked = true; }
+        if (ox.approval) { r.approvals = r.approvals || []; if (!r.approvals.includes(ox.approval)) r.approvals.push(ox.approval); r.looked = true; }
         continue;
       }
       if (WEATHER_NAMES[c.function.name]) {
@@ -3403,6 +3414,11 @@ function startChat(sessionMode) {
           r.deskNudged = (r.deskNudged || 0) + 1; r.rounds++; miss("desk_unlooked", text); emit("working", { id: r.id, text: "Looking at the window." }); r.extra.push({ role: "assistant", content: r.raw });
           r.extra.push({ role: "user", content: "SYSTEM CHECK: nothing has happened yet, and the person can't paste or show you anything. What they mean is in the window in front of them. To change it, call desk_plan now with their request; to answer about it, call desk_look now. Do not mention this check; the person cannot see it." }); round(); return;
         }
+        // Asked to play a game he can play, and he only talks about it (or asks whether he should): he can, so he makes the plan.
+        if (!r.session && !r.gameNudged && deskOn() && !r.extra.some((m) => m.role === "tool" && m.tool_name === "desk_plan") && r.rounds < maxRounds() - 1 && callsOf(r, text).calls.every((c) => c.function.name === "ask_user") && onPC() && (wantsGame(lastUserText()) || (games.near(lastUserText(), gameLately()) && games.refuses(text + " " + callsOf(r, text).calls.map((c) => parseArgs(c).question || "").join(" "))))) {
+          r.gameNudged = true; r.rounds++; miss("game_unplanned", text); emit("working", { id: r.id, text: "Working out the steps." }); r.extra.push({ role: "assistant", content: r.raw || "" });
+          r.extra.push({ role: "user", content: "SYSTEM CHECK: you can play this game yourself, live, and nothing has happened yet. Call desk_plan now with the person's whole request. Do not mention this check; the person cannot see it." }); round(); return;
+        }
         // Anything else said to be done or looked up (reminders, notifications, notes, the web, the weather, lights, music) needs
         // a call that really succeeded in this reply. One chance to do it for real; after that a plain sentence takes its place.
         const loose = !r.session && text && !callsOf(r, text).calls.length ? toolGuard.unbacked(text, askedFor(), toolGuard.okCalls(r.extra), !!(r.approvals || []).length) : null;
@@ -3649,6 +3665,7 @@ async function askFromScreen(text, at) {
   if (!atlasOn()) return { text: OFF_MSG }; if (clip.wants(text)) return { text: await clipFromChat(text) }; if (run && !run.session) return { text: "I'm still answering something else. Ask me again in a moment." };
   if (sess && sess.byHeartbeat) { sessionStop(); return { text: "I was working on something on my own, and I've stopped it. Ask me again." }; } if (sess) return { text: "I'm in a work session right now. Stop it in the control center, or wait for it to finish." };
   if (!live.online || !store.settings.model) return { text: "I can't reach my model on the PC right now." };
+  if (wantsGame(text)) return { text: await gameFromChat(text, at) };
   wake(false); const asked = addMessage("user", text); pendingDevice = "local"; startChat(); const r = run; r.desk = { h: at.h, app: at.app, msg: asked.id };
   return screenReply(r);
 }
@@ -4366,6 +4383,7 @@ const server = http.createServer((req, res) => {
       if (run && !run.session) return json(res, 409, { error: "Atlas is still answering." });
       if (sess && sess.byHeartbeat) { sessionStop(); return json(res, 409, { error: "Atlas was working on something on its own and is stopping now so it can talk to you. Send your message again in a few seconds." }); }
       if (sess) return json(res, 409, { error: "Atlas is in a work session. Press Stop to end it, or wait for it to finish." });
+      if (!att.length && wantsGame(text)) { gameFromChat(text); return json(res, 200, { ok: true }); } // "Play 2048"
       if (!att.length && weatherOn() && /^\s*(?:(?:what(?:'|\u2019)?s|how(?:'|\u2019)?s|show|check|give me|get)\s+)?(?:me\s+)?(?:the\s+|my\s+)?(?:current\s+)?weather(?:\s+(?:today|now|check|forecast|report|update))?\s*[?.!]?\s*$/i.test(text)) {
         addMessage("user", text);
         postWeather().catch((e) => addMessage("assistant", "I couldn't get the weather: " + e.message));

@@ -1781,3 +1781,18 @@ Pages in his own browser that work in the background ("workers") now run; before
 browser also can't reach this PC or your home network through WebSockets any more, which the old block missed.
 Tested on play2048.co in a real Chrome window: the 2048 tile after 947 moves in 7 minutes. Setting (atlas-settings.json, desk): liveMinutes.
 NOT tested: other 2048 sites and apps, games in full screen, several screens, and a game without known rules on a real page.
+
+111. "PLAY 2048" IN PLAIN WORDS (2026-12-31)
+-------------------------------------------
+Asked to "open 2048 in the browser and play until you win", he searched Google and looked for a link that wasn't there, then only opened
+the website, then said he can't play games and offered to write a script. The plan for it now comes from code, at once:
+ - "Play 2048", "play 2048 to the 512 tile", "play it for 10 minutes" (when the game just came up) or "play it again" gives the card straight
+   away. A game open in the window in front is played there. Otherwise he opens play2048.co in his own browser window. Name another site
+   ("play 2048 at ...") and he goes there.
+ - If the last game in his browser is finished, or had already reached the tile you ask for, he starts a new one. The card says so. In your
+   own window he presses "Play Again" only as a step you see on the card.
+ - With the Copilot switched off he says where to switch it on.
+ - Anything longer ("play 2048, then ...") goes to his model as before. It now knows that he can play, and when it still says he can't, or wants
+   to write a script, it is sent back to make the plan.
+He still starts only after your yes. Tested with his real model on play2048.co, in his own browser: three short games in a row.
+NOT tested: the site's own message after a game is won there.
