@@ -49,7 +49,7 @@ BOX_NODE="$(cygpath -m "$BOX")/"
 find "$BOX" -maxdepth 1 -type f -name '*.js' -exec sed -i "s|$OLD_ROOT|$BOX_NODE|g" {} +
 
 # The runners expect "python3". On this PC the working Python is the voice venv (only its standard library is used in fake mode).
-PY="$APP/voice/venv/Scripts/python.exe"
+PY="${TEST_PYTHON:-$APP/voice/venv/Scripts/python.exe}" # TEST_PYTHON: for a working copy without the voice folder
 if [ -x "$PY" ]; then
   PY_NODE=$(cygpath -m "$PY")
   find "$BOX" -maxdepth 1 -type f -name '*.sh' -exec sed -i "s|voicePython:\"python3\"|voicePython:\"$PY_NODE\"|g; s|c.voicePython=\"python3\"|c.voicePython=\"$PY_NODE\"|g" {} +

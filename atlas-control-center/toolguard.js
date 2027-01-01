@@ -67,6 +67,30 @@ function unbacked(text, asked, ok, waiting) {
   return null;
 }
 
+// "I'll look for three facts about that." and then the reply ends: nothing ever happens after a reply, so the promise is empty (README 117).
+// Only when they asked for something to be done now, and no call in this reply did more than look at the screen or at the list of tools.
+const WORK = "search|look(?! (?:forward|after|out|like))(?: up| for| into| at)?|find|research|check|read|dig|gather|browse|get|pull up|fetch|open|play|write|type|fill|fix|correct|change|edit|update|translate|summari[sz]e|compare|add|create|make|put together|prepare|draft|send|move|rename|delete|remove|schedule|start";
+const PROMISE = new RegExp("\\b(?:I['\u2019]ll|I will|I['\u2019]m going to|I am going to|let me)\\s+(?:(?:now|just|quickly|also|first|go ahead and|get started and|start by|take a moment to|try to|do (?:a|some) (?:quick )?)\\s*)*(?:" + WORK + "|searching|looking|finding|checking|reading|use (?:the |my )?(?:copilot|browser|web|tools?)|do that|do it|get (?:right )?on (?:it|that)|take a look|have a look)\\b", "i");
+const ASKED = new RegExp("\\b(?:" + WORK + "|google|tell me|show me|give me|list)\\b", "i"), LATER = /\b(?:once|when|whenever|if|unless|until (?:you|then|I hear)|after you|as soon as|later|tomorrow|tonight|next time|next week|every|from now on|in the future|keep an eye|let me know)\b/i, PREP = /^(?:desk_look|find_tools|atlas_state|set_state)$/;
+const AGAIN = /\b(?:I['\u2019]ll|I will|I['\u2019]m going to|let me)\s+(?:now |just |also )?(?:try|run|do|search|look|use)\b[^.?!\n]{0,40}\b(?:different|another|again|more specific|broader)\b/i;
+// -> false, true (nothing was done) or "again" (something was done, and the reply ends with another try that never comes)
+function promised(text, asked, ok, waiting) {
+  const t = own(text), q = String(asked || "").trim(); if (waiting || !t || t.length > 450 || /\?/.test(t) || !ASKED.test(q) || LATER.test(q)) return false;
+  if (/\?\s*$/.test(q) && !/\b(?:can|could|would|will) you\b/i.test(q)) return false;
+  const all = t.split(/(?<=[.!?\n])\s+/), end = all[all.length - 1]; if (AGAIN.test(end) && !LATER.test(end)) return "again";
+  return !ok.some((c) => !PREP.test(c.name)) && all.some((s) => PROMISE.test(s) && !LATER.test(s) && !/\blet me (?:know|be)\b/i.test(s));
+}
+
+// They said "search the web for ..." in so many words, and he answers from what he knows, without a search and without saying so (README 117).
+const WEB_ASK = /\b(?:search|look|check|research|find|browse|see)\b[^.?!\n]{0,80}\b(?:the web|online|(?:on )?the internet)\b|^\W*(?:(?:please|can you|could you|hey|atlas)\W+)*google (?!snake|doc|drive|calendar|home|maps|sheet|photos|play|mail)|\bgoogle (?:it|that|this)\b/i, WEB_DID = /^(?:web_search|read_page|find_restaurant|weather_check|desk_plan)$/;
+function unsearched(text, asked, ok, waiting) {
+  const t = own(text), q = String(asked || "").trim(); if (waiting || !t || !WEB_ASK.test(q) || LATER.test(q) || /\b(?:don['\u2019]?t|do not|without|no need to)\b[^.?!\n]{0,20}\b(?:search|look|google)/i.test(q)) return false;
+  if (/\?\s*$/.test(t) || (t.length < 400 && /\b(?:can['\u2019]t|cannot|couldn['\u2019]t|unable|didn['\u2019]t|haven['\u2019]t|switched off|no connection)\b/i.test(t))) return false; // asks back, or says that it didn't work
+  return !ok.some((c) => WEB_DID.test(c.name) || (c.name === "run_tool" && /SEARCH|TAVILY|WEB/.test(slug(c))));
+}
+
+const webQuery = (asked) => String(asked || "").replace(/^\W*(?:(?:please|hey|atlas|can you|could you|would you|will you)\W+)*/i, "").replace(/^(?:search|look|check|browse|google)\b(?: up)?(?: on\b)?(?: (?:the web|online|(?:on )?the internet))?(?: to (?:find|see))?(?: for)?\s*/i, "").replace(/\s+/g, " ").trim().slice(0, 200) || String(asked || "").slice(0, 200);
+
 // "You have one unread email from Sam. Would you like me to read it?": the question is answered from a real look, and the offer
 // at the end hands nothing back. (The ask gate used to throw such answers away, seen 2026-12-29.) Not when a change was asked for.
 const OFFER = /^(?:(?:would|do) you (?:like|want) (?:me )?to|(?:do you )?want me to|should i|shall i|let me know if)\b/i, STUCK = /\b(?:can['’]t|cannot|couldn['’]t|unable|failed|failing|error|not sure|which one)\b/i;
@@ -91,4 +115,4 @@ function fit(messages, o) {
   for (let i = 1; i < out.length - 1 && total > room; i++) if (out[i].role === "tool" && size(out[i]) > 700) { const s = String(out[i].content), short = s.slice(0, 400) + "\n(The rest was left out to make room. Look again if you need it.)"; total -= s.length - short.length; out[i] = Object.assign({}, out[i], { content: short }); cut++; }
   return { messages: out, dropped, cut };
 }
-module.exports = { check, okCalls, unbacked, answered, fit, isLook, BAD };
+module.exports = { check, okCalls, unbacked, promised, unsearched, webQuery, answered, fit, isLook, BAD };

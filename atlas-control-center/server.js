@@ -468,6 +468,8 @@ const LESSONS = {
   false_change_replaced: "You have said you changed the calendar or to-dos without calling a tool. Call find_tools and run_tool first, then report the result.",
   ungrounded: "You have answered about the calendar or to-dos without looking. Look with a tool first, every time.",
   claimed_approval: "You have said an approval was waiting when you never made the call. Call run_tool; the tool itself sends the approval card.",
+  not_searched: "You have been asked to search the web and answered from memory instead. When they say search, call web_search first, even when you think you know the answer.",
+  only_promised: "You have said \"I'll look that up\" and stopped there. Nothing happens after your reply: call the tool first, then answer with the result.",
   claimed_card: "You have told the person to approve a Copilot card that did not exist. Only desk_plan makes the card: call it first, every time.",
   false_approval_replaced: "You have said an approval was waiting when you never made the call. Call run_tool; the tool itself sends the approval card.",
   gate_sent_back: "You have asked the person things you could do yourself. If they asked for it, do it.",
@@ -3428,7 +3430,7 @@ function startChat(sessionMode) {
           round(); return;
         }
         // He tells them to approve a card that isn't there: he has to make the plan, and if he still only talks, code makes it from their words.
-        if (text && !callsOf(r, text).calls.length && claimsCard(text, r)) {
+        if (text && !callsOf(r, text).calls.length && (claimsCard(text, r) || (r.cardNudged && !(r.approvals || []).length && toolGuard.promised(text, askedFor(), toolGuard.okCalls(r.extra), false) === true))) {
           miss("claimed_card", text); emit("working", { id: r.id, text: "Working out the steps." });
           if (!r.cardNudged && !r.extra.some((m) => m.role === "tool" && m.tool_name === "desk_plan") && r.rounds < maxRounds() - 1) {
             r.cardNudged = true; r.rounds++; r.extra.push({ role: "assistant", content: r.raw });
@@ -3514,6 +3516,28 @@ function startChat(sessionMode) {
             ? "SYSTEM CHECK: you said that was done, but you did not call a tool, so NOTHING was changed. Do it now: call find_tools with a few words about what the person asked, then call run_tool with the slug it gives and the details they gave. Do not answer before you have called them, and then answer only from the tool results. Do not mention this check; the person cannot see it."
             : "SYSTEM CHECK: this is about the person's real calendar or Todoist, but you did not use a tool in this reply, so you are guessing. Do not invent events or tasks. Call the right tool now (" + lookTools() + ") and answer only from its result. Do not apologize, do not say you were wrong, and do not mention this check; the person cannot see it. Just give the answer." });
           round(); return;
+        }
+        // "I'll look that up." and nothing after it. He does it now, in this reply; if he only promises again, he says that nothing was done.
+        const empty = !r.session && text && !callsOf(r, text).calls.length && toolGuard.promised(text, askedFor(), toolGuard.okCalls(r.extra), !!(r.approvals || []).length);
+        if (empty) {
+          miss("only_promised", text);
+          if ((r.promiseNudged || 0) < 2 && !r.forceAnswer && r.rounds < maxRounds() - 1) {
+            r.promiseNudged = (r.promiseNudged || 0) + 1; r.rounds++; emit("working", { id: r.id, text: "Getting on with it." }); r.extra.push({ role: "assistant", content: r.raw });
+            r.extra.push({ role: "user", content: (empty === "again" ? "SYSTEM CHECK: you said you will try again." : "SYSTEM CHECK: you only said what you will do.") + " Your reply ends there and nothing happens after it, so the person gets nothing. Do it now, in this reply: call the right tool" + (webOn() ? " (web_search for anything to look up on the web)" : "") + (deskOn() ? " (desk_plan for anything to do on their screen or in a browser)" : "") + ", then answer with what it gave you. If none of your tools can do it, say plainly that you can't. Do not promise again and do not mention this check; the person cannot see it." }); round(); return;
+          }
+          text = empty === "again" ? text.replace(/[^.!?\n]+[.!?]*\s*$/, "").trim() + " I didn't get any further than that." : "I said I would do that, but I haven't: nothing was looked up or done. Please ask me again.";
+        }
+        // "Search the web for ...", and he answers from memory: one chance to search, and after that the reply says where it came from.
+        if (!r.session && webOn() && text && !callsOf(r, text).calls.length && toolGuard.unsearched(text, askedFor(), toolGuard.okCalls(r.extra), !!(r.approvals || []).length)) {
+          miss("not_searched", text);
+          if (!r.searchNudged && !r.forceAnswer && r.rounds < maxRounds() - 1) {
+            r.searchNudged = true; r.rounds++; emit("working", { id: r.id, text: "Searching the web." }); r.extra.push({ role: "assistant", content: r.raw });
+            r.extra.push({ role: "user", content: "SYSTEM CHECK: they asked you to search the web, but no search ran in this reply; that answer came from what you already know. Call web_search now and answer from its results. Do not mention this check; the person cannot see it." }); round(); return;
+          }
+          if (r.searchNudged === true && !r.forceAnswer && r.rounds < maxRounds()) { // he still won't: code makes the call, with the person's own words
+            r.searchNudged = 2; r.raw = ""; doWeb([{ function: { name: "web_search", arguments: { query: toolGuard.webQuery(askedFor()) } } }]).catch((e) => finish("I couldn't look that up. " + e.message)); return;
+          }
+          text += "\n\n(I didn't search the web for this. It's from what I already know.)";
         }
         // Still claiming a change after the check, with no tool call: do not let a false "done" stand.
         // (After reading invitations or a web page, changes are switched off for the reply, so a "done" there is false too.)

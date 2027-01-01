@@ -1862,3 +1862,14 @@ card then only had "Ask more" and "Close", and nothing could be approved. Now th
 the plan, and if he still only talks, the plan is made from your own words. Either way the card with the steps and "Approve" appears. If no plan
 can be made, he says so and names no card. Nothing starts without your approval, as before.
 Measured with the real model on pretend Windows: atlas-dev-tests/card_live_run.sh.
+
+117. NO MORE EMPTY PROMISES (2026-12-31)
+----------------------------------------
+"I'll look for three facts about that." and then nothing: once his reply ends, nothing happens after it. Now, when you asked for something and his
+reply only says that he will do it, he is sent back (twice at most) to do it in the same reply. If he still only promises, he says plainly that
+nothing was looked up or done. Questions back to you, plans for later ("I'll check again tomorrow") and small talk are left alone.
+The same when you say "search the web for ..." and he answers from memory: he is sent back once to really search. If he still doesn't, the
+search is made with your own words. If even that isn't possible, the answer ends with "I didn't search the web for this. It's from what I already
+know."
+A reply that ends with "I'll try a different search" gets the same push. It doesn't cover work sessions, or other replies that did one part and
+only promise the rest.
