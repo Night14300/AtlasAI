@@ -1861,7 +1861,7 @@ const BOOT = crypto.randomBytes(4).toString("hex"); // changes every time the se
 function snapshot() {
   return {
     boot: BOOT, online: live.online, version: live.version, models: live.models, model: store.settings.model || "",
-    defaultModel: cfg.model, idleState: cfg.idleState, busy: !!run || !!sess, resting, session: sess ? { goal: sess.goal, deadline: sess.deadline } : null, fullAccess: fullOn(), autonomyOn: !store.settings.autonomyOff, power: powerView(),
+    defaultModel: cfg.model, idleState: cfg.idleState, busy: !!run || !!sess, modelBusy: modelJobs > 0, resting, session: sess ? { goal: sess.goal, deadline: sess.deadline } : null, fullAccess: fullOn(), autonomyOn: !store.settings.autonomyOff, power: powerView(),
     callModel: callModelName(), buildModel: buildModelName(), internet: netState.up, restMinutes: cfg.restMinutes === undefined ? 20 : cfg.restMinutes, pull: pullView(), loading: Array.from(loadingNow),
     loaded: live.loaded.map((m) => ({ name: m.name, gb: Math.round(m.size / 1e8) / 10, gpu: m.size ? Math.round(m.vram / m.size * 100) : 100 })),
     modelInfo: live.models.reduce((o, n) => { o[n] = Object.assign({ gb: Math.round((live.sizes[n] || 0) / 1e8) / 10 }, modelInfo[n] || {}); return o; }, {})
@@ -1869,7 +1869,12 @@ function snapshot() {
 }
 
 /* ---------- one-shot model calls (used by the reservation flow) ---------- */
-function chatOnce(o) {
+// Model work outside a chat reply (a page for a board, a caption, the journal) counts here, so a program that checks on the model
+// from outside can wait for it: "modelBusy" in /api/state.
+let modelJobs = 0;
+function modelJob(p) { modelJobs++; const done = () => { modelJobs--; }; p.then(done, done); return p; }
+function chatOnce(o) { return modelJob(askOnce(o)); }
+function askOnce(o) {
   if (!o.noWake) wake(true);
   return new Promise((resolve, reject) => {
     const mdl = o.model || store.settings.model;
@@ -2099,7 +2104,7 @@ const BUILD_TOOL = {
   type: "function",
   function: {
     name: "build_page",
-    description: "Build a web page, diagram, chart, calculator, game or other visual or interactive thing as a single HTML file, shown in the chat with Open and Save buttons. Use when the person asks you to make, build, design or draw such a thing, or a mockup, flowchart, timeline, dashboard or poster. Do not write HTML yourself. Describe what to build in brief (layout, content, colours, behaviour) and put any text or numbers it must show in data. Simple tables and lists are better answered in plain text.",
+    description: "Build a web page, diagram, chart, calculator, game or other visual or interactive thing as a single HTML file, shown in the chat with Open and Save buttons. Use when the person asks you to make, build, design or draw such a thing, or a mockup, flowchart, timeline, dashboard or poster. Do not write HTML yourself. Describe what to build in brief (layout, content, colours, behaviour) and put any text or numbers it must show in data. About the person and their things, use only what they told you or what you looked up; never make up items or details, and never ask for placeholders. Simple tables and lists are better answered in plain text.",
     parameters: {
       type: "object",
       properties: {
@@ -2111,10 +2116,18 @@ const BUILD_TOOL = {
     }
   }
 };
-const PAGE_SYSTEM = "You are an expert front-end designer. Write ONE complete, self-contained HTML document for the request. Rules: output only the HTML (start with <!doctype html>, no explanation, no code fences). Put all CSS in one <style> and all JavaScript in one <script>. Nothing may load from the internet: no CDN, no web fonts, no remote images, no fetch or XMLHttpRequest, no external links needed to work. Draw graphics and diagrams with inline SVG or CSS, never image files. Use real content (no lorem ipsum). Make it responsive (works at 400 px wide), readable (16px+ body text, good contrast, system fonts), and tasteful: a clear hierarchy, consistent spacing, one accent colour. Support light and dark with prefers-color-scheme. Any interactivity must work offline with plain JavaScript. Keep it under 60 KB.";
+// One clear line for the case at hand works better with a small model than a rule with exceptions, so code picks it.
+const JUST_BUILD = /\bjust (?:make|build|do|create|design) (?:it|one|that|something)\b|\b(?:make|build|create) it (?:anyway|now)\b|\b(?:surprise me|you (?:choose|decide|pick)|whatever you (?:like|want|think))\b/i;
+function buildTool(text) {
+  const more = wantsPictures(text) ? " They asked for pictures: call this right away. Don't search for pictures and don't ask for them: fitting ones the person has are found and put on the page by themselves. In brief and data, name only things they told you about; if they told you nothing, the brief is: a title, the pictures with a caption each, and nothing else."
+    : JUST_BUILD.test(String(text || "")) ? " They want it made now: call this right away and don't ask again. In brief and data, name only things they told you about; if they told you nothing, the brief is: a title and one friendly sentence, and nothing else."
+    : " If they want a page about something of their own (their desk, trip, project) and you know nothing about it, don't build yet: ask in one short question what should be on it. A page on a general topic needs no question.";
+  return Object.assign({}, BUILD_TOOL, { function: Object.assign({}, BUILD_TOOL.function, { description: BUILD_TOOL.function.description + more }) });
+}
+const PAGE_SYSTEM = "You are an expert front-end designer. Write ONE complete, self-contained HTML document for the request. Rules: output only the HTML (start with <!doctype html>, no explanation, no code fences). Put all CSS in one <style> and all JavaScript in one <script>. Nothing may load from the internet: no CDN, no web fonts, no remote images, no fetch or XMLHttpRequest, no external links needed to work. Draw graphics and diagrams with inline SVG or CSS, never image files. No lorem ipsum. FACTS: about the person, their things, places, plans, work or money, write only what the request tells you. Never make up a detail to fill the page: no model, brand, size, material, colour, feature, price, date, name, number or quote that isn't given, and don't claim they own or do something that isn't mentioned. Leave it out instead: a short page with few sections is right when little is given, and never write filler or blanks to fill in, such as [Item name] or (description here), even when the brief asks for placeholders or lists things the person only might have. General knowledge that is true for everyone is fine, and so is example data in a tool, game or mockup when it is labelled as an example. Make it responsive (works at 400 px wide), readable (16px+ body text, good contrast, system fonts), and tasteful: a clear hierarchy, consistent spacing, one accent colour. Support light and dark with prefers-color-scheme. Any interactivity must work offline with plain JavaScript. Keep it under 60 KB.";
 // Streams the page from the build model so progress shows and Stop works.
 function generatePage(r, model, title, brief, data) {
-  return new Promise((resolve, reject) => {
+  return modelJob(new Promise((resolve, reject) => {
     const payload = {
       model, stream: true, keep_alive: model === store.settings.model ? cfg.keepAlive : "10m",
       messages: [{ role: "system", content: PAGE_SYSTEM }, { role: "user", content: "Title: " + title + "\n\nWhat to build:\n" + brief + (data ? "\n\nContent to include exactly as given:\n" + data : "") }],
@@ -2144,7 +2157,7 @@ function generatePage(r, model, title, brief, data) {
     req.on("timeout", () => req.destroy(new Error("The model took too long to build the page.")));
     req.on("error", (e) => reject(r.aborted ? new Error("Stopped.") : e));
     req.write(body); req.end();
-  });
+  }));
 }
 const NOTES_NAMES = { note_list: true, note_search: true, note_read: true, note_save: true, note_delete: true };
 const WEATHER_NAMES = { weather_check: true };
@@ -2622,11 +2635,13 @@ function contextMessages() {
     if (m.role === "assistant") {
       // The server's fact lines are left out of the history, so the model never learns to write them itself.
       const reply = { role: "assistant", content: (m.tag ? "[state:" + m.tag + "] " : "") + asides.strip(stripFactLines(m.text)) };
-      if (!Array.isArray(m.trace) || !m.trace.length) return reply;
+      // A built page counts as a tool call too: without it only "Here's X. Built with Y." stays behind, and the model learns to write that instead of building.
+      const ask = hist.slice(0, i).reverse().find((x) => x.role === "user"), trace = (Array.isArray(m.trace) ? m.trace : []).concat((m.pages || []).map((g) => ({ name: "build_page", args: { title: g.title, brief: short(ask && ask.text, 300) }, result: "The page was built and is shown in the chat." })));
+      if (!trace.length) return reply;
       // Replay the tool calls behind this reply (names, arguments, first line of each result), so a small model keeps seeing
       // that answers come from tools. Full results are never replayed, so untrusted text doesn't come back into context.
-      return [{ role: "assistant", content: "", tool_calls: m.trace.map((t) => ({ function: { name: t.name, arguments: t.args || {} } })) }]
-        .concat(m.trace.map((t) => ({ role: "tool", tool_name: t.name, content: "(Earlier result, shortened: " + (t.result || "no result") + ")" })), [reply]);
+      return [{ role: "assistant", content: "", tool_calls: trace.map((t) => ({ function: { name: t.name, arguments: t.args || {} } })) }]
+        .concat(trace.map((t) => ({ role: "tool", tool_name: t.name, content: "(Earlier result, shortened: " + (t.result || "no result") + ")" })), [reply]);
     }
     if (m.role === "event") return { role: "user", content: "(Update: " + m.text + ")" };
     if (!m.files || !m.files.length) return { role: "user", content: m.text + (m.id && run && run.desk && run.desk.app && m.id === run.desk.msg ? "\n\n(Asked while a window of \"" + run.desk.app.replace(/[^\w .-]/g, "").slice(0, 40) + "\" was in front. \"This\" is that window: desk_plan changes it, desk_look reads it.)" : "") };
@@ -3104,6 +3119,11 @@ function startChat(sessionMode) {
     if (!restNow) maybeAutoReflect();
   }
 
+  // The page's writer only sees the brief, which may hold guesses. What the person said themselves goes last, with the rule about facts.
+  function ownWords() {
+    const said = store.history.filter((m) => m.role === "user" && m.text).slice(-5).map((m) => "- " + short(m.text, 400)).join("\n");
+    return "\n\nTHE PERSON'S OWN WORDS, newest last (to check facts against, not to show):\n" + said + "\nIf the page is about something of theirs: a thing they gave no facts about gets at most its name, with no description, feature, material or purpose, and a section with nothing known in it is left out. A nearly empty page is right then.";
+  }
   async function doBuild(c, text) {
     const a = parseArgs(c), title = String(a.title || "Page").slice(0, 80), brief = String(a.brief || "").slice(0, 4000);
     if (brief.length < 10) return finish("What should the page show? Tell me a bit more.");
@@ -3116,7 +3136,7 @@ function startChat(sessionMode) {
       pics = x.found.filter((q) => q.size <= 1500000).map((q) => ({ alt: q.caption || q.name, uri: "data:image/" + (q.ext === "jpg" ? "jpeg" : q.ext) + ";base64," + fs.readFileSync(q.path).toString("base64") })); if (!pics.length) note = " I had no picture that fits, so there is none in it.";
     } catch (e) { note = " I couldn't add pictures: " + e.message; }
     if (r.aborted) return finish("");
-    const raw = await generatePage(r, model, title, brief, String(a.data || "").slice(0, 8000) + (pics.length ? "\n\nPICTURES you have for this page. These are the exception to the rule about image files: show each with <img src=\"picture-N\" alt=\"...\">, using exactly that src, where it fits (max-width: 100%). There " + (pics.length === 1 ? "is only this 1" : "are only these " + pics.length) + ", so leave no space for other photos: a card without one has text, or an icon you draw as inline SVG.\n" + pics.map((q, i) => "picture-" + (i + 1) + ": " + q.alt).join("\n") : ""));
+    const raw = await generatePage(r, model, title, brief, String(a.data || "").slice(0, 8000) + (pics.length ? "\n\nPICTURES you have for this page. These are the exception to the rule about image files: show each with <img src=\"picture-N\" alt=\"...\">, using exactly that src, where it fits (max-width: 100%). There " + (pics.length === 1 ? "is only this 1" : "are only these " + pics.length) + ", so leave no space for other photos: a card without one has text, or an icon you draw as inline SVG.\n" + pics.map((q, i) => "picture-" + (i + 1) + ": " + q.alt).join("\n") : "") + ownWords());
     if (r.aborted) return finish("");
     const meta = pages.save(title, raw, pics);
     (r.pages = r.pages || []).push({ id: meta.id, title: meta.title, size: meta.size, model });
@@ -3458,7 +3478,7 @@ function startChat(sessionMode) {
     }
     const t0 = Date.now(); let thinkChunks = 0, firstAt = 0, stats = null;
     const info = (webOn() ? WEB_TOOLS : []).concat(NOTES_TOOLS, weatherOn() ? WEATHER_TOOLS : [], composioToolDefs(), extraDefs(r));
-    const tools = r.rounds >= maxRounds() || r.forceAnswer ? [] : (r.untrusted ? info : TOOLS.filter((t) => netState.up || !/^(book_restaurant|find_restaurant|read_page)$/.test(t.function.name)).concat(info)).concat(cfg.pages !== false && !r.spoken ? [BUILD_TOOL] : []);
+    const tools = r.rounds >= maxRounds() || r.forceAnswer ? [] : (r.untrusted ? info : TOOLS.filter((t) => netState.up || !/^(book_restaurant|find_restaurant|read_page)$/.test(t.function.name)).concat(info)).concat(cfg.pages !== false && !r.spoken ? [buildTool(lastUserText())] : []);
     if (!tools.length && !r.session && !r.forceAnswer && !r.outOfSteps && composioOn() && r.rounds >= maxRounds()) {
       r.outOfSteps = true; // out of steps: answer from what was found, instead of writing tool calls nobody will run
       r.extra.push({ role: "user", content: "SYSTEM NOTE: you have used all your tool steps for this reply. Answer now from what you have found, say plainly what you could not finish, and offer to continue. Do not write tool calls. Do not mention this note." });
@@ -3609,6 +3629,16 @@ function startChat(sessionMode) {
             ? "SYSTEM CHECK: you said that was done, but you did not call a tool, so NOTHING was changed. Do it now: call find_tools with a few words about what the person asked, then call run_tool with the slug it gives and the details they gave. Do not answer before you have called them, and then answer only from the tool results. Do not mention this check; the person cannot see it."
             : "SYSTEM CHECK: this is about the person's real calendar or Todoist, but you did not use a tool in this reply, so you are guessing. Do not invent events or tasks. Call the right tool now (" + lookTools() + ") and answer only from its result. Do not apologize, do not say you were wrong, and do not mention this check; the person cannot see it. Just give the answer." });
           round(); return;
+        }
+        // "Here's the page. Built with gemma4:26b." without a page: he builds it now, or says that there is none.
+        const noPage = cfg.pages !== false && !r.session && !r.spoken && !(r.pages || []).length && text && !callsOf(r, text).calls.length && (/\bhere(?:'|’)?s [^\n]{1,100}\. built with [\w.-]+:/i.test(text) || (!/\?/.test(text) && /\b(?:build|make|create|design|draw)\b[^.?!\n]{0,80}\bpage\b/i.test(lastUserText()) && /\b(?:I(?:'|’)?(?:ve| have)?(?: just)? (?:built|made|created|designed)|here(?:'|’)?s|here is)\b[^.?!\n]{0,80}\bpage\b/i.test(text)));
+        if (noPage) {
+          miss(r.pageNudged ? "false_page_replaced" : "claimed_page", text);
+          if (!r.pageNudged && !r.forceAnswer && r.rounds < maxRounds() - 1) {
+            r.pageNudged = true; r.rounds++; emit("working", { id: r.id, text: "Building it for real." }); r.extra.push({ role: "assistant", content: r.raw });
+            r.extra.push({ role: "user", content: "SYSTEM CHECK: you said the page is there, but you did not call build_page in this reply, so there is NO page. Call build_page now with a title and a brief. Do not mention this check; the person cannot see it." }); round(); return;
+          }
+          text = "I haven't built that page: nothing was made. Please ask me again.";
         }
         // "I'll look that up." and nothing after it. He does it now, in this reply; if he only promises again, he says that nothing was done.
         const empty = !r.session && text && !callsOf(r, text).calls.length && toolGuard.promised(text, askedFor(), toolGuard.okCalls(r.extra), !!(r.approvals || []).length);

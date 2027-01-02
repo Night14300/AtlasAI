@@ -110,7 +110,7 @@ const MAIL = [
       // tool results in THIS turn only (earlier replies' tool traces are replayed into the context too)
       const ms = b.messages || [], lu = ms.map((m) => m.role === "user" && !/^SYSTEM/.test(String(m.content || ""))).lastIndexOf(true);
       const toolMsgs = ms.slice(lu + 1).filter((m) => m.role === "tool");
-      if (/<!doctype html>|front-end designer/i.test(c.sys)) return c.raw("<!doctype html><html><head><title>t</title></head><body><h1>College timeline</h1><p>Jan 1: early deadline</p></body></html>");
+      if (/<!doctype html>|front-end designer/i.test(c.sys)) return sleep(1500).then(() => c.raw("<!doctype html><html><head><title>t</title></head><body><h1>College timeline</h1><p>Jan 1: early deadline</p></body></html>"));
       if (streamPlan && !toolMsgs.length) return streamPlan(c);
       if (toolMsgs.length) return c.say(/sandbox_pull/.test(JSON.stringify(ms.slice(lu + 1))) ? "I pulled up your college applications. The early deadline is January 1." : "Done: " + String(toolMsgs[toolMsgs.length - 1].content || "").slice(0, 80));
       c.say("Hello.");
@@ -167,7 +167,9 @@ const MAIL = [
     const log = fs.readFileSync(path.join(stTmp, "composio.log"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     const ex = log.filter((l) => l.exec);
     ok("only reads were run, with the topic in the search", ex.length >= 3 && ex.every((l) => /FETCH|FILTER|FIND|LIST/.test(l.exec)) && ex.some((l) => l.exec === "GMAIL_FETCH_EMAILS" && /college OR application/.test(JSON.stringify(l.args))), ex.map((l) => l.exec + " " + JSON.stringify(l.args)).join(" | "));
+    const during = await until(async () => { const s = (await req("GET", "/api/state")).json; return s.modelBusy && !s.busy && s; }, 5000); ok("while a page is built in the background, the state says the model is at work", !!during, during);
     const page = await until(async () => { const v = (await req("GET", "/api/sandbox?id=" + bid)).json; const p = v.board.boxes.find((x) => x.kind === "page"); return p && p.data.status !== "building" && p; }, 15000);
+    ok("and no longer once it is done", !!(await until(async () => (await req("GET", "/api/state")).json.modelBusy === false, 5000)));
     ok("the page Atlas decided to build appears on the board", page && page.data.status === "ready" && /^[0-9a-f]{16}$/.test(page.data.id), page);
     if (page && page.data.id) { r = await req("GET", "/api/page/" + page.data.id); ok("the board's page is served in the locked box", r.status === 200 && /sandbox allow-scripts/.test(r.headers["content-security-policy"] || "") && /connect-src 'none'/.test(r.headers["content-security-policy"] || ""), r.headers); }
     ok("live events reached both devices", phoneEv.got.some((e) => e[0] === "sandbox" && e[1].board === bid) && pcEv.got.some((e) => e[0] === "sandbox" && e[1].board === bid));

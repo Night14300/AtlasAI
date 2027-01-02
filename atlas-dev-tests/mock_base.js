@@ -17,7 +17,7 @@ module.exports = function fakeOllama(o) {
       if (q.url === "/api/generate") { if (o.onGenerate) o.onGenerate(b); return json(r, {}); }
       if (q.url !== "/api/chat") return json(r, {});
       const msgs = b.messages || [], last = msgs[msgs.length - 1] || {}, user = [...msgs].reverse().find((m) => m.role === "user") || {};
-      const ctx = { msgs, last, user, u: String(user.content || ""), sys: String((msgs[0] || {}).content || ""), lastText: String(last.content || "") };
+      const ctx = { msgs, last, user, u: String(user.content || ""), sys: String((msgs[0] || {}).content || ""), lastText: String(last.content || ""), tools: b.tools || [] };
       if (o.onChat) o.onChat(b, ctx);
       if (!b.stream) return void Promise.resolve(o.once ? o.once(b, ctx) : "ok").then((content) => json(r, { message: { role: "assistant", content }, done: true })); // once() may return a promise (a slow model)
       r.setHeader("Content-Type", "application/x-ndjson");

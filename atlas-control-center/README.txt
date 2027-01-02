@@ -393,6 +393,9 @@ Open (full tab), Save (downloads a .html file) and Show code.
     page. So they work fully offline: charts and diagrams are drawn with inline SVG/CSS/JS, no libraries or
     outside images. Anything you Save and open on your own is just a normal file.
   - Pages are kept in the data\pages folder (the newest 80, for 120 days).
+  - About you and your things, Atlas is told to put only what you told him or what he looked up on a page, and to leave the
+    rest out. Ask for a page about something of yours he knows nothing about, and he asks what should be on it. "Just make it"
+    gets you a short page. Check the facts all the same: the models don't always keep to this.
   - To switch the feature off, add  "pages": false  to config.json. Page building is not offered on phone calls.
 
   - Atlas keeps hearing "Alice"? The hearing engine is told to expect the name Atlas, and anything it still
