@@ -3116,7 +3116,7 @@ function startChat(sessionMode) {
       pics = x.found.filter((q) => q.size <= 1500000).map((q) => ({ alt: q.caption || q.name, uri: "data:image/" + (q.ext === "jpg" ? "jpeg" : q.ext) + ";base64," + fs.readFileSync(q.path).toString("base64") })); if (!pics.length) note = " I had no picture that fits, so there is none in it.";
     } catch (e) { note = " I couldn't add pictures: " + e.message; }
     if (r.aborted) return finish("");
-    const raw = await generatePage(r, model, title, brief, String(a.data || "").slice(0, 8000) + (pics.length ? "\n\nPICTURES you have for this page. These are the exception to the rule about image files: show each with <img src=\"picture-N\" alt=\"...\">, using exactly that src, where it fits (max-width: 100%).\n" + pics.map((q, i) => "picture-" + (i + 1) + ": " + q.alt).join("\n") : ""));
+    const raw = await generatePage(r, model, title, brief, String(a.data || "").slice(0, 8000) + (pics.length ? "\n\nPICTURES you have for this page. These are the exception to the rule about image files: show each with <img src=\"picture-N\" alt=\"...\">, using exactly that src, where it fits (max-width: 100%). There " + (pics.length === 1 ? "is only this 1" : "are only these " + pics.length) + ", so leave no space for other photos: a card without one has text, or an icon you draw as inline SVG.\n" + pics.map((q, i) => "picture-" + (i + 1) + ": " + q.alt).join("\n") : ""));
     if (r.aborted) return finish("");
     const meta = pages.save(title, raw, pics);
     (r.pages = r.pages || []).push({ id: meta.id, title: meta.title, size: meta.size, model });

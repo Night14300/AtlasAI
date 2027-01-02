@@ -33,7 +33,15 @@ module.exports = function createPages(o) {
     return t;
   }
   // pics (README 121): [{ uri, alt }]. The page says src="picture-1"; the picture itself goes in here, after the size check on what the model wrote.
+  // A model may count on past the last one ("picture-2" when there is one): such a picture goes, and with it a box that held nothing else.
+  function noGhosts(html, count) {
+    const ghost = (n) => Number(n) < 1 || Number(n) > count, EXT = "(?:\\.(?:png|jpe?g|webp|gif))?";
+    let t = html.replace(new RegExp("<img\\b[^>]*?\\ssrc\\s*=\\s*([\"'])picture-(\\d+)" + EXT + "\\1[^>]*>", "gi"), (m, q, n) => ghost(n) ? "\u0000" : m);
+    for (let i = 0; i < 3; i++) t = t.replace(/<(div|figure|picture|span|a)\b[^>]*>\s*\u0000\s*(?:<figcaption\b[^>]*>[^<]*<\/figcaption>\s*)?<\/\1\s*>/gi, "\u0000");
+    return t.replace(/\u0000/g, "").replace(new RegExp("url\\(\\s*([\"']?)picture-(\\d+)" + EXT + "\\1\\s*\\)", "gi"), (m, q, n) => ghost(n) ? "none" : m);
+  }
   function withPictures(html, pics) {
+    html = noGhosts(html, pics.length);
     let used = 0; const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";"), done = html.replace(/(["'(])picture-(\d)(?:\.(?:png|jpe?g|webp|gif))?(?=["')])/gi, (m, q, n) => { const p = pics[Number(n) - 1]; if (!p) return m; used++; return q + p.uri; });
     if (used) return done; const row = "<section style=\"display:flex;flex-wrap:wrap;gap:12px;padding:16px\">" + pics.map((p) => "<img style=\"max-width:100%;max-height:420px;border-radius:6px\" alt=\"" + esc(p.alt) + "\" src=\"" + p.uri + "\">").join("") + "</section>"; // asked for and not placed: they go at the end
     return /<\/body\s*>/i.test(done) ? done.replace(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i, () => row + "</body>") : done + row;
