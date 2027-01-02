@@ -2,7 +2,7 @@
 /*
   "Atlas, clip that." (README 106): a full-size picture of the screen the person is using, saved in their Atlas Clips folder and put on
   the clipboard. Code recognizes the words, so it needs no model and is quick. It only ever happens when the person asks: nothing here
-  runs by itself, and the picture is not shown to a model.
+  runs by itself. A model only looks at a clip when the person asks Atlas for pictures (pictures.js, README 121), and that is the one on this PC.
 */
 const { spawn } = require("child_process"), fs = require("fs"), path = require("path"), os = require("os");
 const SHOT = "(?:screen ?-?shot|screen ?-?grab|screen ?-?cap(?:ture)?)", END = "(?:,? (?:please|atlas|for me|now|real quick))*[\\s.!?]*$";

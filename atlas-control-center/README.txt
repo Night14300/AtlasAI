@@ -1723,7 +1723,8 @@ Programs
  - By voice, turn on "Hey Atlas" (section 27). For this one phrase you can leave out the "Hey". Atlas's page must be open to hear you.
  - The picture is saved in the folder "Atlas Clips" in your user folder (C:\Users\<you>\Atlas Clips), put on the clipboard (replacing what
    was there), and shown small in the chat. Not in Pictures, because OneDrive may copy that folder to the internet.
- - He never takes one by himself, and a clip isn't shown to a model. Everything on that screen is in it, so look before you share one.
+ - He never takes one by himself. A model on this PC only looks at your clips when you ask him for pictures (section 121). Everything on that
+   screen is in it, so look before you share one.
 Settings (atlas-settings.json, desk): clipFolder, clipCopy, clipSound.
 NOT tested: your own voice and microphone, full-screen games (some give a black picture), several screens, starting Steam games.
 
@@ -1873,3 +1874,30 @@ search is made with your own words. If even that isn't possible, the answer ends
 know."
 A reply that ends with "I'll try a different search" gets the same push. It doesn't cover work sessions, or other replies that did one part and
 only promise the rest.
+
+121. A SANDBOX BOARD YOU CAN WORK ON (2027-01-01)
+-------------------------------------------------
+The boards from section 98 can be arranged, filled with your own things, and used to get things done.
+Arrange it
+ - Drag a box by the dots in its corner. Drag the corner at the bottom right to make it bigger or smaller. With the keyboard: the arrow keys on
+   the same two spots. "..." on a box has the same things as buttons (handy on a phone), and also Pin to the top and Collapse.
+ - It is saved. Refresh keeps your order, sizes and pins, and a pinned box stays even when Atlas doesn't find it any more.
+Add your own
+ - Note, Checklist, Table, Link and Picture, with the buttons above the board. You can also drop or paste a picture. Numbers in a table can be added up.
+ - New starts an empty board. Refresh and Atlas's tidying never take your boxes away. Undo takes back the last changes to the board, up to a
+   removed box. It can't take back something already done in Todoist, your calendar or an email.
+Act from a box
+ - To-dos: the checkbox marks it done in Todoist, the line below adds one. Calendar: New event.
+ - Email: Reply (say in a few words what you want, Atlas writes it, you read and change it, and only Send sends it) and Add to calendar (Atlas
+   fills in the date he finds in the email; check it, then add it). Your own press on the button is the approval, as on the Board tab.
+Ask Atlas
+ - "Add a budget table to the board", "move the deadlines to the top", "tick off the charger", "what's the nearest deadline on my board?",
+   "undo that". He doesn't remove a box of yours unless you ask for that.
+ - A link only gets on the board when you gave the address or he found it in a web search. Never an address out of an email.
+Pictures
+ - When you ask for pictures ("add a note about my desk, with pictures"), he adds fitting ones he has: pictures you sent in chat, your clips and
+   screenshots (section 106), and previews from his workspace. "Take a screenshot and put it on the board" works too. Also for pages he builds.
+ - To know what is in them, a model on this PC looks at each picture once and the description is kept in data/sandbox/pictures.json. Nothing leaves
+   the PC. That only happens when you ask for pictures. With more than 16 new pictures he looks at the newest 16, and at the next ones another time.
+ - He can't use pictures from the web or out of your email. The descriptions can be wrong; take a picture off with the X on its box.
+ - A board has its own copies of its pictures, in data/sandbox/pictures. They go a day or more after no board shows them any more.

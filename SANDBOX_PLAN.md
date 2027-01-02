@@ -84,3 +84,5 @@ Each box: `{id, kind, title, at, source, data}`. Kinds:
 
 1. Should the glasses get a small Sandbox view (the summary box)? Not in this plan.
 2. Should boxes get actions later (e.g. complete a to-do from its box)? Not in this plan.
+
+**2027-01-01:** question 2 is answered: yes. Boxes can be arranged, added and acted on, and Atlas can change the board (README 121).

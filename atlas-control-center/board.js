@@ -127,8 +127,9 @@ module.exports = function createBoard(o) {
   }
   function dismiss(id) { const c = card(id); st.emails = st.emails.filter((e) => e !== c); st.dismissed.push(...c.ids); save(); return c; }
 
-  async function draft(id, brief) {
-    const c = card(id), b = clean(brief, 1500);
+  // A reply to any email with { from, fromEmail, subject, body, threadId }: the Board's cards and the Sandbox's boxes (README 121) use the same two steps.
+  async function write(c, brief) {
+    const b = clean(brief, 1500);
     if (b.length < 2) throw new Error("Write what you want to say, even a few words.");
     const me = o.owner();
     const text = await o.chatOnce({ temperature: 0.4, maxTokens: 900, messages: [
@@ -137,20 +138,20 @@ module.exports = function createBoard(o) {
     ] });
     const d = String(text || "").replace(/^\s*(subject:[^\n]*\n)/i, "").replace(/\*\*/g, "").trim().slice(0, 5000);
     if (d.length < 10) throw new Error("The model didn't write a reply. Try again.");
-    c.brief = b; c.draft = d; save();
-    return { id: c.id, draft: d, to: c.fromEmail, subject: "Re: " + c.subject.replace(/^re:\s*/i, "") };
+    return { id: c.id, brief: b, draft: d, to: c.fromEmail, subject: "Re: " + c.subject.replace(/^re:\s*/i, "") };
   }
-  async function send(id, body) {
-    const c = card(id), text = String(body == null ? c.draft || "" : body).replace(/\r/g, "").trim().slice(0, 10000), r = S().reply;
+  async function draft(id, brief) { const c = card(id), x = await write(c, brief); c.brief = x.brief; c.draft = x.draft; save(); return x; }
+  async function reply(c, body) {
+    const text = String(body == null ? c.draft || "" : body).replace(/\r/g, "").trim().slice(0, 10000), r = S().reply;
     if (text.length < 2) throw new Error("The reply is empty.");
     if (!c.threadId) throw new Error("Gmail didn't say which conversation this email is in, so Atlas can't reply to it.");
     if (!c.fromEmail) throw new Error("There's no address to reply to.");
     const args = Object.assign({}, r.args, { [r.threadArg]: c.threadId, [r.toArg]: c.fromEmail, [r.bodyArg]: text });
     if (r.timezoneArg && o.timezone()) args[r.timezoneArg] = o.timezone();
     await approvedRun(r.slug, args);
-    st.emails = st.emails.filter((e) => e !== c); st.dismissed.push(...c.ids); save();
     return c;
   }
+  async function send(id, body) { const c = await reply(card(id), body); st.emails = st.emails.filter((e) => e !== c); st.dismissed.push(...c.ids); save(); return c; }
   async function done(taskId) {
     const t = st.tasks.find((x) => x.id === String(taskId || "")); if (!t) throw new Error("That to-do is no longer on the board.");
     const d = S().done;
@@ -158,5 +159,5 @@ module.exports = function createBoard(o) {
     st.tasks = st.tasks.filter((x) => x !== t); save();
     return t;
   }
-  return { view, check, archive, dismiss, draft, send, done, busy: () => !!checking };
+  return { view, check, archive, dismiss, write, reply, draft, send, done, busy: () => !!checking };
 };

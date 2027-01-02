@@ -49,6 +49,7 @@
 
   window.AtlasAttach = {
     ACCEPT: ACCEPT,
+    upload: function (f) { return shrink(f).then(upload); }, // one file, without the composer (the Sandbox's own pictures)
     mount: function (o) {
       var items = [], seq = 0;
       o.input.accept = ACCEPT; o.input.multiple = true;

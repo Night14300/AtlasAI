@@ -37,7 +37,7 @@ const LOOK = /_(?:find|read|list|search|now|time|status|pull|connections)$|^(?:w
 const slug = (c) => (c.name === "run_tool" ? String((c.args || {}).slug || "") : c.name);
 const isLook = (c) => (c.name === "run_tool" ? /_(?:GET|LIST|FIND|SEARCH|FETCH|FILTER|READ|QUERY)(?:_|$)/.test(slug(c)) : LOOK.test(c.name));
 const SOURCES = [
-  ["your notes", /\bnotes?\b/i, /^note_|^sandbox_pull/],
+  ["your notes", /\bnotes?\b/i, /^note_|^sandbox_/],
   ["the web", /\b(?:online|the web|the internet|google|websites?)\b/i, /^(?:web_search|read_page|find_restaurant|cad_|code_)/],
   ["the weather", /\b(?:weather|forecast)\b/i, /^(?:weather_check|web_search|read_page)/]
 ];
@@ -47,6 +47,7 @@ const ORDER = /\b(?:turn|switch|dim|play|pause|skip|call|phone|text|order|buy|pa
 const FAR = /\bI(?:['’]ve| have)?(?: just| now)? (?:called|phoned|texted|ordered|bought|paid|booked|reserved|turned|switched|dimmed|paused|skipped|locked|unlocked|cancell?ed)\b|\b(?:lights?|lamps?|music|song|heating|heater|thermostat|tv|fan|door|membership|subscription|table|taxi|order)\b[^.?!\n]{0,30}\b(?:is|are|has been|have been|['’]s) (?:now )?(?:on|off|playing|paused|locked|unlocked|booked|reserved|placed|paid|cancell?ed)\b/i;
 const SET = /\breminders? (?:is|are|has been|have been)(?: now| all)? (?:set|created|scheduled|in place|ready)\b|\b(?:set|created) (?:a |the |your |that |both |two )?reminders?\b|\bI(?:['’]ll| will) remind you\b/i;
 const NOTE = /\b(?:saved|added|wrote|written|put|updated|created)\b[^.?!\n]{0,60}\b(?:(?:to|in|into) (?:your |the |my )?notes?|(?:a|the|your|that) note)\b/i;
+const BOARD = /\b(?:added|put|moved|pinned|removed|placed|updated|created|ticked|checked off)\b[^.?!\n]{0,90}\b(?:board|sandbox|notes?|checklist|table|box|link|pictures?|screenshot)\b/i;
 const PING = /\b(?:sent|pushed)\b[^.?!\n]{0,30}\b(?:notification|ping)\b|\bpinged (?:you|your phone)\b/i;
 const NOT = /\b(?:can['’]t|cannot|couldn['’]t|didn['’]t|haven['’]t|wasn['’]t|isn['’]t|not|once|if|unable)\b/i;
 const own = (t) => String(t || "").replace(/\[state:[a-z]+\]/gi, "").replace(/```[\s\S]*?```/g, "").replace(/["“][^"”]{20,}["”]/g, "").trim();
@@ -58,6 +59,8 @@ function unbacked(text, asked, ok, waiting) {
   for (const s of own(text).split(/(?<=[.!?\n])\s+/)) {
     if (/\?\s*$/.test(s)) continue; const said = s.trim();
     if ((LOOKED.test(s) || NOTFOUND.test(s)) && !/\b(?:earlier|before|yesterday|this morning|last time)\b/i.test(s)) for (const [what, words, tool] of SOURCES) if (words.test(s) && !has(tool)) return { kind: "lookup", what, plain: "I didn't actually look at " + what + " just now, so I can't say what's there. Please ask me again." };
+    // "I've added the note, but I couldn't include pictures": the first half is a claim of its own
+    if (order && /\b(?:board|sandbox)\b/i.test(asked) && !acted) { const half = s.split(/[,;]?\s+(?:but|although|however)\b/i)[0]; if (BOARD.test(half) && !NOT.test(half) && !/\b(?:nothing|no (?:pictures?|boxe?s?|notes?|links?))\b/i.test(half)) return { kind: "board", said, what: "change the board", tool: "sandbox_change", plain: "I didn't actually change the board. Please ask me again." }; }
     if (NOT.test(s) || !order) continue;
     if ((/\bremind/i.test(asked) || /^\W*(?:yes|yeah|sure|please|do (?:it|that)|go ahead)\b.{0,30}$/i.test(asked) && /\bI(?:['’]ve| have)? (?:just |now )?(?:set|created)\b/i.test(s)) && SET.test(s) && !has(/^remind_me$/) && !acted) return { kind: "reminder", said, what: "set that reminder", tool: "remind_me", plain: "I didn't actually set that reminder, so nothing is scheduled. Please ask me again." };
     if (/\bnotes?\b/i.test(asked) && NOTE.test(s) && !has(/^note_(?:save|delete)$/) && !acted) return { kind: "note", said, what: "save that note", tool: "note_save", plain: "I didn't actually save that note. Please ask me again." };

@@ -113,5 +113,6 @@ module.exports = function createFiles(o) {
     delete index[m.id]; saveIndex();
   }
   trim();
-  return { save, meta, pub, filePath, text, base64, mimeOf, SUPPORTED };
+  const list = () => Object.values(index);
+  return { list, save, meta, pub, filePath, text, base64, mimeOf, SUPPORTED };
 };

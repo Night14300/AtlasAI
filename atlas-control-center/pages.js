@@ -32,8 +32,14 @@ module.exports = function createPages(o) {
     if (Buffer.byteLength(t) > MAX_BYTES) throw new Error("That page came out too big (over " + (MAX_BYTES / 1024) + " KB). Ask for something simpler.");
     return t;
   }
-  function save(title, text) {
-    const html = normalize(title, text);
+  // pics (README 121): [{ uri, alt }]. The page says src="picture-1"; the picture itself goes in here, after the size check on what the model wrote.
+  function withPictures(html, pics) {
+    let used = 0; const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";"), done = html.replace(/(["'(])picture-(\d)(?:\.(?:png|jpe?g|webp|gif))?(?=["')])/gi, (m, q, n) => { const p = pics[Number(n) - 1]; if (!p) return m; used++; return q + p.uri; });
+    if (used) return done; const row = "<section style=\"display:flex;flex-wrap:wrap;gap:12px;padding:16px\">" + pics.map((p) => "<img style=\"max-width:100%;max-height:420px;border-radius:6px\" alt=\"" + esc(p.alt) + "\" src=\"" + p.uri + "\">").join("") + "</section>"; // asked for and not placed: they go at the end
+    return /<\/body\s*>/i.test(done) ? done.replace(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i, () => row + "</body>") : done + row;
+  }
+  function save(title, text, pics) {
+    let html = normalize(title, text); if (pics && pics.length) html = withPictures(html, pics);
     fs.mkdirSync(dir, { recursive: true });
     const id = crypto.randomBytes(8).toString("hex");
     const meta = { id, title: cleanTitle(title), size: Buffer.byteLength(html), ts: Date.now() };

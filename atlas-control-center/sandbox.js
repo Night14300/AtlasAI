@@ -24,18 +24,21 @@ function spoken(v, allDay) {
     pull     code (not the model) gathers from every connected source in parallel, each result lands as a box at once;
              then one form-filling call to the model drops what doesn't fit, writes the summary and a stat, and decides
              whether a page (artifact) would help: reuse a past one or build a new one (built after the pull returns).
-  Boxes only show things. Nothing on a box acts by itself, and everything the UI shows is put on the page as text.
+  Own boxes (README 121): memo, list, table, link, image, added by the person or by Atlas when asked (by: "you" | "atlas"). Those, pinned boxes, code
+    and the board's own page stay when a board is refreshed. Layout on any box: pin, fold, w (columns), h (pixels); the order is the order of boxes[].
+  Nothing on a box acts by itself, and everything the UI shows is put on the page as text.
   Email and other outside text is data: the summary prompt says so, and the tool marks the reply untrusted (server.js).
 */
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const KINDS = ["summary", "stat", "email", "todo", "event", "memory", "chat", "note", "page", "code"];
+const KINDS = ["summary", "stat", "email", "todo", "event", "memory", "chat", "note", "page", "code", "memo", "list", "table", "link", "image"];
+const OWN = ["memo", "list", "table", "link", "image"];
 const STOP = new Set(("a an and are about all any anything at be bring can could do does each every everything find for from get give got had has have " +
   "her his how i in info information into is it its just let me mine my of on open or our out please pull pulled put show stuff tell that the their them " +
   "there these they things this to up us want was we what whats when where which who will with you your hey atlas sandbox board boxes related regarding " +
-  "know").split(" "));
+  "know picture pictures image images photo photos pics screenshot screenshots clip clips").split(" "));
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 const keep = (s, n) => String(s == null ? "" : s).replace(/\r/g, "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").slice(0, n);
 const id = () => crypto.randomBytes(6).toString("hex");
@@ -86,6 +89,8 @@ module.exports = function createSandbox(o) {
   const S = () => Object.assign({ on: true, maxBoards: 40, maxBoxes: 60, buildPages: true, perSource: 6 }, (o.settings && o.settings()) || {});
   let st = { boards: [], current: "", openedAt: 0 };
   try { st = Object.assign(st, JSON.parse(fs.readFileSync(file, "utf8"))); } catch (e) { /* first run */ }
+  const undos = {}; // board id -> the last states, newest last (only while Atlas runs)
+  const pics = path.join(o.dir, "pictures");
   const pulling = {}; // board id -> { started, sources: {name: "waiting"|"done"|"none"|"failed"}, step }
   let timer = null;
 
@@ -104,7 +109,7 @@ module.exports = function createSandbox(o) {
   function view(bid) {
     const out = { on: S().on, current: st.current, boards: st.boards.map(meta) };
     const b = bid ? find(bid) : null;
-    if (b) out.board = Object.assign({}, b, { pulling: pulling[b.id] || null });
+    if (b) out.board = Object.assign({}, b, { pulling: pulling[b.id] || null, undo: (undos[b.id] || []).length });
     return out;
   }
   function create(title, query, words) {
@@ -115,7 +120,7 @@ module.exports = function createSandbox(o) {
   function emitList() { if (o.emit) o.emit("sandbox", { list: true }); }
   function open(bid) { const b = need(bid); st.current = b.id; st.openedAt = Date.now(); saveSoon(); return b; }
   function rename(bid, title) { const b = need(bid), t = clean(title, 60); if (t.length < 1) throw new Error("Give the board a name."); b.title = t; changed(b, true); emitList(); return b; }
-  function remove(bid) { const b = need(bid); st.boards = st.boards.filter((x) => x !== b); if (st.current === b.id) st.current = ""; save(); emitList(); return b; }
+  function remove(bid) { const b = need(bid); st.boards = st.boards.filter((x) => x !== b); if (st.current === b.id) st.current = ""; delete undos[b.id]; save(); emitList(); sweep(); return b; }
 
   // A box's data is cut to size here, whatever made it, so a board can't grow without end.
   function shape(kind, data) {
@@ -123,8 +128,8 @@ module.exports = function createSandbox(o) {
     switch (kind) {
       case "summary": return { about: keep(d.about, 900), next: (d.next || []).slice(0, 5).map((x) => clean(x, 160)).filter(Boolean), missing: (d.missing || []).slice(0, 4).map((x) => clean(x, 160)).filter(Boolean), sources: d.sources || {} };
       case "stat": return { value: clean(d.value, 16), label: clean(d.label, 60) };
-      case "email": return { from: clean(d.from, 60), fromEmail: clean(d.fromEmail, 120), subject: clean(d.subject, 160) || "(no subject)", date: Number(d.date) || 0, text: keep(d.text, 700), id: clean(d.id, 80) };
-      case "todo": return { items: (d.items || []).slice(0, 12).map((t) => ({ content: clean(t.content, 200), due: clean(t.due, 40), dueDate: clean(t.dueDate, 30), overdue: !!t.overdue, priority: Number(t.priority) || 1 })) };
+      case "email": return { from: clean(d.from, 60), fromEmail: clean(d.fromEmail, 120), subject: clean(d.subject, 160) || "(no subject)", date: Number(d.date) || 0, text: keep(d.text, 700), body: keep(d.body, 2500), id: clean(d.id, 80), threadId: clean(d.threadId, 80), sent: !!d.sent };
+      case "todo": return { items: (d.items || []).slice(0, 12).map((t) => ({ id: clean(t.id, 80), done: !!t.done, content: clean(t.content, 200), due: clean(t.due, 40), dueDate: clean(t.dueDate, 30), overdue: !!t.overdue, priority: Number(t.priority) || 1 })) };
       case "event": return { items: (d.items || []).slice(0, 10).map((e) => ({ summary: clean(e.summary, 160), start: clean(e.start, 40), end: clean(e.end, 40), location: clean(e.location, 120), allDay: !!e.allDay })) };
       case "memory": return { items: (d.items || []).slice(0, 10).map((m) => ({ text: clean(m.text, 300), type: clean(m.type, 12), s: Math.max(0, Math.min(1, Number(m.s) || 0)), region: clean(m.region, 40) })) };
       case "chat": return { day: clean(d.day, 10), lines: (d.lines || []).slice(0, 8).map((l) => ({ role: l.role === "user" ? "user" : l.role === "assistant" ? "assistant" : "note", ts: Number(l.ts) || 0, text: clean(l.text, 400) })) };
@@ -132,17 +137,28 @@ module.exports = function createSandbox(o) {
       case "page": return { id: /^[0-9a-f]{16}$/.test(String(d.id || "")) ? d.id : "", size: Number(d.size) || 0, status: ["ready", "building", "failed"].indexOf(d.status) >= 0 ? d.status : "ready", error: clean(d.error, 200), built: !!d.built, model: clean(d.model, 60) };
       case "code": return { mode: d.mode === "task" ? "task" : "run", goal: keep(d.goal, 600), command: clean(d.command, 300), folder: clean(d.folder, 120), status: ["running", "pass", "fail", "stopped"].indexOf(d.status) >= 0 ? d.status : "running",
         exitCode: d.exitCode == null ? null : Number(d.exitCode), ms: Number(d.ms) || 0, stdout: keep(d.stdout, 2500), stderr: keep(d.stderr, 1500), steps: (d.steps || []).slice(-14).map((s) => ({ action: clean(s.action, 20), detail: clean(s.detail, 140), ok: s.ok == null ? null : !!s.ok })), summary: keep(d.summary, 600) };
+      case "memo": return { text: keep(d.text, 6000) };
+      case "list": return { items: (d.items || []).slice(0, 100).map((t) => ({ id: /^[0-9a-f]{12}$/.test(String((t && t.id) || "")) ? t.id : id(), text: clean(t && typeof t === "object" ? t.text : t, 300), done: !!(t && t.done) })).filter((t) => t.text) };
+      case "table": { const cols = (d.columns || []).slice(0, 8).map((x) => clean(x, 60)), n = Math.max(1, cols.length || Math.min(8, Math.max(0, ...(d.rows || []).map((r) => [].concat(r).length)))); while (cols.length < n) cols.push(""); return { columns: cols, rows: (d.rows || []).slice(0, 60).map((r) => cols.map((x, i) => clean([].concat(r)[i], 160))).filter((r) => r.some(Boolean)), total: !!d.total }; }
+      case "link": { let u; try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(String(d.url || "").trim()) ? String(d.url).trim() : "https://" + String(d.url || "").trim()); } catch (e) { throw new Error("That isn't a web address."); } if (!/^https?:$/.test(u.protocol) || u.username || u.password || !/\./.test(u.hostname) && u.hostname !== "localhost") throw new Error("That isn't a web address."); return { url: u.href.slice(0, 1000), host: u.hostname.replace(/^www\./, "").slice(0, 120), text: clean(d.text, 300) }; }
+      case "image": return { pic: /^[0-9a-f]{16}\.(?:png|jpg|gif|webp)$/.test(String(d.pic || "")) ? d.pic : "", caption: clean(d.caption, 200), from: clean(d.from, 30) };
       default: return {};
     }
   }
+  const keyOf = (x) => x.kind + ":" + ((x.data && x.data.id) || x.title);
+  const stays = (x) => OWN.indexOf(x.kind) >= 0 || !!x.pin || x.kind === "code" || (x.kind === "page" && x.data.built);
+  const pinsFirst = (b) => { b.boxes = b.boxes.filter((x) => x.pin).concat(b.boxes.filter((x) => !x.pin)); };
+  const boxOf = (b, boxId) => { const x = b.boxes.find((y) => y.id === String(boxId || "")); if (!x) throw new Error("That box is already gone."); return x; };
   function addBox(bid, x) {
     const b = need(bid);
     if (KINDS.indexOf(x.kind) < 0) throw new Error("Unknown box kind.");
     const box = { id: id(), kind: x.kind, title: clean(x.title, 120), at: Number(x.at) || Date.now(), source: clean(x.source, 40), v: 1, data: shape(x.kind, x.data) };
+    if (x.by) box.by = x.by === "you" ? "you" : "atlas";
     if (x.kind === "summary") b.boxes.unshift(box);
     else if (x.kind === "stat") b.boxes.splice(b.boxes.filter((y) => y.kind === "summary" || y.kind === "stat").length, 0, box); // right after the summary
     else b.boxes.push(box);
-    const max = S().maxBoxes; if (b.boxes.length > max) b.boxes.splice(b.boxes.findIndex((y) => y.kind !== "summary"), 1);
+    if (b.boxes.some((y) => y.pin)) pinsFirst(b);
+    const max = S().maxBoxes; if (b.boxes.length > max) { const i = b.boxes.findIndex((y) => y.kind !== "summary" && y !== box && !(OWN.indexOf(y.kind) >= 0 || y.pin)); if (i < 0) { b.boxes = b.boxes.filter((y) => y !== box); throw new Error("This board is full. Remove a box first."); } b.boxes.splice(i, 1); }
     changed(b);
     return box;
   }
@@ -154,7 +170,64 @@ module.exports = function createSandbox(o) {
     box.v++; box.at = Date.now(); changed(b);
     return box;
   }
-  function removeBox(bid, boxId) { const b = need(bid), n = b.boxes.length; b.boxes = b.boxes.filter((x) => x.id !== String(boxId || "")); if (b.boxes.length === n) throw new Error("That box is already gone."); changed(b, true); return b; }
+  function removeBox(bid, boxId) { const b = need(bid), x = boxOf(b, boxId); snap(b); b.boxes = b.boxes.filter((y) => y !== x); changed(b, true); return b; }
+
+  /* ---------------- arranging, own boxes, undo (README 121) ---------------- */
+  function snap(b) { const l = undos[b.id] = undos[b.id] || []; l.push(JSON.stringify({ boxes: b.boxes, arranged: !!b.arranged })); if (l.length > 15) l.shift(); }
+  function undo(bid) {
+    const b = need(bid); if (pulling[b.id]) throw new Error("Wait until Atlas is done with this board."); const s = (undos[b.id] || []).pop(); if (!s) throw new Error("There's nothing to undo.");
+    const was = JSON.parse(s), now = new Map(b.boxes.map((x) => [x.id, x]));
+    // a run or a page that went on meanwhile keeps what it is now; every box gets a new version, so the page draws it again
+    b.boxes = was.boxes.map((x) => { const n = now.get(x.id), y = n && (x.kind === "code" || x.kind === "page") ? Object.assign(x, { data: n.data, title: n.title }) : x; y.v = Math.max(y.v || 1, (n && n.v) || 0) + 1; return y; }); b.arranged = was.arranged; changed(b, true); return b;
+  }
+  const settled = (bid) => { delete undos[bid]; }; // something really happened outside (a to-do done, a reply sent): going back would show it wrong
+  function move(bid, boxId, where) { // where: { before: id } | { after: id } | "top" | "bottom"
+    const b = need(bid), x = boxOf(b, boxId), ref = where && typeof where === "object" ? boxOf(b, where.before || where.after) : null; if (ref === x) return b; snap(b);
+    b.boxes = b.boxes.filter((y) => y !== x); const i = ref ? b.boxes.indexOf(ref) + (where.after ? 1 : 0) : where === "top" ? 0 : b.boxes.length; b.boxes.splice(i, 0, x); b.arranged = true; pinsFirst(b); changed(b, true); return b;
+  }
+  function layout(bid, boxId, p) {
+    const b = need(bid), x = boxOf(b, boxId); snap(b);
+    if (p.w !== undefined) { const w = Math.round(Number(p.w)) || 0; if (w > 0) x.w = Math.min(4, w); else delete x.w; }
+    if (p.h !== undefined) { const h = Math.round(Number(p.h)) || 0; if (h > 0) x.h = Math.max(120, Math.min(1200, h)); else delete x.h; }
+    if (p.fold !== undefined) { if (p.fold) x.fold = true; else delete x.fold; }
+    if (p.pin !== undefined) { if (p.pin) x.pin = true; else delete x.pin; pinsFirst(b); }
+    x.v++; changed(b, true); return b;
+  }
+  const TITLES = { memo: "Note", list: "Checklist", table: "Table", link: "Link", image: "Picture" };
+  function addOwn(bid, x, by) {
+    const b = need(bid); if (OWN.indexOf(x.kind) < 0) throw new Error("Unknown box kind."); const d = shape(x.kind, x.data);
+    if ((x.kind === "memo" && !d.text.trim()) || (x.kind === "list" && !d.items.length) || (x.kind === "table" && !d.rows.length) || (x.kind === "image" && !d.pic)) throw new Error("There's nothing in it yet.");
+    snap(b); return addBox(b.id, { kind: x.kind, title: clean(x.title, 120) || (x.kind === "link" ? d.host : TITLES[x.kind]), source: by === "you" ? "You" : "Atlas", by, data: d });
+  }
+  function editOwn(bid, boxId, p) {
+    const b = need(bid), x = boxOf(b, boxId); if (OWN.indexOf(x.kind) < 0) throw new Error("Only notes, checklists, tables, links and pictures you added can be changed.");
+    const d = p.data ? shape(x.kind, Object.assign({}, x.data, p.data, x.kind === "image" ? { pic: x.data.pic } : {})) : null; snap(b); if (d) x.data = d; if (p.title != null) x.title = clean(p.title, 120) || TITLES[x.kind]; x.v++; x.at = Date.now(); changed(b, true); return b;
+  }
+  function tick(bid, boxId, itemId, done) { const b = need(bid), x = boxOf(b, boxId), t = x.kind === "list" && x.data.items.find((y) => y.id === String(itemId || "")); if (!t) throw new Error("That line is already gone."); snap(b); t.done = !!done; x.v++; changed(b, true); return b; }
+  // The checklist line these words mean: the same words first, else a line that holds them (or the other way round). "the charger" is "a charger".
+  function lineOf(x, words) {
+    const bare = (t) => String(t == null ? "" : t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^(?:an?|the|my|your|some)\s+/, ""), w = bare(words), l = x.data.items.map((i) => [i, bare(i.text)]); if (!w) return [];
+    const same = l.filter((i) => i[1] === w); return (same.length ? same : l.filter((i) => (" " + i[1] + " ").includes(" " + w + " ") || (i[1] && (" " + w + " ").includes(" " + i[1] + " ")))).map((i) => i[0]);
+  }
+  // Pictures are copied here, so a board keeps them after the chat's own copy is cleaned up.
+  function addImage(bid, buf, ext, x, by) {
+    need(bid); if (!/^(?:png|jpg|gif|webp)$/.test(ext)) throw new Error("That kind of picture can't go on a board."); const pic = crypto.randomBytes(8).toString("hex") + "." + ext; fs.mkdirSync(pics, { recursive: true }); fs.writeFileSync(path.join(pics, pic), buf);
+    return addOwn(bid, { kind: "image", title: x.title, data: { pic, caption: x.caption, from: x.from } }, by);
+  }
+  const picFile = (name) => { if (!/^[0-9a-f]{16}\.(?:png|jpg|gif|webp)$/.test(String(name || ""))) return null; const f = path.join(pics, name); return fs.existsSync(f) ? f : null; };
+  function sweep() { // copies no board shows any more; a day later, so Undo still finds them
+    let l = []; try { l = fs.readdirSync(pics); } catch (e) { return; } const used = new Set(); st.boards.forEach((b) => b.boxes.forEach((x) => { if (x.kind === "image") used.add(x.data.pic); }));
+    l.forEach((n) => { if (/^[0-9a-f]{16}\.(?:png|jpg|gif|webp)$/.test(n) && !used.has(n)) try { const f = path.join(pics, n); if (Date.now() - fs.statSync(f).mtimeMs > 86400000) fs.unlinkSync(f); } catch (e) { /* next time */ } });
+  }
+  // Which box do these words (or this number) mean? One box, or the ones it could be.
+  const NAMES = { summary: "summary", stat: "stat number glance", email: "email mail", todo: "to-dos todos todo tasks", event: "calendar events event", memory: "memories memory", chat: "chat", note: "note notes", page: "page", code: "code run", memo: "note notes", list: "checklist list", table: "table", link: "link", image: "picture image photo screenshot" };
+  function which(bid, ref) {
+    const b = need(bid), t = clean(ref, 120).toLowerCase(), n = /^#?(\d{1,3})$/.exec(t); if (n) return b.boxes[n[1] - 1] ? [b.boxes[n[1] - 1]] : []; const exact = b.boxes.filter((x) => x.id === t || x.title.toLowerCase() === t); if (exact.length) return exact;
+    const w = t.split(/[^a-z0-9'-]+/).filter((x) => x.length > 1 && !/^(?:the|my|your|a|an|of|on|with|about|box|boxes|board|one|that|this|from|in|to|for)$/.test(x)).map(stem); if (!w.length) return [];
+    const s = b.boxes.map((x) => { const k = NAMES[x.kind].split(" ").map(stem), ti = x.title.toLowerCase(), tx = line(x).toLowerCase(); return w.reduce((a, y) => a + (ti.includes(y) ? 3 : 0) + (k.includes(y) ? 2 : 0) + (tx.includes(y) ? 1 : 0), 0); }), top = Math.max(0, ...s);
+    return top ? b.boxes.filter((x, i) => s[i] === top) : [];
+  }
+  const index = (bid) => need(bid).boxes.map((x, i) => (i + 1) + ". " + (x.pin ? "[pinned] " : "") + (x.by === "you" ? "[theirs] " : "") + line(x, 1).slice(0, 700)).join("\n").slice(0, 14000);
 
   /* ---------------- turning what each source found into boxes ---------------- */
   const BOXES = {
@@ -162,11 +235,11 @@ module.exports = function createSandbox(o) {
       const text = String(m.messageText || (m.preview && (m.preview.body || m.preview.snippet)) || m.snippet || "");
       const at = Number(m.messageTimestamp) ? Number(m.messageTimestamp) : Date.parse(m.messageTimestamp || m.date || "") || 0;
       return { kind: "email", title: clean(m.subject, 120) || "(no subject)", source: "Gmail", at, score: hits(m.subject + " " + text, w) + 1,
-        data: { from: nameOf(m.sender || m.from), fromEmail: addrOf(m.sender || m.from), subject: m.subject, date: at, text: text.replace(/\s+/g, " "), id: m.messageId || m.id } };
+        data: { from: nameOf(m.sender || m.from), fromEmail: addrOf(m.sender || m.from), subject: m.subject, date: at, text: text.replace(/\s+/g, " "), body: text, id: m.messageId || m.id, threadId: m.threadId } };
     }),
     todos: (list) => {
       const today = new Date(); today.setHours(0, 0, 0, 0);
-      const items = list.map((t) => { const dd = (t.due && (t.due.datetime || t.due.date)) || ""; return { content: t.content, due: (t.due && (t.due.string || t.due.date)) || "", dueDate: dd, priority: t.priority, overdue: !!dd && new Date(dd.length <= 10 ? dd + "T23:59:59" : dd) < today }; })
+      const items = list.map((t) => { const dd = (t.due && (t.due.datetime || t.due.date)) || ""; return { id: t.id, content: t.content, due: (t.due && (t.due.string || t.due.date)) || "", dueDate: dd, priority: t.priority, overdue: !!dd && new Date(dd.length <= 10 ? dd + "T23:59:59" : dd) < today }; })
         .filter((t) => t.content).sort((a, b) => (a.dueDate || "9").localeCompare(b.dueDate || "9"));
       return items.length ? [{ kind: "todo", title: "To-dos", source: "Todoist", data: { items } }] : [];
     },
@@ -182,13 +255,13 @@ module.exports = function createSandbox(o) {
     notes: (list) => list.map((n) => ({ kind: "note", title: n.name, source: "Notes", at: n.modified, data: { name: n.name, text: n.text || n.snippet, modified: n.modified } })),
     pages: (list) => list.map((p) => ({ kind: "page", title: p.title, source: "Pages", at: p.ts, data: { id: p.id, size: p.size, status: "ready" } }))
   };
-  const SOURCE_NAMES = { mail: "Email", todos: "To-dos", events: "Calendar", memories: "Memories", chats: "Past chats", notes: "Notes", pages: "Pages" };
+  const SOURCE_NAMES = { mail: "Email", todos: "To-dos", events: "Calendar", memories: "Memories", chats: "Past chats", notes: "Notes", pages: "Pages", pictures: "Pictures" };
   // a line per box for the summary form and for Atlas's reply
-  function line(x) {
+  function line(x, full) {
     const d = x.data;
     switch (x.kind) {
-      case "email": return "EMAIL from " + d.from + " (" + (d.date ? new Date(d.date).toDateString() : "no date") + "): " + d.subject + ". " + clean(d.text, 280);
-      case "todo": return "TO-DOS: " + d.items.map((t) => t.content + (t.due || t.dueDate ? " (due " + (t.dueDate ? new Date(t.dueDate.length <= 10 ? t.dueDate + "T12:00:00" : t.dueDate).toDateString() : t.due) + (t.overdue ? ", OVERDUE" : "") + ")" : "")).join("; ");
+      case "email": return "EMAIL from " + d.from + " (" + (d.date ? new Date(d.date).toDateString() : "no date") + "): " + d.subject + ". " + clean(d.text, full ? 600 : 280);
+      case "todo": return "TO-DOS: " + d.items.filter((t) => !t.done).map((t) => t.content + (t.due || t.dueDate ? " (due " + (t.dueDate ? new Date(t.dueDate.length <= 10 ? t.dueDate + "T12:00:00" : t.dueDate).toDateString() : t.due) + (t.overdue ? ", OVERDUE" : "") + ")" : "")).join("; ");
       case "event": return "CALENDAR: " + d.items.map((e) => e.summary + " (" + spoken(e.start, e.allDay) + (e.location ? ", " + e.location : "") + ")").join("; ");
       case "memory": return "MEMORIES: " + d.items.map((m) => m.text).join(" | ");
       case "chat": return "PAST CHAT on " + d.day + ": " + d.lines.map((l) => (l.role === "user" ? "Person" : l.role === "assistant" ? "Atlas" : "Note") + ": " + clean(l.text, 160)).join(" / ");
@@ -197,6 +270,11 @@ module.exports = function createSandbox(o) {
       case "code": return "CODE " + (d.command || clean(d.goal, 80)) + ": " + d.status;
       case "stat": return "STAT " + d.value + " " + d.label;
       case "summary": return "SUMMARY " + clean(d.about, 300);
+      case "memo": return "NOTE \"" + x.title + "\": " + clean(d.text, full ? 700 : 400);
+      case "list": return "CHECKLIST \"" + x.title + "\": " + d.items.map((t) => (t.done ? "[x] " : "[ ] ") + t.text).join("; ");
+      case "table": return "TABLE \"" + x.title + "\": " + d.columns.join(" | ") + " // " + d.rows.map((r) => r.join(" | ")).join(" // ");
+      case "link": return "LINK \"" + x.title + "\" to " + d.host;
+      case "image": return "PICTURE \"" + x.title + "\"" + (d.caption ? ": " + d.caption : "");
       default: return x.title;
     }
   }
@@ -208,18 +286,20 @@ module.exports = function createSandbox(o) {
     const title = opts.title ? clean(opts.title, 60) : titleOf(topic), words = wordsOf(title + " " + (opts.add ? "" : topic), opts.words);
     if (!words.length) throw new Error("What should I pull up? Name the topic in a few words.");
     let b = opts.boardId ? need(opts.boardId) : opts.add ? (find(st.current) || null) : st.boards.find((x) => normTitle(x.title) === normTitle(title) || normTitle(titleOf(x.query)) === normTitle(title)) || null; // a renamed board is still found by its topic
-    const fresh = !b;
+    const fresh = !b; let was = null, kept = null; if (b) delete undos[b.id];
     if (!b) b = create(title, topic, words);
     else {
       if (pulling[b.id]) throw new Error("Atlas is already pulling up \"" + b.title + "\".");
       open(b.id);
-      if (!opts.add) { b.query = clean(topic, 300) || b.query; b.words = words; b.boxes = b.boxes.filter((x) => x.kind === "code" || (x.kind === "page" && x.data.built)); changed(b, true); }
+      if (!opts.add) { b.query = clean(topic, 300) || b.query; b.words = words; was = new Map(b.boxes.map((x, i) => [keyOf(x), { i, w: x.w, h: x.h, fold: x.fold, pin: x.pin }])); kept = new Set(b.boxes.filter(stays).map((x) => x.id)); b.boxes = b.boxes.filter(stays); changed(b, true); }
     }
     if (opts.onOpen) try { opts.onOpen(b); } catch (e) { /* switching a screen never stops a pull */ }
     const names = Object.keys(o.sources || {}), p = pulling[b.id] = { started: Date.now(), step: "gathering", sources: {} };
     names.forEach((n) => { p.sources[n] = "waiting"; });
     changed(b);
-    const have = new Set(b.boxes.map((x) => x.kind + ":" + (x.data.id || x.title)));
+    const have = new Set(b.boxes.map(keyOf));
+    const relay = () => { if (was) b.boxes.forEach((x) => { const l = was.get(keyOf(x)); if (!l || kept.has(x.id)) return; kept.add(x.id); ["w", "h", "fold", "pin"].forEach((k) => { if (l[k]) x[k] = l[k]; }); x.v++; }); }; // found again: it looks the way it was left
+    const settle = () => { relay(); if (was && b.arranged) { const at = new Map(b.boxes.map((x, i) => { const l = was.get(keyOf(x)); return [x, l ? l.i : x.kind === "summary" ? -2 : x.kind === "stat" ? -1 : 1e6 + i]; })); b.boxes.sort((x, y) => at.get(x) - at.get(y)); } pinsFirst(b); };
     const found = [], counts = {};
     try {
       await Promise.all(names.map(async (n) => {
@@ -228,22 +308,24 @@ module.exports = function createSandbox(o) {
         if (!Array.isArray(list)) { p.sources[n] = "none"; changed(b); return; }
         let boxes = BOXES[n](list.slice(0, n === "mail" ? S().perSource + 2 : S().perSource * 2), words);
         if (n === "mail") boxes = boxes.sort((a, c) => c.score - a.score || c.at - a.at).slice(0, S().perSource);
-        boxes = boxes.filter((x) => !have.has(x.kind + ":" + (x.data.id || x.title)));
-        boxes.forEach((x) => { have.add(x.kind + ":" + (x.data.id || x.title)); delete x.score; found.push(addBox(b.id, x)); });
+        boxes.forEach((x) => { const p = b.boxes.find((y) => y.pin && OWN.indexOf(y.kind) < 0 && keyOf(y) === keyOf(x)); if (p) updateBox(b.id, p.id, { data: x.data }); }); // a pinned box stays, with what is true now
+        boxes = boxes.filter((x) => !have.has(keyOf(x)));
+        boxes.forEach((x) => { have.add(keyOf(x)); delete x.score; found.push(addBox(b.id, x)); });
         counts[n] = { found: list.length };
-        p.sources[n] = "done"; changed(b);
+        p.sources[n] = "done"; relay(); changed(b);
       }));
       p.step = "thinking"; changed(b);
+      if (opts.more) { p.step = "pictures"; changed(b); try { await opts.more(b); } catch (e) { counts.pictures = { error: clean(e.message, 160) }; } p.step = "thinking"; changed(b); }
       const sum = await summarize(b, topic, counts);
       p.step = "done";
       return { board: b, fresh, found: found.length, counts, summary: sum, text: report(b, sum, counts) };
-    } finally { delete pulling[b.id]; changed(b, true); emitList(); }
+    } finally { delete pulling[b.id]; settle(); changed(b, true); emitList(); }
   }
 
   // One form-filling call: which boxes fit, the summary, a stat, and whether a page would help.
   async function summarize(b, topic, counts) {
     const list = b.boxes.filter((x) => x.kind !== "summary" && x.kind !== "stat" && x.kind !== "code");
-    b.boxes = b.boxes.filter((x) => x.kind !== "summary" && x.kind !== "stat");
+    b.boxes = b.boxes.filter((x) => x.kind !== "summary" && (x.kind !== "stat" || x.pin));
     if (!list.length) {
       addBox(b.id, { kind: "summary", title: "Summary", source: "Atlas", data: { about: "Nothing about this turned up in " + Object.keys(counts).map((k) => SOURCE_NAMES[k] || k).join(", ") + ".", next: [], missing: ["Try other words, or tell Atlas more about it."], sources: counts } });
       return { about: "", kept: 0, page: "none", nothing: true };
@@ -262,18 +344,19 @@ module.exports = function createSandbox(o) {
     }
     const keepN = new Set((Array.isArray(j.keep) ? j.keep : []).map(Number).filter((n) => n >= 1 && n <= list.length));
     // Nothing kept at all would empty the board on a model slip: keep everything instead.
-    const dropped = keepN.size ? list.filter((x, i) => !keepN.has(i + 1) && !(x.kind === "page" && x.data.built)) : [];
+    const dropped = keepN.size ? list.filter((x, i) => !keepN.has(i + 1) && !stays(x)) : [];
     b.boxes = b.boxes.filter((x) => dropped.indexOf(x) < 0);
     const stat = j.stat && clean(j.stat.value, 16) ? { value: j.stat.value, label: j.stat.label } : null;
+    if (stat) b.boxes = b.boxes.filter((x) => x.kind !== "stat");
     if (stat) addBox(b.id, { kind: "stat", title: "At a glance", source: "Atlas", data: stat });
     addBox(b.id, { kind: "summary", title: "Summary", source: "Atlas", data: { about: j.about, next: j.next, missing: j.missing, sources: counts } });
     const pg = j.page || {}, kept = list.filter((x) => dropped.indexOf(x) < 0);
     let page = "none";
     if (pg.action === "reuse") {
       const x = list[Number(pg.reuse) - 1];
-      if (x && x.kind === "page") { page = "reuse"; b.boxes = b.boxes.filter((y) => y.kind !== "page" || y === x || y.data.built); if (b.boxes.indexOf(x) < 0) b.boxes.push(x); }
+      if (x && x.kind === "page") { page = "reuse"; b.boxes = b.boxes.filter((y) => y.kind !== "page" || y === x || stays(y)); if (b.boxes.indexOf(x) < 0) b.boxes.push(x); }
     }
-    if (page === "none") b.boxes = b.boxes.filter((y) => y.kind !== "page" || y.data.built || !keepN.size || keepN.has(list.indexOf(y) + 1));
+    if (page === "none") b.boxes = b.boxes.filter((y) => y.kind !== "page" || stays(y) || !keepN.size || keepN.has(list.indexOf(y) + 1));
     // a board gets one page built for it; a refresh keeps that one instead of building another
     if (pg.action === "build" && page === "none" && !b.boxes.some((y) => y.kind === "page" && y.data.built) && S().buildPages && o.buildPage && kept.length >= 2 && clean(pg.brief, 20).length >= 10) {
       page = "build";
@@ -318,8 +401,8 @@ module.exports = function createSandbox(o) {
   function codeStart(d) { const b = codeBoard(); st.openedAt = Date.now(); return { board: b.id, box: addBox(b.id, { kind: "code", title: d.title || (d.mode === "task" ? "Code task" : "Run"), source: "Docker", data: Object.assign({ status: "running" }, d) }).id }; }
   function codeUpdate(ref, patch) { if (ref) updateBox(ref.board, ref.box, { data: patch }); }
 
-  o.sources = o.sources || {};
-  return { sources: o.sources, view, create, open, rename, remove, addBox, updateBox, removeBox, pull, addPage, codeStart, codeUpdate, current: () => find(st.current), busy: (bid) => !!pulling[bid], wordsOf, titleOf, hits, SUMMARY, KINDS };
+  o.sources = o.sources || {}; sweep();
+  return { move, layout, addOwn, editOwn, tick, lineOf, undo, settled, addImage, picFile, which, index, boxOf: (bid, x) => boxOf(need(bid), x), touch: (bid) => changed(need(bid), true), recent: (ms) => { const b = find(st.current); return b && Date.now() - Math.max(st.openedAt || 0, b.updated || 0) < ms ? b : null; }, OWN, sources: o.sources, view, create, open, rename, remove, addBox, updateBox, removeBox, pull, addPage, codeStart, codeUpdate, current: () => find(st.current), busy: (bid) => !!pulling[bid], wordsOf, titleOf, hits, SUMMARY, KINDS };
 };
 module.exports.wordsOf = wordsOf;
 module.exports.titleOf = titleOf;
